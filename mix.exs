@@ -52,7 +52,7 @@ defmodule TodoMe.MixProject do
         :scenic_widget_contrib,
         "scenic-widget-contrib",
         "https://github.com/JediLuke/scenic-widget-contrib.git",
-        "45ca28eb462faf9597a4bfd6f549ff6c73752e44"
+        "af27f6f316ae82f40c9aa9c1bb58483cbd3c37e2"
       ),
 
       # memelex is a path dependency because the required revision is not pushed.
