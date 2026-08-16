@@ -4,6 +4,26 @@
 
 Pass 2 (`PLAN_PASS2.md`). Entries are added as checkpoints land.
 
+### Checkpoints B, C and D — 2026-08-16
+
+- Rewrote the rendering contract: a full rebuild happens only when the layer
+  set changes, and everything else messages surviving components. The create
+  dialog takes a whole typed title (it took one character), the details editor
+  works at all, and a cold boot logs no component crashes.
+- Cards became pure drawing functions — ~200 fewer processes on the board —
+  with clicks routed by primitive id, which is also how one-click completion
+  and the checkbox arrived.
+- Added keyboard navigation, driven by a single command table that also
+  renders the help overlay, so a binding cannot exist undocumented.
+- Added a tools bar and a status bar as components; `last_error` and the key
+  hints are visible for the first time.
+- Search now searches the whole collection rather than the current filter's
+  subset.
+- The release bundles memelex, so `bin/todome` runs a release that boots; the
+  launcher gained quillex's foreground/rebuild/staleness behaviour.
+- Twelve spex that drive the UI replaced seven that asserted labels were
+  visible; writing them found six real defects, listed in `DEVIATIONS.md`.
+
 ### Checkpoint A — 2026-08-16 (hygiene)
 
 - Pinned the toolchain (`.tool-versions`, erlang 28.1 / elixir 1.20.2-otp-28)

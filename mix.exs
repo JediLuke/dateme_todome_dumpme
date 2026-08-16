@@ -10,7 +10,17 @@ defmodule TodoMe.MixProject do
       elixirc_paths: elixirc_paths(Mix.env()),
       compilers: [:boundary] ++ Mix.compilers() ++ spex_compilers(),
       spex: [pattern: "test/spex/**/*_spex.exs", boundary: TodoMe.Spex],
-      releases: [todo_me: [include_executables_for: [:unix], quiet: true]],
+      releases: [
+        todo_me: [
+          # memelex is `runtime: false` so TodoMe can configure the memex
+          # before booting it, but a release only bundles applications it is
+          # told about — without this the release shipped with no memelex,
+          # no ecto and no sqlite, and died on the first storage call.
+          applications: [memelex: :load],
+          include_executables_for: [:unix],
+          quiet: true
+        ]
+      ],
       deps: deps()
     ]
   end

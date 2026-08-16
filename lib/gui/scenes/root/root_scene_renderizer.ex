@@ -233,8 +233,6 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
     end)
   end
 
-  defp update_child(graph, _scene, _id, nil), do: graph
-
   # The child rebuilds its own graph from the new size; the parent only moves
   # it. The component process — and any focus it holds — survives.
   defp update_child(graph, scene, id, frame) do

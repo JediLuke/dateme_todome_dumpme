@@ -1,48 +1,153 @@
 #!/usr/bin/env bash
+# todome — the TodoMe launcher.
+#
+# Usage:
+#   todome                 start the packaged release, detached
+#   todome -f              start in the foreground (logs to this terminal)
+#   todome --rebuild       rebuild the release, then start it
+#   todome --help          this message
+#
+# Environment:
+#   MIX_ENV=dev            run from source instead of the release
+#   TODOME_MEMEX_DIR       the memex to open (default ~/.todome/memex/TodoMeDev)
+#   TODOME_MEMEX_NAME      its name
+#   TODOME_LOCAL_DEPS=1    build against the sibling checkouts
+#
+# Logs go to ${XDG_STATE_HOME:-~/.local/state}/todome/todome.log.
+#
+# Modelled on quillex's bin/qlx, deliberately: the two applications should
+# start the same way.
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FOREGROUND=0
-REBUILD=0
-
 usage() {
-  echo "Usage: todome [-f|--foreground] [--rebuild] [--help]"
+  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
 }
 
-for arg in "$@"; do
-  case "$arg" in
-    -f|--foreground) FOREGROUND=1 ;;
-    --rebuild) REBUILD=1 ;;
-    -h|--help) usage; exit 0 ;;
-    *) usage >&2; exit 2 ;;
+# Resolve through any chain of symlinks to find the project root, so this can
+# be linked onto PATH from anywhere.
+source="${BASH_SOURCE[0]}"
+while [ -L "$source" ]; do
+  dir="$(cd -P "$(dirname "$source")" && pwd)"
+  source="$(readlink "$source")"
+  [[ "$source" == /* ]] || source="$dir/$source"
+done
+project_dir="$(cd -P "$(dirname "$source")/.." && pwd)"
+
+foreground=false
+rebuild=false
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h | --help) usage; exit 0 ;;
+    -f | --foreground) foreground=true; shift ;;
+    --rebuild) rebuild=true; shift ;;
+    --) shift; break ;;
+    *)
+      echo "todome: unknown option $1" >&2
+      echo "try: todome --help" >&2
+      exit 64
+      ;;
   esac
 done
 
-cd "$ROOT_DIR"
-if ! command -v mix >/dev/null 2>&1; then
-  if command -v asdf >/dev/null 2>&1; then
-    export PATH="$(asdf where elixir)/bin:$(asdf where erlang)/bin:$PATH"
+# todome gets typed from any shell, including one that never sourced a version
+# manager's hook, so PATH is not assumed to carry mix. Only building needs it —
+# the release brings its own Erlang.
+require_mix() {
+  if command -v mix > /dev/null 2>&1; then
+    return
+  fi
+  if [ -x "$HOME/.asdf/shims/mix" ]; then
+    export PATH="$HOME/.asdf/shims:$PATH"
+    return
+  fi
+  echo "todome: building TodoMe needs mix, and there's none on PATH" >&2
+  echo "        (no asdf shims at ~/.asdf/shims to fall back on either)." >&2
+  exit 127
+}
+
+log_dir="${XDG_STATE_HOME:-$HOME/.local/state}/todome"
+mkdir -p "$log_dir"
+log_file="$log_dir/todome.log"
+
+# setsid detaches into a new session so the window outlives the terminal that
+# launched it; nohup is the macOS-friendly stand-in.
+launch_detached() {
+  if command -v setsid > /dev/null 2>&1; then
+    setsid "$@" > "$log_file" 2>&1 < /dev/null &
   else
-    echo "todome: mix is required" >&2
+    nohup "$@" > "$log_file" 2>&1 < /dev/null &
+  fi
+  disown 2> /dev/null || true
+  echo "todome: started (log: $log_file)"
+}
+
+cd "$project_dir"
+
+# ── MIX_ENV=dev (or test): run from source ───────────────────────────────────
+if [ -n "${MIX_ENV:-}" ] && [ "$MIX_ENV" != prod ]; then
+  export MIX_ENV
+  require_mix
+
+  # One instance per port: scenic_mcp listens on 9995 in dev, and a second
+  # instance would fail to bind it after everything else had started.
+  if (echo > /dev/tcp/127.0.0.1/9995) > /dev/null 2>&1; then
+    echo "todome: something is already listening on port 9995 — is TodoMe running?" >&2
     exit 1
   fi
+
+  if [ -d "_build/$MIX_ENV/lib/todo_me" ]; then
+    mix compile > /dev/null
+  else
+    echo "todome: first build in MIX_ENV=$MIX_ENV, this takes a few minutes." >&2
+    mix compile >&2
+  fi
+
+  if [ "$foreground" = true ]; then
+    exec mix run --no-halt
+  fi
+
+  launch_detached mix run --no-halt
+  exit 0
 fi
 
-if [[ "$REBUILD" == 1 ]]; then
-  MIX_ENV=prod mix release --overwrite
-  exec "_build/prod/rel/todo_me/bin/todo_me" start
+# ── default: the packaged release ────────────────────────────────────────────
+release_bin="$project_dir/_build/prod/rel/todo_me/bin/todo_me"
+
+build_release() {
+  require_mix
+  echo "todome: building TodoMe — the first build takes a few minutes." >&2
+  # `mix release` checks deps but will not fetch the locked revisions.
+  MIX_ENV=prod mix deps.get >&2
+  MIX_ENV=prod mix release --overwrite >&2
+  echo "todome: built." >&2
+}
+
+if [ "$rebuild" = true ]; then
+  build_release
+elif [ ! -x "$release_bin" ]; then
+  echo "todome: TodoMe isn't built yet." >&2
+  if [ ! -t 0 ]; then
+    echo "        Run 'todome --rebuild' to build it." >&2
+    exit 1
+  fi
+  printf 'todome: build it now? [Y/n] ' >&2
+  read -r reply
+  case "$reply" in
+    [Nn]*)
+      echo "todome: nothing to run — 'todome --rebuild' when you're ready." >&2
+      exit 1
+      ;;
+  esac
+  build_release
+elif [ -n "$(find lib config assets mix.exs mix.lock -newer "$release_bin" -print -quit 2> /dev/null)" ]; then
+  # A warning, never an implicit rebuild: a launcher that silently spends
+  # minutes compiling is worse than one that runs slightly stale code and
+  # says so.
+  echo "todome: sources have changed since this build — 'todome --rebuild' to pick them up." >&2
 fi
 
-if (echo >/dev/tcp/127.0.0.1/9995) >/dev/null 2>&1; then
-  echo "todome: an instance is already listening on port 9995" >&2
-  exit 1
+if [ "$foreground" = true ]; then
+  exec "$release_bin" start
 fi
 
-if [[ "$FOREGROUND" == 1 ]]; then
-  exec mix run --no-halt
-fi
-
-LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/todome"
-mkdir -p "$LOG_DIR"
-setsid nohup mix run --no-halt >>"$LOG_DIR/todome.log" 2>&1 </dev/null &
-echo "TodoMe started (pid $!, log $LOG_DIR/todome.log)"
+launch_detached "$release_bin" start

@@ -5,15 +5,49 @@ Initialized 2026-08-15. Rendering-pattern friction is logged here as it occurs.
 * 2026-08-15 — Root graph full rebuilds recreate dialog text-field component processes on each ViewStore form publication; stable keyed reconciliation would preserve caret/focus automatically.
 * 2026-08-15 — Process-backed TodoCards are required because VerticalList silently selects a static draw path whenever draw/2 exists, coupling rendering optimization to input behavior.
 
-The RootScene pattern centralizes z-order correctly, but every layout-significant view snapshot demands explicit deletion and reconstruction of named layers. ScenicDiff-style keyed reconciliation would dissolve most of that bookkeeping and preserve unaffected pane/component processes while retaining the same store line.
+## Judgement after pass 2
 
-The dialog is the clearest reconciliation win: form publications can recreate text fields and lose caret/focus even though their semantic identity has not changed. A keyed diff could update error text and values without restarting the editor. Keeping the draft component-local limits damage but is manual identity management.
+The pass-1 entries above are kept as they were written; two of them have since
+been overtaken. Process-backed cards were not in fact required — they were a
+misreading of `VerticalList`, which TodoMe no longer uses at all — and the
+dialog's caret loss was not inherent to the pattern but to putting the draft
+in a store.
 
-VerticalList's `draw/2` feature test makes an optimization choice alter behavior: the static path removes the process that owns clicks. ScenicDiff would not automatically fix that API ambiguity, but a declarative keyed component model would make process identity explicit rather than inferred from an exported function.
+What pass 2 establishes is that quillex's pattern **works**, and what it
+costs. Applied correctly it fixed every rendering defect: a whole typed title
+reaches the create dialog, the script count is stable across typing and
+cancelling, and a cold boot logs no component crashes. Nothing about that
+needed a new rendering layer.
 
-Judgement: adopt ScenicDiff experimentally for modal and root-layer reconciliation before using it family-wide. The retained stores and semantic action line already provide the right state model; a keyed renderer would remove meaningful Scenic lifecycle work without changing domain ownership. Keep process-vs-static list semantics explicit regardless of renderer.
-* 2026-08-16 — Checkpoint A produced a concrete instance of the churn cost: booting against a memex that needed a migration logged `Scene exited or crashed before it was done initializing. reason: :shutdown, module: ScenicWidgets.SpareParts.LukesDropDown`. Two store publications landing within milliseconds of the first render deleted and rebuilt the tools layer while a dropdown was still initialising. Nothing was wrong with the dropdown; the renderizer simply had no way to say "this layer did not change". Under a keyed renderer the component would have been matched and left alone. P1.1 fixes it by narrowing what counts as a layout change, which is the manual version of the same idea.
-* 2026-08-16 — P1 is the quillex pattern applied correctly, and the cost is now measurable. What it took: a `layer_set/1` function whose only job is to decide whether z-order is at stake; an `update_or_create` path with `put_child({:update_frame, f})` plus `Graph.modify(:translate)` per layer; a `handle_put/2` clause in every one of six components; a size-changed guard in each of those clauses to stop a reframe recreating children; and `put_child` plumbing in the tools bar to keep dropdown and search values in sync without a rebuild. That is roughly 120 lines of identity management that a keyed renderer would not need — every one of them is manual reconciliation.
-* 2026-08-16 — What it bought: the create dialog now takes all 20 characters of a typed string (it took one, before), the script count is stable across typing and cancelling instead of growing by a full dialog per keystroke, and a cold boot logs zero component crashes instead of five. The pattern works. The question ScenicDiff would answer is not whether this is achievable but whether it should have to be written by hand in every component of every app in the family.
-* 2026-08-16 — Two Scenic-specific traps cost real debugging time and would exist under any renderer: widget position comes from the parent's `translate` while layout comes from the frame's size (a pinned frame silently draws at the origin), and a button theme map missing `:focus` raises only when it renders. Neither is a reconciliation problem; both argue for a typed widget-props layer rather than maps.
+The cost is roughly 120 lines of manual identity management, and it is the
+same 120 lines in every application that adopts the pattern: a `layer_set/1`
+whose only job is deciding whether z-order is at stake, an `update_or_create`
+path per layer, a `handle_put({:update_frame, _})` clause in every component,
+a size-changed guard inside each of those clauses so a move does not recreate
+children, and `put_child` plumbing to keep widget values in sync without a
+rebuild. Every one of those is reconciliation, written by hand, per component.
 
+Two further costs are structural rather than incidental. Any state that must
+survive a rebuild has to be pushed down into the component that owns it — a
+good discipline, but it is the renderer's limitation that forces it, not the
+domain. And "which layers exist" becomes a value the application has to
+compute and get right; getting it slightly wrong (putting `selected_uuid` in
+it, as `PLAN_PASS2.md` originally did) is invisible until components start
+dying mid-initialisation.
+
+ScenicDiff attacks exactly this: if every render rebuilds the graph and
+reconciliation is name-stable, components survive *and* z-order is correct by
+construction, and none of the five mechanisms above needs to exist.
+
+Recommendation, unchanged in direction and now much better evidenced: adopt it
+family-wide, not per-app, and try it first on the layer where the manual work
+was densest — the root layer stack, not the modals. The retained stores and
+the semantic action line are orthogonal to the renderer and should not change.
+
+Two Scenic traps found in pass 2 are worth recording here even though no
+renderer would fix them, because they cost more debugging time than the
+reconciliation did: a widget's position comes from the parent's `translate`
+while its layout comes from the frame's size, so a pinned frame silently draws
+at the origin; and a button theme missing `:focus` raises only when it renders.
+Both argue for typed widget props rather than maps, which is a different piece
+of work from reconciliation.

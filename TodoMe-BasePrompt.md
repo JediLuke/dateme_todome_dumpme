@@ -16,6 +16,11 @@ Keep domain querying, sorting, Kanban grouping, date parsing, validation, and co
 
 | Module | Role |
 |---|---|
+| `TodoMe.GUI.Commands` | one table: labels, keys, scope, help |
+| `TodoMe.GUI.Keymap` | pure input → store actions |
+| `TodoMe.Core.Cursor` | cursor arithmetic over a list or a board |
+| `TodoMe.Core.History` | normalises TidBit history for the timeline |
+| `TodoMe.Core.Status` | the status vocabulary, from Memelex |
 | `TodoMe.App` | standalone/headless supervision |
 | `TodoMe.Memex.Boot` | configured Memelex ownership/readiness |
 | `TodoMe.Memex.TODOs` | only read/write facade |
@@ -25,11 +30,11 @@ Keep domain querying, sorting, Kanban grouping, date parsing, validation, and co
 | `TodoMe.GUI.RootScene.Renderizer` | authoritative layout/z-order |
 | `TodoMe.GUI.Components.*` | list, card, details, Kanban views |
 
-TODOs are `%Memelex.TidBit{}` values tagged `#TODO`. Integer priority is canonical (lower is more important); legacy strings render but are never written. Status is canonical on `tidbit.status`; legacy `meta["status"]` is display fallback only. Description is `tidbit.data`. Dates in meta are parsed safely and malformed values behave as missing.
+TODOs are `%Memelex.TidBit{}` values tagged `#TODO`. Integer priority is canonical (lower is more important); legacy strings render as unassigned and are never written. Status is canonical on `tidbit.status` and persisted by Memelex itself (its migration `20260816000001`); `nil` means untriaged and TodoMe owns no tables. Description is `tidbit.data`. Dates in meta are parsed safely and malformed values behave as missing.
 
 ## Features
 
-List filtering/sorting, list/Kanban toggle, new-TODO modal, split details, status and Fibonacci priority changes, description edit/save/cancel, mark complete, soft delete, safe overdue coloring, and external Memelex refresh.
+List filtering/sorting, search across the whole collection, list/Kanban toggle, new-TODO modal, split details, immediate-save status/priority/dates, title and description editing, a history timeline, one-click completion, confirmed deletion, safe overdue colouring, external Memelex refresh, and full keyboard navigation with a help overlay generated from the command table.
 
 ## Configuration and running
 
