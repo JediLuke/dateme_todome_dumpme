@@ -57,12 +57,24 @@ defmodule TodoMe.Core.Query do
     Enum.take_random(todos, count)
   end
 
-  def int_priority(%Memelex.TidBit{} = tidbit) do
-    case Memelex.TidBit.priority(tidbit) do
+  @doc """
+  The canonical integer priority, or `nil`.
+
+  Read from `meta` here rather than through `Memelex.TidBit.priority/1` so the
+  pure core has no runtime call into Memelex: `TodoMe.Core` is compiled with no
+  Memelex dependency, and this function runs for every row of every render.
+  Legacy string priorities (`"high"`) are display-only and count as unassigned.
+  """
+  def int_priority(%Memelex.TidBit{meta: meta}) do
+    case meta_value(meta, "priority") do
       priority when is_integer(priority) -> priority
       _legacy_or_missing -> nil
     end
   end
+
+  defp meta_value([meta | _rest], key) when is_map(meta), do: Map.get(meta, key)
+  defp meta_value(meta, key) when is_map(meta), do: Map.get(meta, key)
+  defp meta_value(_meta, _key), do: nil
 
   def search(todos, query) when query in [nil, ""], do: todos
 

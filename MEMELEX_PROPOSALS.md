@@ -62,8 +62,9 @@ dates) in one write. If `Memelex.Utils.TidBits.ConstructorLogic.construct/1`
 accepted a `meta:` key, creation would be one `Wiki.save` instead of
 `new` + `save`, and would emit one `:tidbit_saved` event instead of two.
 
-**TodoMe status**: verified in P0.4 — see `DEVIATIONS.md` for what was found
-and which path TodoMe takes.
+**TodoMe status**: resolved — no change needed. `Memelex.My.TODOs.new/1`
+already accepts `meta:` (and `status:`), so creation is a single write.
+`meta["is_draft?"]` is added only when a TidBit is created with no `data`.
 
 ## 5. Transitive `hackney` has open advisories
 
@@ -72,3 +73,27 @@ and which path TodoMe takes.
 TodoMe only through memelex → `httpoison` → `hackney`. A memelex bump of
 `httpoison`/`hackney` (or a move to `Req`/`Finch`) would clear it for every
 embedder. TodoMe makes no HTTP calls itself.
+
+## 6. `TidBit.modify/2` cannot *change* a due or planned date
+
+`memelex/lib/structs/memex_concepts/tidbit.ex:520-548` (and the
+`"planned_date"` clause above it) raises when the TODO already has one:
+
+```elixir
+[%{"due_date" => _dd} = _t_meta] ->
+  raise "This TODO already has a planned date."
+```
+
+So `Memelex.My.TODOs.set_due_date/2` can set a date once and never move it —
+which makes rescheduling, the most ordinary thing one does to a TODO,
+impossible through the canonical API. (The message is also copied from the
+planned-date clause.) The fix is to merge like every other meta modification:
+
+```elixir
+[t_meta] when is_map(t_meta) ->
+  %{tidbit | meta: [Map.merge(t_meta, due_date)]}
+```
+
+**TodoMe workaround**: writes dates with
+`Wiki.update(tidbit, %{merge_meta: %{"due_date" => date}})`, which is still a
+canonical `TidBit.modify/2` path. See `DEVIATIONS.md` 2026-08-16.

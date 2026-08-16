@@ -73,8 +73,24 @@ defmodule TodoMe.RadixCache.TodoStore do
   end
 
   def set_priority(uuid, priority)
-      when is_binary(uuid) and is_integer(priority) and priority >= 1 do
+      when is_binary(uuid) and (is_nil(priority) or (is_integer(priority) and priority >= 1)) do
     GenServer.cast(__MODULE__, {:set_priority, uuid, priority})
+  end
+
+  @doc """
+  Metadata setters save immediately.
+
+  Changing a status, a priority or a date is a complete user action, not a
+  draft — merlinex's spec is explicit that metadata has no Save button — so
+  each is its own store action rather than part of the editor's form.
+  """
+  def set_due_date(uuid, date) when is_binary(uuid) and (is_nil(date) or is_struct(date, Date)) do
+    GenServer.cast(__MODULE__, {:set_due_date, uuid, date})
+  end
+
+  def set_planned_date(uuid, date)
+      when is_binary(uuid) and (is_nil(date) or is_struct(date, Date)) do
+    GenServer.cast(__MODULE__, {:set_planned_date, uuid, date})
   end
 
   def mark_complete(uuid) when is_binary(uuid) do
@@ -149,6 +165,14 @@ defmodule TodoMe.RadixCache.TodoStore do
     {:noreply, write(state, fn -> Memex.TODOs.set_priority(uuid, priority) end)}
   end
 
+  def handle_cast({:set_due_date, uuid, date}, state) do
+    {:noreply, write(state, fn -> Memex.TODOs.set_due_date(uuid, date) end)}
+  end
+
+  def handle_cast({:set_planned_date, uuid, date}, state) do
+    {:noreply, write(state, fn -> Memex.TODOs.set_planned_date(uuid, date) end)}
+  end
+
   def handle_cast({:mark_complete, uuid}, state) do
     {:noreply, write(state, fn -> Memex.TODOs.mark_complete(uuid) end)}
   end
@@ -179,8 +203,20 @@ defmodule TodoMe.RadixCache.TodoStore do
     do_refresh(state)
   end
 
+  # A read can fail the same way a write can — a malformed TidBit in a real
+  # memex makes some Memelex filters raise. Surface it as `last_error` and keep
+  # the previous snapshot rather than crash-looping the store.
   defp do_refresh(state) do
-    recompute(state, %{state.snap | all: Memex.TODOs.fetch_all()})
+    case Memex.TODOs.fetch_all() do
+      {:ok, all} ->
+        # `last_error` is deliberately left alone: it is owned by whoever set
+        # it (a failed write), and a refresh is not an acknowledgement.
+        recompute(state, %{state.snap | all: all})
+
+      {:error, message} ->
+        Logger.error("TodoStore refresh failed: #{message}")
+        recompute(state, %{state.snap | last_error: message})
+    end
   end
 
   defp recompute(state, snap) do

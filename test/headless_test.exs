@@ -102,6 +102,57 @@ defmodule TodoMe.HeadlessTest do
     assert TodoMe.RadixCache.ViewStore.sync().selected_uuid == todo.uuid
   end
 
+  test "metadata setters write through Memelex and can change and clear a value" do
+    TodoMe.RadixCache.TodoStore.set_filter(:all)
+    TodoMe.RadixCache.TodoStore.set_search("")
+    title = "Metadata round trip"
+    TodoMe.create(%{title: title, description: "", priority: 5})
+
+    todo = Enum.find(TodoMe.RadixCache.TodoStore.sync().all, &(&1.title == title))
+    assert todo
+    # Creation is a single write: priority and body land with the record.
+    assert TodoMe.Core.Query.int_priority(todo) == 5
+
+    store = TodoMe.RadixCache.TodoStore
+
+    store.set_priority(todo.uuid, 1)
+    store.set_due_date(todo.uuid, ~D[2026-09-01])
+    # Changing an existing due date is the case Memelex's own setter raises on.
+    store.set_due_date(todo.uuid, ~D[2026-10-05])
+    store.set_status(todo.uuid, "in_progress")
+    reloaded = Enum.find(store.sync().all, &(&1.uuid == todo.uuid))
+
+    assert TodoMe.Core.Query.int_priority(reloaded) == 1
+    assert TodoMe.Core.Dates.due_date(reloaded) |> TodoMe.Core.Dates.to_date() == ~D[2026-10-05]
+    assert reloaded.status == "in_progress"
+    assert Memelex.My.Wiki.get!(todo.uuid).status == "in_progress"
+
+    store.set_due_date(todo.uuid, nil)
+    store.set_priority(todo.uuid, nil)
+    store.set_status(todo.uuid, nil)
+    cleared = Enum.find(store.sync().all, &(&1.uuid == todo.uuid))
+
+    assert TodoMe.Core.Dates.due_date(cleared) == nil
+    assert TodoMe.Core.Query.int_priority(cleared) == nil
+    assert cleared.status == nil
+  end
+
+  test "a write failure surfaces as last_error instead of crashing the store" do
+    store = TodoMe.RadixCache.TodoStore
+    pid = Process.whereis(store)
+
+    store.update_todo("no-such-uuid", %{title: "nope"})
+    snapshot = store.sync()
+
+    assert is_binary(snapshot.last_error)
+    assert Process.whereis(store) == pid, "the store must survive a failed write"
+
+    # A subsequent successful write clears the error.
+    store.set_filter(:all)
+    TodoMe.create(%{title: "after failure"})
+    assert store.sync().last_error == nil
+  end
+
   defp restore(app, key, nil), do: Application.delete_env(app, key)
   defp restore(app, key, value), do: Application.put_env(app, key, value)
 end
