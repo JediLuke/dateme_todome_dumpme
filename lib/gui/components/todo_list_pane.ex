@@ -1,213 +1,292 @@
 defmodule TodoMe.GUI.Components.TodoListPane do
-  @moduledoc "Self-serving scrolling list of TODO cards."
+  @moduledoc """
+  The scrolling list of TODOs.
+
+  Rows are pure primitives drawn by `TodoMe.GUI.Widgets.TodoCard`, so a
+  snapshot change rebuilds this component's own graph and nothing else — no
+  child processes are created or destroyed. That is what makes a full rebuild
+  the cheap option here, and it is why the card stopped being a component
+  (`DEEP_DIVE.md` D3/D14).
+
+  Clicks arrive by primitive id: `{:todo_card, uuid}` opens, `{:todo_check,
+  uuid}` completes. No rectangle arithmetic, and — importantly — no
+  `request_input(:cursor_button)`, because the primitives already carry
+  `input:` and asking for it twice delivers every click twice.
+  """
 
   use Scenic.Component
-  alias TodoMe.GUI.Widgets.TodoCard
-  alias TodoMe.RadixCache.{Sources, ViewStore}
+  use Widgex.Scrollable, direction: :vertical
 
-  @todo_height 60
-  @window_rows 10
-  @window_buffer 5
+  alias Scenic.Graph
+  alias TodoMe.Core.Cursor
+  alias TodoMe.GUI.Theme
+  alias TodoMe.GUI.Widgets.TodoCard
+  alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
+
+  @row_gap 4
 
   @impl Scenic.Component
   def validate(%{frame: %Widgex.Frame{}} = data), do: {:ok, data}
+  def validate(other), do: {:error, "TodoListPane needs a :frame, got #{inspect(other)}"}
 
   @impl Scenic.Scene
   def init(scene, %{frame: frame}, _opts) do
     state = %{
-      todos: Scenic.PubSub.get(Sources.todos()) || %{visible: []},
-      view: Scenic.PubSub.get(Sources.view()) || %{selected_uuid: nil},
       frame: frame,
+      todos: Scenic.PubSub.get(Sources.todos()) || TodoStore.initial(),
+      view: Scenic.PubSub.get(Sources.view()) || %{selected_uuid: nil},
       scroll: {0, 0},
       turbo?: false,
-      dropdown_mode: false
+      hover: nil
     }
 
-    graph = render(Scenic.Graph.build(), state)
+    graph = render(state)
+    scene = scene |> assign(state: state, graph: graph) |> push_graph(graph)
 
-    scene = scene |> assign(Map.put(state, :graph, graph)) |> push_graph(graph)
-    request_input(scene, [:cursor_scroll])
+    # Only non-positional input is requested here. Rows carry their own.
+    request_input(scene, [:cursor_scroll, :cursor_pos])
 
     Scenic.PubSub.subscribe(Sources.todos())
     Scenic.PubSub.subscribe(Sources.view())
     {:ok, scene}
   end
 
+  # ── snapshots ─────────────────────────────────────────────────────────────
+
   @impl GenServer
-  def handle_info({{Scenic.PubSub, :data}, {:radix_todos, todos, _}}, scene) do
-    if Map.get(todos, :revision) == Map.get(scene.assigns.todos, :revision) do
-      {:noreply, scene}
-    else
-      rerender(scene, %{scene.assigns | todos: todos, scroll: clamp_scroll(scene.assigns, todos)})
-    end
+  def handle_info({{Scenic.PubSub, :data}, {:radix_todos, todos, _ts}}, scene) do
+    state = %{scene.assigns.state | todos: todos}
+    state = %{state | scroll: clamp_scroll(state)}
+    scene = rerender(scene, state)
+    {:noreply, ensure_cursor_visible(scene)}
   end
 
-  def handle_info({{Scenic.PubSub, :data}, {:radix_todo_view, view, _}}, scene) do
-    if view.selected_uuid == scene.assigns.view.selected_uuid do
-      {:noreply, assign(scene, view: view)}
-    else
-      rerender(scene, %{scene.assigns | view: view})
-    end
+  def handle_info({{Scenic.PubSub, :data}, {:radix_todo_view, view, _ts}}, scene) do
+    {:noreply, rerender(scene, %{scene.assigns.state | view: view})}
   end
 
-  def handle_info({{Scenic.PubSub, :registered}, _}, scene), do: {:noreply, scene}
-  def handle_info({{Scenic.PubSub, :unregistered}, _}, scene), do: {:noreply, scene}
+  def handle_info({{Scenic.PubSub, :registered}, _source}, scene), do: {:noreply, scene}
+  def handle_info({{Scenic.PubSub, :unregistered}, _source}, scene), do: {:noreply, scene}
+
+  # ── messages ──────────────────────────────────────────────────────────────
 
   @impl Scenic.Scene
-  def handle_input({:cursor_scroll, {{_dx, dy}, coords}}, _context, scene) do
-    if scene.assigns.todos.visible != [] and inside_pane?(scene.assigns.frame, coords) do
-      scroll(scene, dy)
-    else
+  # A reframe that only moves the component is handled by the parent's
+  # translate; rebuilding here would recreate every child widget (and kill any
+  # focus one holds) for nothing. Only a size change needs new geometry.
+  def handle_put({:update_frame, frame}, scene) do
+    state = %{scene.assigns.state | frame: frame}
+
+    if frame.size == scene.assigns.state.frame.size,
+      do: {:noreply, assign(scene, state: state)},
+      else: {:noreply, rerender(scene, state)}
+  end
+
+  def handle_put({:set_turbo, turbo?}, scene) do
+    {:noreply, assign(scene, state: %{scene.assigns.state | turbo?: turbo?})}
+  end
+
+  def handle_put({:ensure_visible, _uuid}, scene), do: {:noreply, ensure_cursor_visible(scene)}
+  def handle_put(_other, scene), do: {:noreply, scene}
+
+  @impl GenServer
+  def handle_cast({:focus, _id}, scene), do: {:noreply, scene}
+  def handle_cast(_message, scene), do: {:noreply, scene}
+
+  # ── input ─────────────────────────────────────────────────────────────────
+
+  @impl Scenic.Scene
+  def handle_input({:cursor_button, {:btn_left, 0, _mods, _coords}}, {:todo_check, uuid}, scene) do
+    TodoStore.toggle_complete(uuid)
+    {:noreply, scene}
+  end
+
+  def handle_input({:cursor_button, {:btn_left, 0, _mods, _coords}}, {:todo_card, uuid}, scene) do
+    # A click both moves the cursor and opens the TODO, so the keyboard picks
+    # up where the mouse left off rather than from wherever it last was.
+    TodoStore.set_cursor(uuid)
+    ViewStore.open_details(uuid)
+    {:noreply, scene}
+  end
+
+  def handle_input({:cursor_scroll, {{_dx, dy}, _coords}}, _context, scene) do
+    state = scene.assigns.state
+    speed = if state.turbo?, do: 100, else: 30
+    {x, y} = state.scroll
+    scrolled = {x, clamp_offset(state, y + speed * dy)}
+
+    if scrolled == state.scroll do
       {:noreply, scene}
+    else
+      {:noreply, rerender(scene, %{state | scroll: scrolled})}
+    end
+  end
+
+  def handle_input({:cursor_pos, coords}, _context, scene) do
+    hover = row_at(scene.assigns.state, coords)
+
+    if hover == scene.assigns.state.hover do
+      {:noreply, scene}
+    else
+      {:noreply, rerender(scene, %{scene.assigns.state | hover: hover})}
     end
   end
 
   def handle_input(_input, _context, scene), do: {:noreply, scene}
 
-  defp scroll(scene, dy) do
-    speed = if scene.assigns.turbo?, do: 100, else: 20
-    {x, y} = scene.assigns.scroll
-    viewport_height = max(scene.assigns.frame.size.height - 28, 0)
-    content_height = length(scene.assigns.todos.visible) * @todo_height
-    max_scroll = max(content_height - viewport_height, 0)
-    scroll = {x, (y + speed * dy) |> min(0) |> max(-max_scroll)}
+  # ── scrolling ─────────────────────────────────────────────────────────────
 
-    if window_bucket(y) == window_bucket(elem(scroll, 1)) do
-      graph =
-        Scenic.Graph.modify(scene.assigns.graph, :todo_window, fn primitive ->
-          Scenic.Primitives.update_opts(primitive, translate: {0, elem(scroll, 1)})
-        end)
+  defp row_height, do: Theme.height(:row) + @row_gap
 
-      {:noreply, scene |> assign(scroll: scroll, graph: graph) |> push_graph(graph)}
-    else
-      rerender(scene, %{scene.assigns | scroll: scroll})
+  defp content_height(state), do: length(state.todos.visible) * row_height()
+
+  defp clamp_offset(state, offset) do
+    max_scroll = max(content_height(state) - state.frame.size.height, 0)
+    offset |> min(0) |> max(-max_scroll)
+  end
+
+  defp clamp_scroll(state) do
+    {x, y} = state.scroll
+    {x, clamp_offset(state, y)}
+  end
+
+  # Keeps the keyboard cursor on screen. Without this, holding `j` walks the
+  # highlight off the bottom and the list looks frozen.
+  defp ensure_cursor_visible(scene) do
+    state = scene.assigns.state
+
+    case Cursor.index_of(state.todos.visible, state.todos.cursor) do
+      nil ->
+        scene
+
+      index ->
+        {x, y} = state.scroll
+        row_top = index * row_height()
+        row_bottom = row_top + row_height()
+        viewport = state.frame.size.height
+
+        cond do
+          row_top + y < 0 ->
+            rerender(scene, %{state | scroll: {x, -row_top}})
+
+          row_bottom + y > viewport ->
+            rerender(scene, %{state | scroll: {x, viewport - row_bottom}})
+
+          true ->
+            scene
+        end
     end
   end
 
-  @impl GenServer
-  def handle_cast({:set_turbo, turbo?}, scene), do: {:noreply, assign(scene, turbo?: turbo?)}
-  def handle_cast({:focus, _id}, scene), do: {:noreply, assign(scene, dropdown_mode: true)}
+  defp row_at(state, {_x, y}) do
+    {_scroll_x, scroll_y} = state.scroll
+    local_y = y - state.frame.pin.y - scroll_y
+    index = floor(local_y / row_height())
 
-  def handle_cast({:click, %Memelex.TidBit{}}, %{assigns: %{dropdown_mode: true}} = scene),
-    do: {:noreply, assign(scene, dropdown_mode: false)}
-
-  def handle_cast({:click, %Memelex.TidBit{} = tidbit}, scene) do
-    ViewStore.open_details(tidbit.uuid)
-    {:noreply, scene}
+    case Enum.at(state.todos.visible, index) do
+      nil -> nil
+      todo -> if index >= 0, do: todo.uuid, else: nil
+    end
   end
 
-  defp rerender(scene, assigns) do
-    graph = render(Scenic.Graph.build(), assigns)
-    {:noreply, scene |> assign(Map.put(assigns, :graph, graph)) |> push_graph(graph)}
+  # ── rendering ─────────────────────────────────────────────────────────────
+
+  defp rerender(scene, state) do
+    graph = render(state)
+    scene |> assign(state: state, graph: graph) |> push_graph(graph)
   end
 
-  defp render(graph, %{todos: %{visible: []} = todos, frame: frame}) do
-    graph
-    |> render_count(todos, frame)
-    |> Scenic.Primitives.text("No TODOs for this filter",
-      font_size: 50,
-      font: :ibm_plex_mono,
-      fill: :white,
-      translate: {frame.pin.x + 72, frame.pin.y + 172}
-    )
-  end
+  defp render(%{todos: %{visible: []}} = state), do: empty_state(state)
 
-  defp render(graph, state) do
-    viewport_height = max(state.frame.size.height - 28, 0)
-    inner = Widgex.Frame.new(%{pin: {0, 0}, size: {state.frame.size.width, viewport_height}})
+  defp render(state) do
+    {_x, scroll_y} = state.scroll
 
-    first_index = max(window_bucket(elem(state.scroll, 1)) * @window_rows - @window_buffer, 0)
-    visible_rows = ceil(viewport_height / @todo_height) + @window_buffer * 2
-
-    items =
-      state.todos.visible
-      |> Enum.with_index()
-      |> Enum.slice(first_index, visible_rows)
-      |> Enum.map(fn {todo, index} ->
-        {TodoCard,
-         %{
-           tidbit: todo,
-           selected?: todo.uuid == state.view.selected_uuid,
-           frame:
-             Widgex.Frame.new(%{
-               pin: {0, @todo_height * index},
-               size: {state.frame.size.width, @todo_height}
-             })
-         }}
-      end)
-
-    graph
-    |> render_count(state.todos, state.frame)
+    Graph.build()
+    |> Scenic.Primitives.rect(state.frame.size.box, fill: Theme.color(:surface))
     |> Scenic.Primitives.group(
-      fn g ->
-        g
-        |> Scenic.Primitives.rect(inner.size.box, fill: {:color_rgba, {0, 0, 0, 0}})
-        |> Scenic.Primitives.group(
-          fn window ->
-            Enum.reduce(items, window, fn {component, args}, acc ->
-              component.add_to_graph(acc, args, id: {:todo_card_component, args.tidbit.uuid})
-            end)
-          end,
-          id: :todo_window,
-          translate: state.scroll
-        )
-      end,
-      scissor: inner.size.box,
-      translate: {state.frame.pin.x, state.frame.pin.y + 28}
+      fn g -> rows(g, state) end,
+      id: :rows,
+      translate: {0, scroll_y},
+      scissor: state.frame.size.box
     )
-    |> render_scrollbar(state, viewport_height)
+    |> scrollbar(state)
   end
 
-  defp render_count(graph, todos, frame) do
-    all = Map.get(todos, :all, todos.visible)
+  defp rows(graph, state) do
+    width = state.frame.size.width - scrollbar_gutter(state)
 
-    Scenic.Primitives.text(graph, "#{length(todos.visible)} of #{length(all)} TODOs",
-      font_size: 14,
-      font: :ibm_plex_mono,
-      fill: :white,
-      translate: {frame.pin.x + 8, frame.pin.y + 19}
-    )
+    state.todos.visible
+    |> Enum.with_index()
+    |> Enum.reduce(graph, fn {todo, index}, acc ->
+      TodoCard.draw(acc, %{
+        tidbit: todo,
+        variant: :row,
+        selected?: todo.uuid == state.view.selected_uuid,
+        cursor?: todo.uuid == state.todos.cursor,
+        hover?: todo.uuid == state.hover,
+        frame:
+          Widgex.Frame.new(%{
+            pin: {0, index * row_height()},
+            size: {width, Theme.height(:row)}
+          })
+      })
+    end)
   end
 
-  defp render_scrollbar(graph, state, viewport_height) do
-    content_height = length(state.todos.visible) * @todo_height
+  defp scrollbar_gutter(state) do
+    if content_height(state) > state.frame.size.height, do: 10, else: 0
+  end
 
-    if content_height > viewport_height and viewport_height > 0 do
-      track_x = state.frame.pin.x + state.frame.size.width - 7
-      track_y = state.frame.pin.y + 28
-      thumb_h = max(viewport_height * viewport_height / content_height, 24)
+  defp scrollbar(graph, state) do
+    viewport = state.frame.size.height
+    content = content_height(state)
+
+    if content > viewport and viewport > 0 do
       {_x, scroll_y} = state.scroll
-      travel = viewport_height - thumb_h
-      max_scroll = content_height - viewport_height
-      thumb_y = track_y + -scroll_y / max_scroll * travel
+      thumb_height = max(viewport * viewport / content, 28)
+      travel = viewport - thumb_height
+      max_scroll = content - viewport
+      thumb_y = -scroll_y / max_scroll * travel
+      x = state.frame.size.width - 6
 
       graph
-      |> Scenic.Primitives.rect({4, viewport_height},
-        fill: :dark_slate_gray,
-        translate: {track_x, track_y}
+      |> Scenic.Primitives.rect({4, viewport}, fill: Theme.color(:chrome), translate: {x, 0})
+      |> Scenic.Primitives.rrect({4, thumb_height, 2},
+        fill: Theme.color(:border),
+        translate: {x, thumb_y}
       )
-      |> Scenic.Primitives.rrect({4, thumb_h, 2}, fill: :white, translate: {track_x, thumb_y})
     else
       graph
     end
   end
 
-  defp window_bucket(scroll_y) do
-    scroll_y
-    |> Kernel.-()
-    |> floor()
-    |> div(@todo_height * @window_rows)
+  # The empty state says which of the two empties this is, because "no TODOs"
+  # when a search is running is a different message from "no TODOs at all".
+  defp empty_state(%{frame: frame, todos: todos}) do
+    {headline, hint} = empty_text(todos)
+
+    Graph.build()
+    |> Scenic.Primitives.rect(frame.size.box, fill: Theme.color(:surface))
+    |> Scenic.Primitives.text(headline,
+      font: Theme.font_name(),
+      font_size: Theme.font_size(:heading),
+      fill: Theme.color(:text_muted),
+      text_align: :center,
+      translate: {frame.size.width / 2, frame.size.height / 3}
+    )
+    |> Scenic.Primitives.text(hint,
+      font: Theme.font_name(),
+      font_size: Theme.font_size(:label),
+      fill: Theme.color(:text_muted),
+      text_align: :center,
+      translate: {frame.size.width / 2, frame.size.height / 3 + 28}
+    )
   end
 
-  defp clamp_scroll(assigns, todos) do
-    {x, y} = assigns.scroll
-    viewport_height = max(assigns.frame.size.height - 28, 0)
-    max_scroll = max(length(todos.visible) * @todo_height - viewport_height, 0)
-    {x, y |> min(0) |> max(-max_scroll)}
+  defp empty_text(%{search: search}) when search != "" do
+    {"No TODOs match \"#{search}\"", "esc or the x button clears the search"}
   end
 
-  defp inside_pane?(frame, {x, y}) do
-    x >= frame.pin.x and x <= frame.pin.x + frame.size.width and
-      y >= frame.pin.y + 28 and y <= frame.pin.y + frame.size.height
-  end
+  defp empty_text(%{all: []}), do: {"No TODOs yet", "press n to make the first one"}
+  defp empty_text(_todos), do: {"Nothing in this filter", "pick another filter, or press n"}
 end

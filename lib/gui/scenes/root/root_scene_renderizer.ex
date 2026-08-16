@@ -1,223 +1,248 @@
 defmodule TodoMe.GUI.RootScene.Renderizer do
-  @moduledoc "Builds RootScene layers in one stable bottom-to-top order."
+  @moduledoc """
+  Owns layout and z-order for the root scene, and nothing else.
 
-  import Scenic.Primitives
+  ## The rule
+
+  Scenic has no keyed reconciliation: adding a primitive puts it on top, so
+  the only way to guarantee z-order after a structural change is to delete the
+  whole stack and rebuild it bottom-to-top. quillex's `AGENTS.md` states that
+  rule and TodoMe follows it — but pass 1 applied it to *every* snapshot,
+  which meant every keystroke in a dialog destroyed and rebuilt every pane,
+  every card process and the text field being typed into (`DEEP_DIVE.md`
+  D1-D3, D14). Booting could even kill a dropdown mid-init.
+
+  So the question is split in two:
+
+  * **Did the layer set change?** (list ↔ kanban, details opened or closed, a
+    dialog appeared or went away.) Then z-order is genuinely at stake: delete
+    every layer and rebuild in order.
+  * **Did only the geometry change?** (a window resize.) Then every layer
+    survives: each child is told its new frame with `put_child`, and the
+    parent moves its translate. This is `update_or_create_buffer_pane/4` and
+    `move_component/3` from quillex's renderizer, generalised.
+
+  Anything else — a new TODO, a changed filter, a selection moving, a status
+  message — reaches no layer here at all. The components subscribe to the
+  stores themselves and update in place. The root scene is not a broadcast
+  hub; it is the thing that decides which children exist.
+  """
+
   alias Scenic.Graph
-  alias TodoMe.GUI.Components.{KanbanPane, TodoDetailsPane, TodoListPane}
-  alias TodoMe.RadixCache.TodoStore
+  alias TodoMe.GUI.Components.{KanbanPane, StatusBar, TodoDetailsPane, TodoListPane, ToolsBar}
+  alias TodoMe.GUI.Theme
 
-  @layer_ids [
+  # Bottom to top. Tools and status sit above the panes so a dropdown opens
+  # over the list; the dialog is last so nothing can draw over a modal.
+  @layer_order [
     :background,
     :title,
-    :todo_list_pane,
-    :kanban_pane,
-    :todo_details_pane,
-    :tools,
-    :new_todo_dialog
+    :main_pane,
+    :details_pane,
+    :tools_bar,
+    :status_bar,
+    :dialog
   ]
 
-  def render(graph, _scene, old_state, state) do
-    if layout_changed?(old_state, state) do
-      graph = Enum.reduce(@layer_ids, graph, &Graph.delete(&2, &1))
-      {title_frame, tools_frame, content_frame} = frames(state.frame)
-      {main_frame, details_frame} = content_frames(content_frame, state.view.selected_uuid)
+  @doc """
+  Renders `state` into `graph`, reusing children wherever the layer set allows.
 
-      graph
-      |> rect(state.frame.size.box,
-        id: :background,
-        fill: TodoMe.GUI.Theme.color(:chrome),
-        translate: state.frame.pin.point
-      )
-      |> text("My TODOs",
-        id: :title,
-        font_size: 42,
-        font: :ibm_plex_mono,
-        fill: :white,
-        translate: {title_frame.pin.x + 20, title_frame.pin.y + 50}
-      )
-      |> render_mode(state.view.mode, main_frame)
-      |> render_details(details_frame)
-      |> render_tools(tools_frame, state)
-      |> render_dialog(state.frame, state.view)
-    else
-      graph
+  `old_state` is `nil` on first render.
+  """
+  def render(graph, scene, old_state, state) do
+    cond do
+      is_nil(old_state) or layer_set(old_state) != layer_set(state) ->
+        rebuild(graph, state)
+
+      old_state.frame != state.frame ->
+        reframe(graph, scene, state)
+
+      true ->
+        graph
     end
   end
 
-  defp frames(frame) do
-    h = frame.size.height
-    w = frame.size.width
+  @doc """
+  The identity of the current layer stack.
+
+  Two states with the same layer set have the same children in the same order,
+  so one can be turned into the other by messaging those children. This is the
+  entire z-order decision, in one function, deliberately narrow: it names the
+  view mode, whether the split is open, and which overlay is up — and nothing
+  about the data or the query.
+  """
+  def layer_set(%{view: view}) do
+    {view.mode, not is_nil(view.selected_uuid), view.dialog}
+  end
+
+  @doc "Frames for each layer, derived top-down from the root frame."
+  def frames(%{frame: frame, view: view}) do
+    title_h = Theme.height(:title_bar)
+    tools_h = Theme.height(:tools_bar)
+    status_h = Theme.height(:status_bar)
+    content_h = max(frame.size.height - title_h - tools_h - status_h, 0)
+
     x = frame.pin.x
     y = frame.pin.y
+    width = frame.size.width
+
+    title = Widgex.Frame.new(%{pin: {x, y}, size: {width, title_h}})
+    tools = Widgex.Frame.new(%{pin: {x, y + title_h}, size: {width, tools_h}})
+    content_y = y + title_h + tools_h
+    status = Widgex.Frame.new(%{pin: {x, content_y + content_h}, size: {width, status_h}})
+
+    {main, details} = split_content(x, content_y, width, content_h, view.selected_uuid)
+
+    %{title: title, tools: tools, main: main, details: details, status: status}
+  end
+
+  # The split is even, and the details pane is on the right, because that is
+  # where a reader's eye goes after choosing something on the left.
+  defp split_content(x, y, width, height, nil) do
+    {Widgex.Frame.new(%{pin: {x, y}, size: {width, height}}), nil}
+  end
+
+  defp split_content(x, y, width, height, _uuid) do
+    half = width / 2
 
     {
-      Widgex.Frame.new(%{pin: {x, y}, size: {w, h * 0.10}}),
-      Widgex.Frame.new(%{pin: {x, y + h * 0.10}, size: {w, h * 0.10}}),
-      Widgex.Frame.new(%{pin: {x, y + h * 0.20}, size: {w, h * 0.80}})
+      Widgex.Frame.new(%{pin: {x, y}, size: {half, height}}),
+      Widgex.Frame.new(%{pin: {x + half, y}, size: {half, height}})
     }
   end
 
-  defp content_frames(frame, nil), do: {frame, nil}
+  # ── full rebuild ──────────────────────────────────────────────────────────
 
-  defp content_frames(frame, _uuid) do
-    half = frame.size.width / 2
-    main = Widgex.Frame.new(%{pin: frame.pin.point, size: {half, frame.size.height}})
+  defp rebuild(graph, state) do
+    f = frames(state)
 
-    details =
-      Widgex.Frame.new(%{pin: {frame.pin.x + half, frame.pin.y}, size: {half, frame.size.height}})
-
-    {main, details}
+    @layer_order
+    |> Enum.reduce(graph, &Graph.delete(&2, &1))
+    |> background(state)
+    |> title(f.title)
+    |> main_pane(state, f.main)
+    |> details_pane(state, f.details)
+    |> ToolsBar.add_to_graph(%{frame: f.tools}, id: :tools_bar, translate: f.tools.pin.point)
+    |> StatusBar.add_to_graph(%{frame: f.status}, id: :status_bar, translate: f.status.pin.point)
+    |> dialog(state)
   end
 
-  defp render_mode(graph, :list, frame),
-    do: TodoListPane.add_to_graph(graph, %{frame: frame}, id: :todo_list_pane)
+  defp background(graph, state) do
+    Scenic.Primitives.rect(graph, state.frame.size.box,
+      id: :background,
+      fill: Theme.color(:chrome),
+      translate: state.frame.pin.point
+    )
+  end
 
-  defp render_mode(graph, :kanban, frame),
-    do: KanbanPane.add_to_graph(graph, %{frame: frame}, id: :kanban_pane)
+  defp title(graph, frame) do
+    Scenic.Primitives.text(graph, "My TODOs",
+      id: :title,
+      font: Theme.font_name(),
+      font_size: Theme.font_size(:title),
+      fill: Theme.color(:text),
+      translate: {frame.pin.x + Theme.space(:md), frame.pin.y + frame.size.height - 16}
+    )
+  end
 
-  defp render_details(graph, nil), do: graph
+  defp main_pane(graph, %{view: %{mode: :list}}, frame) do
+    TodoListPane.add_to_graph(graph, %{frame: frame}, id: :main_pane, translate: frame.pin.point)
+  end
 
-  defp render_details(graph, frame),
-    do: TodoDetailsPane.add_to_graph(graph, %{frame: frame}, id: :todo_details_pane)
+  defp main_pane(graph, %{view: %{mode: :kanban}}, frame) do
+    KanbanPane.add_to_graph(graph, %{frame: frame}, id: :main_pane, translate: frame.pin.point)
+  end
 
-  defp render_tools(graph, frame, state) do
-    todos =
-      TodoStore.get_state() || %{filter: {:top_priority, 25}, sort: :default, search: ""}
+  defp details_pane(graph, _state, nil), do: graph
 
-    filter_items = [
-      {"Top priority", {:top_priority, 25}},
-      {"All", :all},
-      {"Active", :active},
-      {"High priority", :high_priority},
-      {"Next 30 days", :next_30_days},
-      {"This week", :this_week},
-      {"This month", :this_month},
-      {"Overdue", :overdue},
-      {"Newest 20", {:newest, 20}},
-      {"Oldest 20", {:oldest, 20}},
-      {"Random 20", {:random, 20}},
-      {"Needs triage", :needs_triage},
-      {"cancelled", :cancelled},
-      {"done", :done}
-    ]
-
-    sort_items = [
-      {"Default", :default},
-      {"Priority (High → Low)", :priority_high},
-      {"Priority (Low → High)", :priority_low},
-      {"Date (Newest → Oldest)", :date_newest},
-      {"Date (Oldest → Newest)", :date_oldest},
-      {"Title (A → Z)", :title_asc},
-      {"Title (Z → A)", :title_desc}
-    ]
-
-    group(
-      graph,
-      fn g ->
-        g
-        |> Scenic.Components.text_field(todos.search,
-          id: :todo_search,
-          width: 190,
-          height: 35,
-          hint: "Search TODOs…",
-          translate: {20, 20}
-        )
-        |> Scenic.Components.button("×", id: :clear_search, t: {215, 21})
-        |> ScenicWidgets.SpareParts.LukesDropDown.add_to_graph({filter_items, todos.filter},
-          id: :filter_select,
-          translate: {265, 20}
-        )
-        |> ScenicWidgets.SpareParts.LukesDropDown.add_to_graph({sort_items, todos.sort},
-          id: :sort_select,
-          translate: {610, 20}
-        )
-        |> Scenic.Components.button(if(state.view.mode == :list, do: "Kanban", else: "List"),
-          id: :view_toggle,
-          t: {960, 21}
-        )
-        |> Scenic.Components.button("New TODO", id: :new_todo, t: {1080, 21})
-      end,
-      id: :tools,
+  defp details_pane(graph, _state, frame) do
+    TodoDetailsPane.add_to_graph(graph, %{frame: frame},
+      id: :details_pane,
       translate: frame.pin.point
     )
   end
 
-  defp render_dialog(graph, _frame, %{creating_new_todo?: false}), do: graph
+  # Every dialog is wrapped in a group carrying the `:dialog` id. Pass 1 listed
+  # `:new_todo_dialog` among the deletable layers but never assigned that id to
+  # anything, so `Graph.delete/2` deleted nothing and each render stacked
+  # another live dialog — the leak behind `DEEP_DIVE.md` D1. Naming the group
+  # is what makes the delete real.
+  defp dialog(graph, %{view: %{dialog: nil}}), do: graph
 
-  defp render_dialog(graph, frame, view) do
-    width = min(600, frame.size.width * 0.8)
-    height = 400
-    x = frame.pin.x + (frame.size.width - width) / 2
-    y = frame.pin.y + (frame.size.height - height) / 2
+  defp dialog(graph, %{view: %{dialog: which}} = state) do
+    Scenic.Primitives.group(
+      graph,
+      fn g -> dialog_contents(g, which, state) end,
+      id: :dialog
+    )
+  end
+
+  defp dialog_contents(graph, :new_todo, state) do
+    TodoMe.GUI.Components.NewTodoDialog.add_to_graph(graph, %{frame: state.frame},
+      id: :new_todo_dialog
+    )
+  end
+
+  defp dialog_contents(graph, :help, state) do
+    TodoMe.GUI.Components.HelpOverlay.add_to_graph(graph, %{frame: state.frame},
+      id: :help_overlay
+    )
+  end
+
+  defp dialog_contents(graph, :confirm_delete, state) do
+    TodoMe.GUI.Components.ConfirmDelete.add_to_graph(graph, %{frame: state.frame},
+      id: :confirm_delete
+    )
+  end
+
+  # ── geometry-only update ──────────────────────────────────────────────────
+
+  defp reframe(graph, scene, state) do
+    f = frames(state)
 
     graph
-    |> rect(frame.size.box,
-      id: :todo_dialog_overlay,
-      fill: {:color_rgba, {0, 0, 0, 180}},
-      translate: frame.pin.point,
-      input: [:cursor_button]
-    )
-    |> rect({width, height},
-      id: :todo_dialog_bg,
-      fill: :white,
-      stroke: {2, :dark_slate_blue},
-      translate: {x, y},
-      input: [:cursor_button]
-    )
-    |> text("Create New TODO",
-      font_size: 24,
-      font: :ibm_plex_mono,
-      fill: :black,
-      translate: {x + 20, y + 45}
-    )
-    |> maybe_error(view.form_error, x + 20, y + 75)
-    |> Scenic.Components.text_field(view.new_todo_form.title,
-      id: :new_todo_title,
-      width: width - 40,
-      height: 35,
-      hint: "Enter TODO title...",
-      translate: {x + 20, y + 100}
-    )
-    |> Scenic.Components.text_field(view.new_todo_form.description,
-      id: :new_todo_description,
-      width: width - 40,
-      height: 70,
-      hint: "Description",
-      translate: {x + 20, y + 160}
-    )
-    |> Scenic.Components.dropdown(
-      {[{"None", nil}, {"High", 1}, {"Medium", 3}, {"Low", 8}], view.new_todo_form.priority},
-      id: :new_todo_priority,
-      translate: {x + 20, y + 250}
-    )
-    |> Scenic.Components.dropdown(
-      {TodoMe.Core.Status.options(), view.new_todo_form.status},
-      id: :new_todo_status,
-      translate: {x + 220, y + 250}
-    )
-    |> Scenic.Components.button("Cancel", id: :cancel_new_todo, t: {x + width - 220, y + 340})
-    |> Scenic.Components.button("Create", id: :create_new_todo, t: {x + width - 110, y + 340})
+    |> resize(:background, state.frame)
+    |> Graph.modify(:title, fn primitive ->
+      Scenic.Primitive.put_transform(primitive, :translate, {
+        f.title.pin.x + Theme.space(:md),
+        f.title.pin.y + f.title.size.height - 16
+      })
+    end)
+    |> update_child(scene, :main_pane, f.main)
+    |> update_child(scene, :details_pane, f.details)
+    |> update_child(scene, :tools_bar, f.tools)
+    |> update_child(scene, :status_bar, f.status)
+    |> update_dialog(scene, state)
   end
 
-  defp maybe_error(graph, nil, _x, _y), do: graph
-
-  defp maybe_error(graph, message, x, y),
-    do:
-      text(graph, message,
-        id: :dialog_error_text,
-        font_size: 14,
-        font: :ibm_plex_mono,
-        fill: :red,
-        translate: {x, y}
-      )
-
-  defp layout_changed?(nil, _), do: true
-
-  defp layout_changed?(old, new) do
-    old.view.mode != new.view.mode or old.view.selected_uuid != new.view.selected_uuid or
-      old.view.creating_new_todo? != new.view.creating_new_todo? or
-      old.view.edit_description? != new.view.edit_description? or
-      old.view.form_error != new.view.form_error or
-      old.view.new_todo_form != new.view.new_todo_form or old.frame != new.frame
+  defp resize(graph, id, frame) do
+    Graph.modify(graph, id, fn primitive ->
+      primitive
+      |> Scenic.Primitive.put(frame.size.box)
+      |> Scenic.Primitive.put_transform(:translate, frame.pin.point)
+    end)
   end
+
+  defp update_child(graph, _scene, _id, nil), do: graph
+
+  # The child rebuilds its own graph from the new size; the parent only moves
+  # it. The component process — and any focus it holds — survives.
+  defp update_child(graph, scene, id, frame) do
+    Scenic.Scene.put_child(scene, id, {:update_frame, frame})
+
+    Graph.modify(graph, id, fn primitive ->
+      Scenic.Primitive.put_transform(primitive, :translate, frame.pin.point)
+    end)
+  end
+
+  defp update_dialog(graph, _scene, %{view: %{dialog: nil}}), do: graph
+
+  defp update_dialog(graph, scene, %{view: %{dialog: which}, frame: frame}) do
+    Scenic.Scene.put_child(scene, dialog_id(which), {:update_frame, frame})
+    graph
+  end
+
+  defp dialog_id(:new_todo), do: :new_todo_dialog
+  defp dialog_id(:help), do: :help_overlay
+  defp dialog_id(:confirm_delete), do: :confirm_delete
 end

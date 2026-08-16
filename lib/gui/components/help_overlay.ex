@@ -1,0 +1,90 @@
+defmodule TodoMe.GUI.Components.HelpOverlay do
+  @moduledoc """
+  The keyboard-shortcut overlay, rendered straight from `TodoMe.GUI.Commands`.
+
+  Nothing here is written by hand, which is the point: the same table drives
+  the keymap, so a binding cannot exist without appearing here and a line here
+  cannot describe a binding that does not exist. Four earlier iterations
+  shipped affordances that dispatched nothing; this is the structural version
+  of not doing that again.
+  """
+
+  use Scenic.Component
+
+  alias Scenic.Graph
+  alias ScenicWidgets.ModalShell
+  alias TodoMe.GUI.{Commands, Theme}
+  alias TodoMe.RadixCache.ViewStore
+
+  @line_height 22
+
+  @impl Scenic.Component
+  def validate(%{frame: %Widgex.Frame{}} = data), do: {:ok, data}
+  def validate(other), do: {:error, "HelpOverlay needs a :frame, got #{inspect(other)}"}
+
+  @impl Scenic.Scene
+  def init(scene, %{frame: frame}, _opts) do
+    graph = render(frame)
+    {:ok, scene |> assign(frame: frame, graph: graph) |> push_graph(graph)}
+  end
+
+  @impl Scenic.Scene
+  def handle_put({:update_frame, frame}, scene) do
+    graph = render(frame)
+    {:noreply, scene |> assign(frame: frame, graph: graph) |> push_graph(graph)}
+  end
+
+  def handle_put(_other, scene), do: {:noreply, scene}
+
+  @impl Scenic.Scene
+  def handle_input({:cursor_button, {:btn_left, 0, _mods, _coords}}, _context, scene) do
+    ViewStore.close_dialog()
+    {:noreply, scene}
+  end
+
+  def handle_input(_input, _context, scene), do: {:noreply, scene}
+
+  @impl GenServer
+  def handle_cast(_message, scene), do: {:noreply, scene}
+
+  defp render(frame) do
+    lines = Commands.shortcut_lines()
+    height = length(lines) * @line_height + 110
+    bounds = ModalShell.bounds(frame, {520, height})
+    x = bounds.x + Theme.space(:lg)
+
+    Graph.build()
+    |> ModalShell.overlay(frame, :help_scrim, fill: Theme.color(:scrim))
+    |> ModalShell.panel(bounds, :help_panel,
+      fill: Theme.color(:panel),
+      stroke: {1, Theme.color(:border)},
+      radius: Theme.radius() * 2
+    )
+    |> Scenic.Primitives.text("Keyboard shortcuts",
+      font: Theme.font_name(),
+      font_size: Theme.font_size(:heading),
+      fill: Theme.color(:text),
+      translate: {x, bounds.y + 40}
+    )
+    |> shortcut_lines(lines, x, bounds.y + 76)
+    |> Scenic.Primitives.text("esc or click to close",
+      font: Theme.font_name(),
+      font_size: Theme.font_size(:small),
+      fill: Theme.color(:text_muted),
+      translate: {x, bounds.y + bounds.height - 20}
+    )
+  end
+
+  defp shortcut_lines(graph, lines, x, y) do
+    lines
+    |> Enum.with_index()
+    |> Enum.reduce(graph, fn {line, index}, acc ->
+      Scenic.Primitives.text(acc, line,
+        font: Theme.font_name(),
+        font_size: Theme.font_size(:label),
+        fill: Theme.color(:text),
+        translate: {x, y + index * @line_height}
+      )
+    end)
+  end
+end

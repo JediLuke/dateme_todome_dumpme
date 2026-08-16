@@ -1,41 +1,49 @@
 defmodule TodoMe.GUI.Widgets.TagsRow do
-  @moduledoc "Draws wrapping tag pills inside a frame."
+  @moduledoc """
+  Tag chips for a TidBit.
+
+  `#TODO` is filtered out: it is what makes a TidBit a TODO in the first
+  place, so showing it on every row would be noise. Chips are clipped to the
+  width they are given rather than wrapping onto a card that has no room.
+  """
 
   import Scenic.Primitives
 
-  def draw(graph, %{frame: frame, tags: tags} = params) when is_list(tags) do
-    font_size = Map.get(params, :font_size, 14)
-    padding = Map.get(params, :padding, 8)
-    gap = 5
-    max_x = frame.pin.x + frame.size.width
+  alias TodoMe.GUI.Theme
 
-    {graph, _, _} =
-      Enum.reduce(tags, {graph, frame.pin.x, frame.pin.y}, fn tag, {g, x, y} ->
-        tag = to_string(tag)
-        width = String.length(tag) * font_size * 0.6 + padding
-        height = font_size + padding
+  @todo_tags ["#TODO", "TODO", "#todo", "todo"]
 
-        {x, y} =
-          if x + width > max_x and x > frame.pin.x,
-            do: {frame.pin.x, y + height + gap},
-            else: {x, y}
+  def draw(graph, %{tags: tags, at: {x, y}} = params) do
+    max_width = Map.get(params, :max_width, 260)
+    font_size = Map.get(params, :font_size, Theme.font_size(:small))
 
-        g =
-          g
-          |> rrect({width, height, 6},
-            fill: TodoMe.GUI.Theme.color(:surface_raised),
-            translate: {x, y}
-          )
-          |> text(tag,
-            font_size: font_size,
-            font: :ibm_plex_mono,
-            fill: TodoMe.GUI.Theme.color(:text_muted),
-            translate: {x + padding / 2, y + font_size + 1}
-          )
+    tags
+    |> List.wrap()
+    |> Enum.reject(&(to_string(&1) in @todo_tags))
+    |> Enum.reduce_while({graph, x}, fn tag, {g, cursor_x} ->
+      label = to_string(tag)
+      width = String.length(label) * font_size * 0.62 + Theme.space(:sm)
 
-        {g, x + width + gap, y}
-      end)
+      if cursor_x + width > x + max_width do
+        {:halt, {g, cursor_x}}
+      else
+        {:cont, {chip(g, label, cursor_x, y, width, font_size), cursor_x + width + 4}}
+      end
+    end)
+    |> elem(0)
+  end
 
+  defp chip(graph, label, x, y, width, font_size) do
     graph
+    |> rrect({width, font_size + 6, 3},
+      fill: Theme.color(:surface_raised),
+      translate: {x, y}
+    )
+    |> text(label,
+      font: Theme.font_name(),
+      font_size: font_size,
+      fill: Theme.color(:text_muted),
+      translate: {x + Theme.space(:xs), y + font_size + 1}
+    )
   end
 end

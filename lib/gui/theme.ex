@@ -160,4 +160,52 @@ defmodule TodoMe.GUI.Theme do
 
   @doc "Foreground for text drawn on a status or priority chip."
   def chip_text_color, do: {24, 25, 32}
+
+  # ── widget themes ─────────────────────────────────────────────────────────
+
+  @doc """
+  A Scenic widget theme built from our tokens.
+
+  Scenic validates these maps and requires every one of `:text`,
+  `:background`, `:border`, `:active`, `:thumb` and `:focus` — a missing key
+  raises at render time, not at compile time, so the maps are built here once
+  rather than by hand in each component.
+  """
+  def widget_theme(variant \\ :default)
+
+  def widget_theme(:default) do
+    %{
+      text: color(:text),
+      background: color(:surface_raised),
+      border: color(:border),
+      active: color(:cursor),
+      thumb: color(:accent),
+      focus: color(:accent)
+    }
+  end
+
+  def widget_theme(:primary) do
+    %{widget_theme(:default) | background: color(:cursor), border: color(:accent)}
+  end
+
+  def widget_theme(:danger) do
+    %{widget_theme(:default) | background: color(:overdue), border: color(:error)}
+  end
+
+  @doc "Colours for `ScenicWidgets.TextField`."
+  def field_colors do
+    %{
+      text: color(:text),
+      background: color(:surface),
+      cursor: color(:accent),
+      line_numbers: color(:text_muted),
+      border: color(:border),
+      focused_border: color(:accent)
+    }
+  end
+
+  @doc "Field colours for a field sitting on a raised panel."
+  def field_colors(:sunken) do
+    %{field_colors() | background: color(:chrome)}
+  end
 end
