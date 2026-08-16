@@ -421,8 +421,26 @@ Two different things, deliberately split:
    selected, cursor, hover, overdue, muted, accent, per-status and
    per-priority colours). Every component rewritten in P1 is built against
    tokens, so the later polish is token edits, not component surgery.
-   Default direction unless told otherwise: dark slate, quillex-adjacent
-   (white text, medium-slate-blue accents), IBM Plex Mono only.
+   **Direction (decided): follow quillex's theme** — the purple/blue
+   editor slate for content surfaces and darker chrome around it, with the
+   blue highlights the quillex tab bar / side nav use for selection. Concrete
+   tokens to start from (all taken from quillex + contrib defaults):
+   `Quillex.GUI.Theme.editor_colors/0` → text `:white`, slate
+   `:medium_slate_blue`; side-nav (`quillex/lib/utils/sidenav_themes.ex`) →
+   background `{35,37,47}`, text `{220,220,230}`, active_bg `{60,80,120}`,
+   active_bar / focus_ring `{100,160,220}`, selection_bg `{48,51,62}`,
+   hover_bg `{55,58,70}`, chevron `{140,140,150}`; TabBar defaults
+   (`scenic-widget-contrib/lib/components/tab_bar/state.ex:51-70`) →
+   background `{45,45,45}`, selected `{30,30,30}`, hover `{60,60,60}`, text
+   `{180,180,180}` / selected white, selection indicator `{0,150,255}`,
+   separator `{60,60,60}`. Map them as: window/chrome `{35,37,47}`, tools and
+   status bars `{45,45,45}`, panes/columns `{48,51,62}`, cards
+   `:medium_slate_blue` at reduced alpha over the pane with white text,
+   cursor row `{60,80,120}` + `{100,160,220}` left bar, selected/open card
+   `{0,150,255}` stroke, hover `{55,58,70}`, muted text `{140,140,150}`,
+   dialogs on `ModalShell`'s `{45,48,55}` panel. Status/priority/overdue keep
+   semantic hues but desaturated to sit on that palette (no pure `:red`,
+   `:orange`, `:green`). One font, IBM Plex Mono.
 2. **The judgement pass is a separate short pass after Checkpoint C**, run
    on the working app with screenshots as the review medium — hierarchy,
    spacing, hover/selection states, dropdown and dialog polish, colour

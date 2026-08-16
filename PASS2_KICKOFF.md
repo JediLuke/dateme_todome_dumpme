@@ -36,10 +36,11 @@ you are genuinely blocked on something only the user can decide.
 - memelex is always a *path* dependency (`mix.exs` `@deps_base`); everything
   else is a pinned git ref by default, or a sibling path when
   `TODOME_LOCAL_DEPS=1`. Use the pinned default unless a ticket says otherwise.
-- The user may have a dev instance of TodoMe running (`iex -S mix run`,
-  scenic_mcp on TCP **9995**). Do not kill it. Test runs use port **9985**
-  and window title "TodoMe (test)". If port 9995 is busy, that is the user's
-  instance, not yours.
+- Port **9995** is the dev scenic_mcp port; the user closes their own dev
+  instance before starting you and it was verified free at kickoff. If 9995
+  is busy at any point, it is *not* yours — do not kill it; skip that live
+  check and say so. Test runs use port **9985** and window title
+  "TodoMe (test)".
 - A display exists (`DISPLAY=:1`), so spex can run. They need
   `SCENIC_LOCAL_TARGET=glfw MIX_ENV=test`, via `scripts/run_spex.sh` /
   `scripts/run_spex_quiet.sh` (P3.2 brings them to quillex parity; until
@@ -102,20 +103,20 @@ From `AGENTS.md`, quillex's `AGENTS.md`, and `PLAN_PASS2.md` §3.3:
 | Board scope | set-status-from-card via `<`/`>` and the details dropdown. No drag. |
 | Delete | `x`/Delete/button → `ScenicWidgets.ConfirmDialog` → `TodoStore.delete_todo/1`. No `dd`. |
 | Keyboard | `TodoMe.GUI.Commands` table (quillex's shape + `keys` + `scope`) drives `TodoMe.GUI.Keymap`; root scene dispatches from it. |
-| Theme direction | dark slate, quillex-adjacent: white text, medium-slate-blue accents, IBM Plex Mono only. Tokens first (P0.5); the judgement/aesthetic pass is **not** part of this run (§7c). |
+| Theme direction | **quillex's theme**: purple/blue `:medium_slate_blue` content surfaces, darker chrome (`{35,37,47}`, `{45,45,45}`), blue highlights (`{100,160,220}`, `{0,150,255}`) for cursor/selection — the exact tokens are listed in `PLAN_PASS2.md` §7c. Tokens first (P0.5); the judgement/aesthetic pass is **not** part of this run. |
 | Contrib pin | `scenic_widget_contrib` at `af27f6f316ae82f40c9aa9c1bb58483cbd3c37e2` — quillex's pin; on `origin/nice_module_attributes`, so the default git build resolves. Do not bump alone. |
 | Topology | move `lib/radix_cache/` → `lib/gui/radix_cache/` now, keeping module names `TodoMe.RadixCache.*`; `TodoMe.RootScene` → `TodoMe.GUI.RootScene`. |
 | Search | over `all`, not the filtered subset (§2.3). |
 | Cursor | lives in `TodoStore`; `move_cursor(dir, mode)` takes the mode from the caller (§10.4). |
 | Widgets | `ScenicWidgets.TextField` for every text input, `LukesDropDown`, `DatePicker`, `ModalShell`, `ConfirmDialog`, `PopupModal`, `Widgex.Scrollable`; **not** `VerticalList`. |
-| Autonomy | run P0 → P3 straight through; commit per ticket; stop only at Checkpoint D or when blocked on a user-only decision. |
+| Autonomy | **confirmed by the user**: run P0 → P3 straight through with full autonomy; commit per ticket; stop only at Checkpoint D or when blocked on a user-only decision. |
 
 ## 4. memelex — hands off, with one exception
 
-- The memelex working tree already contains the status change (schema,
-  `to_row`/`hydrate`, `TidBit.modify/2` guard, `TidBit.todo_statuses/0`,
-  migration). It is **uncommitted** and sits beside the user's own WIP. Do
-  not commit, revert, or "clean up" anything there.
+- The status change is **committed** in memelex as `81c9a3e` on branch
+  `agent-runtime-refactor` (schema, `to_row`/`hydrate`, `TidBit.modify/2`
+  guard, `TidBit.todo_statuses/0`, migrations). The user's own WIP sits
+  uncommitted beside it. Do not commit, revert, or "clean up" anything there.
 - If you need something else from memelex (e.g. `:embedded?` instead of
   `:started_by_flamelex?`, LLM opt-out for embedders, the `set_status/2`
   catch-all clause, `ConstructorLogic.construct/1` accepting `meta:`), write it
