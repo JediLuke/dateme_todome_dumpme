@@ -37,4 +37,39 @@ defmodule TodoMe.Core.KanbanTest do
     {_key, _title, todos} = Enum.find(columns, &(elem(&1, 0) == key))
     Enum.map(todos, & &1.title)
   end
+
+  test "every canonical status reaches its own column" do
+    todos = [
+      TidBitFactory.build(%{title: "wip", status: "in_progress"}),
+      TidBitFactory.build(%{title: "stuck", status: "blocked"}),
+      TidBitFactory.build(%{title: "finished", status: "done"}),
+      TidBitFactory.build(%{title: "dropped", status: "cancelled"}),
+      TidBitFactory.build(%{title: "new"})
+    ]
+
+    contents =
+      Kanban.columns(todos)
+      |> Map.new(fn {key, _title, items} -> {key, Enum.map(items, & &1.title)} end)
+
+    assert contents == %{
+             untriaged: ["new"],
+             in_progress: ["wip"],
+             blocked: ["stuck"],
+             done: ["finished"],
+             cancelled: ["dropped"]
+           }
+  end
+
+  test "a legacy meta status does not move a card off untriaged" do
+    # Status is canonical on the struct since the memelex column landed;
+    # meta["status"] is display fallback only (Core.Colors), never routing.
+    legacy = TidBitFactory.build(%{title: "legacy", meta: [%{"status" => "done"}]})
+
+    contents =
+      Kanban.columns([legacy])
+      |> Map.new(fn {key, _title, items} -> {key, Enum.map(items, & &1.title)} end)
+
+    assert contents.untriaged == ["legacy"]
+    assert contents.done == []
+  end
 end

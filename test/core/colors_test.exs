@@ -25,4 +25,20 @@ defmodule TodoMe.Core.ColorsTest do
   end
 
   defp todo(status), do: TidBitFactory.build(%{status: status})
+
+  test "overdue outranks blocked and in_progress but not done" do
+    yesterday = Date.add(Date.utc_today(), -1)
+
+    overdue_blocked =
+      TidBitFactory.build(%{status: "blocked", meta: [%{"due_date" => yesterday}]})
+
+    overdue_done = TidBitFactory.build(%{status: "done", meta: [%{"due_date" => yesterday}]})
+
+    assert Colors.card_fill(overdue_blocked) == :red
+    assert Colors.card_fill(overdue_done) == :green
+  end
+
+  test "a cancelled card is muted rather than coloured by its dates" do
+    assert Colors.card_fill(TidBitFactory.build(%{status: "cancelled"})) == :dark_slate_gray
+  end
 end

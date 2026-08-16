@@ -35,4 +35,27 @@ defmodule TodoMe.Core.SortTest do
     do: TidBitFactory.build(%{title: title, meta: [%{"priority" => priority}]})
 
   defp titles(todos), do: Enum.map(todos, & &1.title)
+
+  test "default preserves the incoming order" do
+    todos = [todo("c", 3), todo("a", 1), todo("b", 2)]
+    assert Sort.apply(todos, :default) == todos
+  end
+
+  test "title sorting is case-insensitive in both directions and tolerates a missing title" do
+    a = TidBitFactory.build(%{title: "apple"})
+    b = TidBitFactory.build(%{title: "Banana"})
+    untitled = TidBitFactory.build(%{title: nil})
+
+    assert Sort.apply([b, untitled, a], :title_asc) |> Enum.map(& &1.title) == [
+             nil,
+             "apple",
+             "Banana"
+           ]
+
+    assert Sort.apply([a, untitled, b], :title_desc) |> Enum.map(& &1.title) == [
+             "Banana",
+             "apple",
+             nil
+           ]
+  end
 end

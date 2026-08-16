@@ -3,5 +3,5 @@ defmodule TodoMe.Core do
 
   use Boundary,
     deps: [],
-    exports: [Query, Sort, Kanban, Dates, Validate, Colors, Status]
+    exports: [Query, Sort, Kanban, Dates, Validate, Colors, Status, Cursor]
 end
