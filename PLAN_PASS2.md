@@ -377,6 +377,60 @@ a due-yesterday item, a planned-this-week item, three priorities and two tags.
 
 ---
 
+## 7b. Feature checklist (what "full functionality" means for this pass)
+
+Every row must be true at Checkpoint D. Sources: kickoff §4, the lineage
+matrix in `DEEP_DIVE.md` §3, `merlinex/docs/flamelex-my-todos.md`.
+
+| feature | where in this plan |
+|---|---|
+| Scrolling list, turbo scroll, scrollbar | §3.3 TodoListPane (Widgex.Scrollable), spex 02 |
+| Filters (14) and sorts (7) via dropdowns | ToolsBar, spex 03 |
+| Search over title + body, across all TODOs, clear button | §2.3, spex 04 |
+| Counts label ("N of M" / "N match") | StatusBar |
+| Create dialog: title, description, priority, status, dates; validation; draft survives typing | NewTodoDialog, spex 05 |
+| Click / Enter → split details; Esc closes | spex 06 |
+| Details: status, priority, due, planned tiles with immediate save | P1.5, spex 08 |
+| Details: title + description edit mode with Save/Cancel/Ctrl+S | P1.5, spex 07 |
+| **Details: history timeline over real memelex `history` entries** | P1.5 (`TodoMe.Core.History.entries/1` parses both `%{timestamp, log}` and string forms; newest first; capped with "N more") |
+| Tags row on cards and details | Widgets.TagsRow |
+| Overdue / status colouring, priority badge | Core.Colors, Widgets |
+| Title ellipsis on narrow cards | §3.4 |
+| One-click complete (checkbox), Space toggles, Complete button | P1.4/P2, spex 09 |
+| Delete with confirmation (`x`, Delete, button) | spex 09 |
+| Kanban: five columns from `board`, click → details, Tab toggles, `<`/`>` change status | P1.4/P2.3, spex 10 |
+| Keyboard navigation j/k/h/l/Home/End/PgUp/PgDn with visible highlight and auto-scroll | P2, spex 11 |
+| Help overlay `?` from the Commands table | P2.4, spex 12 |
+| **Empty states**: "No TODOs for this filter", "No matches for …", empty board column placeholder, "This TODO no longer exists" in details | P1.4/P1.5, asserted in spex 03/04/06 |
+| External refresh when another memex client writes | EventListener (kept), headless test |
+| UUID deep-link (`TodoMe.open/1`), headless mode, public API | kept; `test/headless_test.exs` |
+| Window reshape keeps layout | §3.2 update_or_create path, spex 12 |
+| Launcher, prod release, spex scripts | §6, Checkpoint D |
+
+Explicitly not in this pass: drag-to-column, calendar cross-projection
+(merlinex's todos-by-date), multi-select, per-TODO notes/actions beyond the
+description.
+
+## 7c. Aesthetics — tokens now, judgement pass after
+
+Two different things, deliberately split:
+
+1. **Design tokens are part of this pass and come first (P0.5)** — the
+   `Theme` module in quillex's shape (one font with metrics passed
+   explicitly; a spacing scale; a palette; named tokens for bg/panel/card,
+   selected, cursor, hover, overdue, muted, accent, per-status and
+   per-priority colours). Every component rewritten in P1 is built against
+   tokens, so the later polish is token edits, not component surgery.
+   Default direction unless told otherwise: dark slate, quillex-adjacent
+   (white text, medium-slate-blue accents), IBM Plex Mono only.
+2. **The judgement pass is a separate short pass after Checkpoint C**, run
+   on the working app with screenshots as the review medium — hierarchy,
+   spacing, hover/selection states, dropdown and dialog polish, colour
+   tuning, empty-state copy. It is kept out of this plan on purpose: it can
+   only be judged on the running app, and the deeper visual language should
+   be decided with quillex side by side, since the two will share a window
+   system and styles.
+
 ## 8. Documentation
 Update as work lands (not at the end): `ARCHITECTURE.md` (new store shapes,
 cursor/focus, the rendering contract table), `AGENTS.md` (rules in §3.3),
@@ -395,14 +449,15 @@ Each ticket = one commit (or a few), formatted, boundary-clean, tests green.
 - P0.2 Topology move: `lib/radix_cache/` → `lib/gui/radix_cache/`; `TodoMe.RootScene` → `TodoMe.GUI.RootScene`; `TodoCard` → `widgets/`; `gui.ex` deps drop `Memex`; root exports shrink to §1.2; `test/architecture/*` added. Boundary compiler quiet.
 - P0.3 `Core.Status` (done), `Core.Cursor` + tests; missing Core tests.
 - P0.4 Facade: canonical setters, safe reads, single-save create (or logged), `Query.int_priority` decoupled. Headless test extended.
+- P0.5 `TodoMe.GUI.Theme` tokens per §7c (no component changes yet beyond reading tokens); `Core.History` + tests.
 - **Checkpoint A**: `mix test` green; app launches and looks identical.
 
 **P1 — rendering (the DEEP_DIVE D1–D7, D14–D17 fixes)**
 - P1.1 Renderizer rewrite per §3.2 (named `:dialog` group, exact `layout_changed?`, `handle_put` reframe path). RootScene: `:click` only, no catch-all, subscribe to both sources.
 - P1.2 `NewTodoDialog` component on `ScenicWidgets.FloatingPanel` (centered — add `:center` placement locally, propose upstream); draft local; store-side validation.
 - P1.3 `ToolsBar` component; `StatusBar` component; ViewStore `status_message`; ViewStore no-op suppression; remove form fields from ViewStore.
-- P1.4 `TodoCard` draw/2 + `CheckBox`; `TodoListPane`/`KanbanPane` rewritten (pure rows, click by primitive id, hover→cursor, ellipsis).
-- P1.5 `TodoDetailsPane` rewritten: `handle_cast({:focus,_})`, `:value_changed` for the title field, immediate metadata saves via `TodoStore.set_*`, editor draft preserved across snapshots, Ctrl+S / Esc events handled.
+- P1.4 `TodoCard` draw/2 + `CheckBox`; `TodoListPane`/`KanbanPane` rewritten (pure rows, click by primitive id, hover→cursor, ellipsis, empty states).
+- P1.5 `TodoDetailsPane` rewritten: `handle_cast({:focus,_})`, `ScenicWidgets.TextField` for title/description with their events, immediate metadata saves via `TodoStore.set_*`, editor draft preserved across snapshots, Ctrl+S / Esc events handled, history timeline over real entries, "no longer exists" state.
 - P1.6 Search over `all`; `{:random,n}` memoised.
 - **Checkpoint B**: spex 05, 06, 07, 08, 09 (mouse paths) green; live check: type 20 chars into the dialog, script count stable, no leaked buttons.
 
@@ -414,7 +469,7 @@ Each ticket = one commit (or a few), formatted, boundary-clean, tests green.
 - **Checkpoint C**: spex 10, 11, 12 green; keymap unit tests green.
 
 **P3 — ship**
-- P3.1 Theme/assets per §3.5; visual pass; frame-relative layout; reshape spex.
+- P3.1 Frame-relative layout everywhere; reshape spex; any token gaps found while building. (The judgement/aesthetic pass is a separate pass after this plan — §7c.)
 - P3.2 `bin/todome`, release apps, `rel/env.sh.eex`, spex scripts.
 - P3.3 Docs per §8; CHANGELOG 0.2.0; extraction list for contrib (TodoCard, CheckBox, StatusPill, PriorityBadge, KanbanColumn, FloatingPanel `:center`).
 - **Checkpoint D**: `bin/todome --rebuild` boots the prod release against `~/.todome/memex/TodoMeDev`; full spex suite green via `scripts/run_spex_quiet.sh`; `mix test` green ×5.
