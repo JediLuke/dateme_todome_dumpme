@@ -7,7 +7,7 @@ defmodule TodoMe.GUI.Widgets.RoundedTile do
     margin = Map.get(params, :margin, 10)
     radius = Map.get(params, :radius, 10)
     font_size = Map.get(params, :font_size, 16)
-    text_color = Map.get(params, :text_color, TodoMe.GUI.Theme.tile_text())
+    text_color = Map.get(params, :text_color, TodoMe.GUI.Theme.color(:text_inverse))
     inner_width = frame.size.width - margin * 2
     inner_height = frame.size.height - margin * 2
     inner_x = frame.pin.x + margin

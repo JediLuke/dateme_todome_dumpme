@@ -25,7 +25,7 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
       graph
       |> rect(state.frame.size.box,
         id: :background,
-        fill: TodoMe.GUI.Theme.background(state.frame.size.height),
+        fill: TodoMe.GUI.Theme.color(:chrome),
         translate: state.frame.pin.point
       )
       |> text("My TODOs",

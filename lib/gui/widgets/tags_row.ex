@@ -22,11 +22,14 @@ defmodule TodoMe.GUI.Widgets.TagsRow do
 
         g =
           g
-          |> rrect({width, height, 6}, fill: TodoMe.GUI.Theme.tag_fill(), translate: {x, y})
+          |> rrect({width, height, 6},
+            fill: TodoMe.GUI.Theme.color(:surface_raised),
+            translate: {x, y}
+          )
           |> text(tag,
             font_size: font_size,
             font: :ibm_plex_mono,
-            fill: TodoMe.GUI.Theme.tag_text(),
+            fill: TodoMe.GUI.Theme.color(:text_muted),
             translate: {x + padding / 2, y + font_size + 1}
           )
 

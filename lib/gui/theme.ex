@@ -1,14 +1,163 @@
 defmodule TodoMe.GUI.Theme do
-  @moduledoc "TodoMe's shared Scenic colors and fills."
+  @moduledoc """
+  TodoMe's visual tokens.
 
-  def background(height), do: {:linear, {0, 0, 0, height, :blue, :dark_slate_blue}}
-  def text, do: :white
-  def panel, do: :light_slate_gray
-  def column, do: :slate_gray
-  def column_header, do: :dark_slate_blue
-  def tile, do: :white
-  def tile_text, do: :black
-  def tag_fill, do: :light_blue
-  def tag_text, do: :black
-  def selected, do: :yellow
+  Every colour, font and spacing decision in the GUI comes from here, so the
+  aesthetic pass is a set of edits to this module rather than surgery on eight
+  components. Components take a token, never a literal.
+
+  ## Where the palette comes from
+
+  TodoMe and quillex are meant to sit side by side and will eventually share a
+  window system, so the palette is quillex's rather than a second scheme that
+  merely coexists with it:
+
+  * chrome `#232530` — quillex's side-nav background (`Quillex.Utils.SideNavThemes`)
+  * bars `#2d2d2d`, surfaces `#303342` — its bar and selection greys
+  * accent `#64a0dc` (active bar / focus ring) and `#0096ff` (the tab bar's
+    selection indicator, `ScenicWidgets.TabBar` defaults)
+  * cursor row `#3c5078` — its active-row blue
+  * content cards `:medium_slate_blue`, the editor slate from
+    `Quillex.GUI.Theme.editor_colors/0`
+
+  Semantic hues (status, priority, overdue) are desaturated to sit on that
+  palette. Pure `:red`/`:orange`/`:green` on a dark slate reads as an alarm,
+  and in a TODO list almost everything would be shouting.
+
+  ## Font
+
+  One font, IBM Plex Mono, with its metrics passed explicitly to every widget
+  that needs to measure text — quillex learned that the hard way (widgets that
+  default to `:roboto_mono` render at the wrong width against a different
+  face).
+  """
+
+  # ── font ──────────────────────────────────────────────────────────────────
+
+  @doc "The font map (name, size, metrics) for a given size."
+  def font(size) when is_integer(size) and size > 0 do
+    {:ok, {Scenic.Assets.Static.Font, metrics}} = Scenic.Assets.Static.meta(:ibm_plex_mono)
+    %{name: :ibm_plex_mono, size: size, metrics: metrics}
+  end
+
+  @doc "Named type sizes, so components do not invent their own scale."
+  def font_size(:title), do: 30
+  def font_size(:heading), do: 20
+  def font_size(:body), do: 16
+  def font_size(:label), do: 14
+  def font_size(:small), do: 12
+
+  def font_name, do: :ibm_plex_mono
+
+  # ── spacing ───────────────────────────────────────────────────────────────
+
+  @doc "A 4px-based spacing scale; every gap and inset comes from here."
+  def space(:xs), do: 4
+  def space(:sm), do: 8
+  def space(:md), do: 12
+  def space(:lg), do: 20
+  def space(:xl), do: 32
+
+  @doc "Fixed chrome heights, in unscaled pixels."
+  def height(:title_bar), do: 56
+  def height(:tools_bar), do: 52
+  def height(:status_bar), do: 26
+  def height(:row), do: 56
+  def height(:card), do: 64
+  def height(:column_header), do: 30
+  def height(:control), do: 32
+
+  @doc "Corner radius for cards, tiles and panels."
+  def radius, do: 4
+
+  # ── surfaces ──────────────────────────────────────────────────────────────
+
+  @doc """
+  A colour token.
+
+  Surfaces stack from back to front: `:chrome` (the window), `:bar` (tools and
+  status), `:surface` (panes and columns), `:surface_raised` (column headers,
+  chips), `:card`. Then `:cursor` for the keyboard row, `:selected` for the
+  open TODO's outline, `:accent` for focus. Text is `:text`, `:text_muted`,
+  `:text_inverse`; `:border` separates. Semantics: `:overdue`, `:warning`,
+  `:success`, `:error`. `:panel` and `:scrim` belong to modals, `:slate` is
+  quillex's editor blue for content emphasis.
+  """
+  # The window background, behind every layer.
+  def color(:chrome), do: {35, 37, 47}
+
+  # Tools and status bars — one step up from the chrome.
+  def color(:bar), do: {45, 45, 50}
+
+  # Panes and Kanban columns.
+  def color(:surface), do: {48, 51, 62}
+
+  # A Kanban column header.
+  def color(:surface_raised), do: {55, 58, 70}
+
+  # Dialog panels (matches ScenicWidgets.ModalShell's own panel).
+  def color(:panel), do: {45, 48, 55}
+
+  # The dim behind a modal.
+  def color(:scrim), do: {0, 0, 0, 160}
+
+  # A TODO card at rest.
+  def color(:card), do: {72, 74, 96}
+
+  # The card under the mouse.
+  def color(:card_hover), do: {84, 87, 112}
+
+  # The keyboard cursor row.
+  def color(:cursor), do: {60, 80, 120}
+
+  # The open (details) TODO's outline.
+  def color(:selected), do: {0, 150, 255}
+
+  # The focus ring / active bar accent.
+  def color(:accent), do: {100, 160, 220}
+
+  # Content emphasis — quillex's editor slate.
+  def color(:slate), do: :medium_slate_blue
+
+  # ── text ──────────────────────────────────────────────────────────────────
+
+  def color(:text), do: {235, 236, 242}
+  def color(:text_muted), do: {150, 152, 165}
+  def color(:text_inverse), do: {24, 25, 32}
+  def color(:border), do: {66, 69, 84}
+
+  # ── semantics ─────────────────────────────────────────────────────────────
+
+  # Overdue: warm, but not an alarm.
+  def color(:overdue), do: {214, 106, 106}
+  def color(:warning), do: {214, 166, 106}
+  def color(:success), do: {122, 178, 130}
+  def color(:error), do: {224, 118, 118}
+
+  @doc """
+  Status colours, `nil` being untriaged.
+
+  Done and cancelled recede rather than advance: a finished TODO should not be
+  the brightest thing on the board.
+  """
+  def status_color(nil), do: {120, 124, 145}
+  def status_color("in_progress"), do: {100, 160, 220}
+  def status_color("blocked"), do: {214, 140, 106}
+  def status_color("done"), do: {122, 178, 130}
+  def status_color("cancelled"), do: {96, 99, 115}
+  def status_color(_unknown), do: {120, 124, 145}
+
+  @doc """
+  Priority colours across the Fibonacci ladder.
+
+  Three bands rather than a continuous ramp: the eye cannot rank ten shades,
+  and the number is on the badge for anyone who needs the exact value.
+  """
+  def priority_color(nil), do: {110, 113, 132}
+  def priority_color(priority) when is_integer(priority) and priority <= 2, do: {214, 106, 106}
+  def priority_color(priority) when is_integer(priority) and priority <= 8, do: {214, 166, 106}
+  def priority_color(priority) when is_integer(priority), do: {120, 150, 190}
+
+  @doc "Foreground for text drawn on a status or priority chip."
+  def chip_text_color, do: {24, 25, 32}
 end

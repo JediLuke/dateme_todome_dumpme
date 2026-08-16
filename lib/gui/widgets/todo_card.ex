@@ -26,7 +26,7 @@ defmodule TodoMe.GUI.Widgets.TodoCard do
   # cursor input and click propagation remain live.
   def render(graph, %{frame: frame, tidbit: %Memelex.TidBit{} = tidbit} = args) do
     selected? = Map.get(args, :selected?, false)
-    stroke = if selected?, do: {4, TodoMe.GUI.Theme.selected()}, else: {2, :blue}
+    stroke = if selected?, do: {4, TodoMe.GUI.Theme.color(:selected)}, else: {2, :blue}
     priority = Query.int_priority(tidbit)
     status = Colors.effective_status(tidbit)
 
