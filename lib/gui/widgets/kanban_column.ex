@@ -1,0 +1,29 @@
+defmodule TodoMe.GUI.Widgets.KanbanColumn do
+  @moduledoc "Draws one clipped Kanban column and its card components."
+
+  import Scenic.Primitives
+
+  def draw(graph, %{frame: frame, title: title, count: count, items: items}) do
+    group(
+      graph,
+      fn g ->
+        g =
+          g
+          |> rect(frame.size.box, fill: TodoMe.GUI.Theme.column())
+          |> rect({frame.size.width, 28}, fill: TodoMe.GUI.Theme.column_header())
+          |> text("#{title} (#{count})",
+            font_size: 20,
+            font: :ibm_plex_mono,
+            fill: TodoMe.GUI.Theme.text(),
+            translate: {6, 21}
+          )
+
+        Enum.reduce(items, g, fn {module, args}, acc ->
+          module.add_to_graph(acc, args)
+        end)
+      end,
+      translate: frame.pin.point,
+      scissor: frame.size.box
+    )
+  end
+end

@@ -1,0 +1,125 @@
+defmodule TodoMe.Core.Query do
+  @moduledoc """
+  Applies TodoMe's closed filter vocabulary without calling Memelex storage.
+
+  Legacy string priorities are display-only and therefore count as unassigned
+  for filtering and sorting; they appear in `:needs_triage`.
+  """
+
+  alias TodoMe.Core.Dates
+
+  def apply(todos, :all), do: todos
+
+  def apply(todos, :active) do
+    Enum.filter(todos, &(status(&1) in [nil, "pending", "in_progress", "unknown"]))
+  end
+
+  def apply(todos, :high_priority) do
+    Enum.filter(todos, fn todo ->
+      case int_priority(todo) do
+        priority when priority in 1..8 -> true
+        _ -> false
+      end
+    end)
+  end
+
+  def apply(todos, {:top_priority, count}) when is_integer(count) and count > 0 do
+    todos
+    |> Enum.reject(&(is_nil(int_priority(&1)) or terminal?(&1)))
+    |> Enum.sort_by(&int_priority/1)
+    |> Enum.take(count)
+  end
+
+  def apply(todos, :needs_triage) do
+    Enum.filter(todos, &(is_nil(int_priority(&1)) and not terminal?(&1)))
+  end
+
+  def apply(todos, :done), do: Enum.filter(todos, &(status(&1) == "done"))
+  def apply(todos, :cancelled), do: Enum.filter(todos, &(status(&1) == "cancelled"))
+
+  def apply(todos, :overdue) do
+    Enum.filter(todos, &(Dates.overdue?(&1) and not terminal?(&1)))
+  end
+
+  def apply(todos, :this_week), do: in_range(todos, Dates.week_range())
+  def apply(todos, :this_month), do: in_range(todos, Dates.month_range())
+  def apply(todos, :next_30_days), do: in_range(todos, Dates.next_days_range(30))
+
+  def apply(todos, {:newest, count}) when is_integer(count) and count > 0 do
+    todos |> sort_created(:desc) |> Enum.take(count)
+  end
+
+  def apply(todos, {:oldest, count}) when is_integer(count) and count > 0 do
+    todos |> sort_created(:asc) |> Enum.take(count)
+  end
+
+  def apply(todos, {:random, count}) when is_integer(count) and count > 0 do
+    Enum.take_random(todos, count)
+  end
+
+  def int_priority(%Memelex.TidBit{} = tidbit) do
+    case Memelex.TidBit.priority(tidbit) do
+      priority when is_integer(priority) -> priority
+      _legacy_or_missing -> nil
+    end
+  end
+
+  def search(todos, query) when query in [nil, ""], do: todos
+
+  def search(todos, query) when is_binary(query) do
+    needle = query |> String.trim() |> String.downcase()
+
+    if needle == "" do
+      todos
+    else
+      Enum.filter(todos, fn todo ->
+        haystack = String.downcase("#{todo.title || ""}\n#{todo.data || ""}")
+        String.contains?(haystack, needle)
+      end)
+    end
+  end
+
+  def created_key(%Memelex.TidBit{created: created}) do
+    case Dates.parse(created) do
+      %DateTime{} = datetime -> {:ok, DateTime.to_unix(datetime, :microsecond)}
+      %Date{} = date -> {:ok, Date.diff(date, ~D[0000-01-01]) * 86_400_000_000}
+      nil -> :missing
+    end
+  end
+
+  defp in_range(todos, %{start: start_date, end: end_date}) do
+    Enum.filter(todos, fn tidbit ->
+      case Dates.action_date(tidbit) |> Dates.to_date() do
+        %Date{} = date ->
+          Date.compare(date, start_date) != :lt and Date.compare(date, end_date) != :gt
+
+        nil ->
+          false
+      end
+    end)
+  end
+
+  defp sort_created(todos, direction) do
+    Enum.sort_by(todos, &created_sort_key(&1, direction))
+  end
+
+  defp created_sort_key(tidbit, :asc) do
+    case created_key(tidbit) do
+      {:ok, value} -> {0, value}
+      :missing -> {1, 0}
+    end
+  end
+
+  defp created_sort_key(tidbit, :desc) do
+    case created_key(tidbit) do
+      {:ok, value} -> {0, -value}
+      :missing -> {1, 0}
+    end
+  end
+
+  defp terminal?(todo), do: status(todo) in ["done", "cancelled"]
+
+  defp status(%Memelex.TidBit{status: status}) when not is_nil(status), do: status
+  defp status(%Memelex.TidBit{meta: [meta | _]}) when is_map(meta), do: Map.get(meta, "status")
+  defp status(%Memelex.TidBit{}), do: nil
+end

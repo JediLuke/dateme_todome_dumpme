@@ -1,0 +1,70 @@
+defmodule TodoMe.Memex.Boot do
+  @moduledoc "Prepares, boots, and waits for TodoMe's configured memex."
+
+  @poll_interval_ms 250
+
+  def start! do
+    environment =
+      Application.get_env(:memelex, :environment) ||
+        raise "missing :memelex, :environment configuration"
+
+    memex_directory =
+      Map.get(environment, :memex_directory) ||
+        raise "missing :memex, :environment memex_directory configuration"
+
+    File.mkdir_p!(memex_directory)
+    Application.put_env(:memelex, :started_by_flamelex?, true)
+    {:ok, _started_apps} = Application.ensure_all_started(:memelex)
+
+    # The pinned Memelex BootLoader currently only auto-loads ~/.memex; its
+    # config-environment branch is still a TODO. Load the configured environment
+    # explicitly unless another environment already made the wiki available.
+    unless Memelex.My.Wiki.available?() do
+      environment
+      |> Memelex.new_environment()
+      |> Memelex.load_env()
+    end
+
+    :ok
+  end
+
+  def ready? do
+    if Memelex.My.Wiki.available?() do
+      case Ecto.Adapters.SQL.query(
+             Memelex.Repo,
+             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'tidbits'",
+             []
+           ) do
+        {:ok, %{rows: [["tidbits"]]}} -> true
+        {:error, _reason} -> false
+        _not_migrated_yet -> false
+      end
+    else
+      false
+    end
+  rescue
+    _exception -> false
+  catch
+    _kind, _reason -> false
+  end
+
+  def await_ready!(timeout_ms \\ 30_000)
+
+  def await_ready!(timeout_ms) when is_integer(timeout_ms) and timeout_ms >= 0 do
+    deadline = System.monotonic_time(:millisecond) + timeout_ms
+    await_ready_until!(deadline, timeout_ms)
+  end
+
+  defp await_ready_until!(deadline, timeout_ms) do
+    if ready?() do
+      :ok
+    else
+      if System.monotonic_time(:millisecond) >= deadline do
+        raise "memelex did not become ready within #{timeout_ms}ms"
+      end
+
+      Process.sleep(@poll_interval_ms)
+      await_ready_until!(deadline, timeout_ms)
+    end
+  end
+end

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+FOREGROUND=0
+REBUILD=0
+
+usage() {
+  echo "Usage: todome [-f|--foreground] [--rebuild] [--help]"
+}
+
+for arg in "$@"; do
+  case "$arg" in
+    -f|--foreground) FOREGROUND=1 ;;
+    --rebuild) REBUILD=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+
+cd "$ROOT_DIR"
+if ! command -v mix >/dev/null 2>&1; then
+  if command -v asdf >/dev/null 2>&1; then
+    export PATH="$(asdf where elixir)/bin:$(asdf where erlang)/bin:$PATH"
+  else
+    echo "todome: mix is required" >&2
+    exit 1
+  fi
+fi
+
+if [[ "$REBUILD" == 1 ]]; then
+  MIX_ENV=prod mix release --overwrite
+  exec "_build/prod/rel/todo_me/bin/todo_me" start
+fi
+
+if (echo >/dev/tcp/127.0.0.1/9995) >/dev/null 2>&1; then
+  echo "todome: an instance is already listening on port 9995" >&2
+  exit 1
+fi
+
+if [[ "$FOREGROUND" == 1 ]]; then
+  exec mix run --no-halt
+fi
+
+LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/todome"
+mkdir -p "$LOG_DIR"
+setsid nohup mix run --no-halt >>"$LOG_DIR/todome.log" 2>&1 </dev/null &
+echo "TodoMe started (pid $!, log $LOG_DIR/todome.log)"
