@@ -9,7 +9,7 @@ it.** Read this file, then `PLAN_PASS2.md` in full, then `DEEP_DIVE.md`
 
 ## 0. Goal, in one paragraph
 
-Take the repository from commit `17bc6cc` (a working-but-broken one-shot
+Take the repository from the current `main` HEAD (a working-but-broken one-shot
 build with a correct store line) to Checkpoint D of `PLAN_PASS2.md`: the
 quillex-conformant topology and boundaries; the rendering contract that never
 rebuilds a focused component; pure `draw/2` cards; a working create dialog and
