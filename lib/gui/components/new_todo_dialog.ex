@@ -181,6 +181,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
         # parent's translate — passing a pinned frame alone draws it at the
         # component's origin.
         frame: Widgex.Frame.new(%{pin: {0, 0}, size: {width, control_h}}),
+        id: :title_field,
         mode: :single_line,
         input_mode: :direct,
         initial_text: draft.title,
@@ -194,6 +195,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
     |> TextField.add_to_graph(
       %{
         frame: Widgex.Frame.new(%{pin: {0, 0}, size: {width, 96}}),
+        id: :description_field,
         input_mode: :direct,
         initial_text: draft.description,
         font: Theme.font(Theme.font_size(:body)),

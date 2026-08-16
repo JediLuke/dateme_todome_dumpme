@@ -22,15 +22,18 @@ defmodule TodoMe.GUI.Widgets.CheckBox do
       graph,
       fn g ->
         g
+        # The id and input live on the rectangle, not the group: groups have
+        # no geometry and are never hit-tested, so a checkbox whose group
+        # carried them would draw fine and never respond.
         |> rrect({@size, @size, 3},
+          id: id,
           fill: if(checked?, do: Theme.color(:success), else: :clear),
-          stroke: {1, if(checked?, do: Theme.color(:success), else: Theme.color(:text_muted))}
+          stroke: {1, if(checked?, do: Theme.color(:success), else: Theme.color(:text_muted))},
+          input: [:cursor_button]
         )
         |> tick(checked?)
       end,
-      translate: {x, y},
-      id: id,
-      input: [:cursor_button]
+      translate: {x, y}
     )
   end
 

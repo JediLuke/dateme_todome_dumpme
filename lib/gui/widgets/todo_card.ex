@@ -8,10 +8,16 @@ defmodule TodoMe.GUI.Widgets.TodoCard do
   be clickable, and Scenic gives a primitive that for free through `input:`.
   The pane owns the click, matched on the primitive's id.
 
-  The card group carries `{:todo_card, uuid}` and the checkbox
-  `{:todo_check, uuid}`, so a pane routes clicks by identity rather than by
-  hit-testing rectangles — the ~130 lines of pixel arithmetic that merlinex
-  paid for not doing this.
+  The card's *background rectangle* carries `{:todo_card, uuid}` and the
+  checkbox's carries `{:todo_check, uuid}`, so a pane routes clicks by
+  identity rather than by hit-testing rectangles — the ~130 lines of pixel
+  arithmetic that merlinex paid for not doing this.
+
+  The id and `input:` go on the rectangle rather than the enclosing group
+  because `Scenic.Primitive.Group` implements no `contains_point?/2`: a group
+  is never a hit target, so a card whose group carried the input silently
+  ignored every click. `todo_app`'s `TodoItem` puts them on its rects for the
+  same reason.
 
   A pane that draws these must **not** `request_input(:cursor_button)`: the
   primitives already request it, and doing both delivers every click twice
@@ -56,9 +62,7 @@ defmodule TodoMe.GUI.Widgets.TodoCard do
         })
         |> secondary_line(tidbit, frame, variant)
       end,
-      id: {:todo_card, tidbit.uuid},
-      translate: frame.pin.point,
-      input: [:cursor_button]
+      translate: frame.pin.point
     )
   end
 
@@ -80,7 +84,12 @@ defmodule TodoMe.GUI.Widgets.TodoCard do
       end
 
     graph
-    |> rrect({frame.size.width, frame.size.height, Theme.radius()}, fill: fill, stroke: stroke)
+    |> rrect({frame.size.width, frame.size.height, Theme.radius()},
+      id: {:todo_card, tidbit.uuid},
+      fill: fill,
+      stroke: stroke,
+      input: [:cursor_button]
+    )
     |> accent_bar(frame, tidbit, cursor?)
   end
 

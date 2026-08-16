@@ -113,26 +113,14 @@ defmodule TodoMe.GUI.Components.ConfirmDelete do
       id: :confirm_delete_no,
       width: 100,
       height: control_h,
-      theme: %{
-        text: Theme.color(:text),
-        background: Theme.color(:surface_raised),
-        border: Theme.color(:border),
-        active: Theme.color(:cursor),
-        thumb: Theme.color(:accent)
-      },
+      theme: Theme.widget_theme(),
       t: {bounds.x + bounds.width - 230, bounds.y + bounds.height - 52}
     )
     |> Scenic.Components.button("Delete",
       id: :confirm_delete_yes,
       width: 100,
       height: control_h,
-      theme: %{
-        text: Theme.color(:text),
-        background: Theme.color(:overdue),
-        border: Theme.color(:error),
-        active: Theme.color(:error),
-        thumb: Theme.color(:error)
-      },
+      theme: Theme.widget_theme(:danger),
       t: {bounds.x + bounds.width - 120, bounds.y + bounds.height - 52}
     )
   end

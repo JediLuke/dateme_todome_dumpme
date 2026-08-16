@@ -211,8 +211,13 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   # Only :click is acted on; swallowing the press here keeps it from reaching
   # the root scene and firing the same action twice (`DEEP_DIVE.md` D5).
   def handle_event({:btn_pressed, _id}, _from, scene), do: {:halt, scene}
+  def handle_event({:btn_released, _id}, _from, scene), do: {:halt, scene}
   def handle_event({:focus_lost, _id}, _from, scene), do: {:halt, scene}
-  def handle_event(_event, _from, scene), do: {:cont, scene}
+
+  # Scenic's `:cont` is a three-element return — `{:cont, event, scene}`.
+  # Returning `{:cont, scene}` is a GenServer stop, which took this component
+  # (and the widgets it owns) down on the first unmatched widget event.
+  def handle_event(event, _from, scene), do: {:cont, event, scene}
 
   # ── rendering ─────────────────────────────────────────────────────────────
 
@@ -239,6 +244,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
         # Positioned by translate, not by the frame's pin: the widget lays out
         # from the frame's size only.
         frame: Widgex.Frame.new(%{pin: {0, 0}, size: {@search_width, height}}),
+        id: :search_field,
         mode: :single_line,
         input_mode: :direct,
         initial_text: todos.search,
@@ -321,10 +327,16 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   defp sync_dropdown(scene, _id, same, same, _items), do: scene
 
-  defp sync_dropdown(scene, id, _old, new_value, _items) do
+  defp sync_dropdown(scene, id, _old, new_value, items) do
     # LukesDropDown takes the selected item id through handle_put, so the
     # widget updates in place instead of being rebuilt with a new initial.
-    Scenic.Scene.put_child(scene, id, new_value)
+    # Only values the dropdown actually offers are sent: a query set from
+    # somewhere else (a host, a test) can legitimately be something no menu
+    # entry names, and the widget rejects it with a warning.
+    if Enum.any?(items, fn {_label, value} -> value == new_value end) do
+      Scenic.Scene.put_child(scene, id, new_value)
+    end
+
     scene
   end
 

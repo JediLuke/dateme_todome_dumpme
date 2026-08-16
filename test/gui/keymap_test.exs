@@ -79,7 +79,7 @@ defmodule TodoMe.GUI.KeymapTest do
       assert Keymap.translate(press(:key_comma, [:shift]), ctx()) ==
                [{TodoStore, :move_cursor_status, [-1]}]
 
-      assert Keymap.translate(press(:key_period, [:shift]), ctx()) ==
+      assert Keymap.translate(press(:key_dot, [:shift]), ctx()) ==
                [{TodoStore, :move_cursor_status, [1]}]
     end
 
@@ -107,24 +107,24 @@ defmodule TodoMe.GUI.KeymapTest do
   describe "escape unwinds one layer at a time" do
     test "a dialog first" do
       context = ctx(%{dialog: :new_todo, editing?: true, selected_uuid: "todo-9"})
-      assert Keymap.translate(press(:key_escape), context) == [{ViewStore, :close_dialog, []}]
+      assert Keymap.translate(press(:key_esc), context) == [{ViewStore, :close_dialog, []}]
     end
 
     test "then the editor" do
       context = ctx(%{editing?: true, selected_uuid: "todo-9"})
-      assert Keymap.translate(press(:key_escape), context) == [{ViewStore, :set_editing, [false]}]
+      assert Keymap.translate(press(:key_esc), context) == [{ViewStore, :set_editing, [false]}]
     end
 
     test "then the search field" do
-      assert Keymap.translate(press(:key_escape), ctx(%{focus: :search})) ==
+      assert Keymap.translate(press(:key_esc), ctx(%{focus: :search})) ==
                [{ViewStore, :set_focus, [:list]}]
     end
 
     test "then the details pane, and finally nothing" do
-      assert Keymap.translate(press(:key_escape), ctx(%{selected_uuid: "todo-9"})) ==
+      assert Keymap.translate(press(:key_esc), ctx(%{selected_uuid: "todo-9"})) ==
                [{ViewStore, :close_details, []}]
 
-      assert Keymap.translate(press(:key_escape), ctx()) == []
+      assert Keymap.translate(press(:key_esc), ctx()) == []
     end
   end
 
@@ -133,7 +133,7 @@ defmodule TodoMe.GUI.KeymapTest do
       context = ctx(%{dialog: :new_todo})
       assert Keymap.translate(press(:key_j), context) == []
       assert Keymap.translate(press(:key_n), context) == []
-      assert Keymap.translate(press(:key_escape), context) == [{ViewStore, :close_dialog, []}]
+      assert Keymap.translate(press(:key_esc), context) == [{ViewStore, :close_dialog, []}]
     end
 
     test "a focused search field keeps its own keys" do

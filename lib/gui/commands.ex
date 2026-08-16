@@ -15,7 +15,11 @@ defmodule TodoMe.GUI.Commands do
   * `:id` — stable atom, used in tests and help
   * `:label`, `:description` — what the help overlay shows
   * `:shortcut` — the human rendering of the keys
-  * `:keys` — `{key, modifiers}` patterns as Scenic delivers them
+  * `:keys` — `{key, modifiers}` patterns **as the driver actually delivers
+    them**. That is not always the obvious atom: `scenic_driver_local` maps
+    X11's Escape to `:key_esc`, so a binding on `:key_escape` matches nothing
+    a real keyboard produces. The names here come from
+    `scenic_driver_local/lib/from_port.ex`.
   * `:scope` — which focus/mode this applies in; `:global` means always
 
   What a command *does* is `actions/2`, matched on `:id`. The table stays
@@ -126,7 +130,7 @@ defmodule TodoMe.GUI.Commands do
       label: "Move on a column",
       shortcut: ">",
       description: "Move the TODO under the cursor to the next status.",
-      keys: [{:key_period, [:shift]}],
+      keys: [{:key_dot, [:shift]}],
       scope: [:list, :kanban]
     },
     %{
@@ -184,7 +188,7 @@ defmodule TodoMe.GUI.Commands do
       label: "Back",
       shortcut: "esc",
       description: "Close the overlay, the editor, or the details pane.",
-      keys: [{:key_escape, []}],
+      keys: [{:key_esc, []}],
       scope: [:global]
     }
   ]

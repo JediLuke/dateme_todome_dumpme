@@ -96,12 +96,17 @@ defmodule TodoMe.GUI.Components.TodoListPane do
   # ── input ─────────────────────────────────────────────────────────────────
 
   @impl Scenic.Scene
-  def handle_input({:cursor_button, {:btn_left, 0, _mods, _coords}}, {:todo_check, uuid}, scene) do
+  # Scenic delivers a positional press to the primitive under the cursor; the
+  # release is delivered only to a scene that captured input on the press, so
+  # a row that acts on release never hears about the click. `todo_app`'s root
+  # scene matches the press for the same reason. Acting on press is also what
+  # a list feels like.
+  def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, {:todo_check, uuid}, scene) do
     TodoStore.toggle_complete(uuid)
     {:noreply, scene}
   end
 
-  def handle_input({:cursor_button, {:btn_left, 0, _mods, _coords}}, {:todo_card, uuid}, scene) do
+  def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, {:todo_card, uuid}, scene) do
     # A click both moves the cursor and opens the TODO, so the keyboard picks
     # up where the mouse left off rather than from wherever it last was.
     TodoStore.set_cursor(uuid)

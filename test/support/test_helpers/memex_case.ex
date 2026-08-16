@@ -46,7 +46,10 @@ defmodule TodoMe.TestHelpers.MemexCase do
     })
 
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
-    TodoMe.Memex.Boot.await_ready!()
+    # Wait through the store rather than the memex facade: test helpers live
+    # outside the Memex boundary on purpose, and a store that answers is a
+    # store whose memex is ready.
+    await_store_ready!()
 
     on_exit(fn ->
       Application.stop(:todo_me)
@@ -57,6 +60,30 @@ defmodule TodoMe.TestHelpers.MemexCase do
     end)
 
     %{memex_directory: directory}
+  end
+
+  @doc """
+  Waits until the store can write, which is also when its memex is ready.
+  """
+  def await_store_ready!(timeout_ms \\ 30_000) do
+    wait_until(
+      fn ->
+        title = "__case probe #{System.unique_integer([:positive])}__"
+        TodoMe.RadixCache.TodoStore.create_todo(%{title: title})
+        snapshot = TodoMe.RadixCache.TodoStore.sync()
+
+        case Enum.find(snapshot.all, &(&1.title == title)) do
+          nil ->
+            false
+
+          probe ->
+            TodoMe.RadixCache.TodoStore.delete_todo(probe.uuid)
+            TodoMe.RadixCache.TodoStore.sync()
+            true
+        end
+      end,
+      timeout_ms
+    )
   end
 
   @doc """

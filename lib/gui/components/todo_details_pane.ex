@@ -262,12 +262,20 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
 
   # ── rendering ─────────────────────────────────────────────────────────────
 
+  defp render(%{frame: %{size: %{width: width}}}) when width <= 0, do: Graph.build()
+
   defp render(state) do
     case current_todo(state) do
-      nil -> missing(state.frame)
+      nil -> closed_or_missing(state)
       todo -> if state.view.editing?, do: editor(state, todo), else: viewer(state, todo)
     end
   end
+
+  # The pane is a permanent layer, so with nothing selected it draws nothing at
+  # all and the list shows through at full width. Only a TODO that was open and
+  # then vanished gets the explanation.
+  defp closed_or_missing(%{view: %{selected_uuid: nil}}), do: Graph.build()
+  defp closed_or_missing(%{frame: frame}), do: missing(frame)
 
   # A TODO can vanish underneath an open details pane — deleted here, or by
   # another memex client. Saying so beats rendering an empty shell.
@@ -549,6 +557,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     |> TextField.add_to_graph(
       %{
         frame: Widgex.Frame.new(%{pin: {0, 0}, size: {width, control_h}}),
+        id: :title_editor,
         mode: :single_line,
         input_mode: :direct,
         initial_text: draft.title,
@@ -561,6 +570,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     |> TextField.add_to_graph(
       %{
         frame: Widgex.Frame.new(%{pin: {0, 0}, size: {width, body_height}}),
+        id: :description_editor,
         input_mode: :direct,
         initial_text: draft.description,
         font: Theme.font(Theme.font_size(:body)),

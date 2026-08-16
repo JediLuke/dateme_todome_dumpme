@@ -14,13 +14,14 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
 
   So the question is split in two:
 
-  * **Did the layer set change?** (list ↔ kanban, details opened or closed, a
-    dialog appeared or went away.) Then z-order is genuinely at stake: delete
-    every layer and rebuild in order.
-  * **Did only the geometry change?** (a window resize.) Then every layer
-    survives: each child is told its new frame with `put_child`, and the
-    parent moves its translate. This is `update_or_create_buffer_pane/4` and
-    `move_component/3` from quillex's renderizer, generalised.
+  * **Did the layer set change?** (list ↔ kanban, or an overlay appeared or
+    went away.) Then z-order is genuinely at stake: delete every layer and
+    rebuild in order.
+  * **Did only the geometry change?** (a window resize, or the details pane
+    opening and taking half the width.) Then every layer survives: each child
+    is told its new frame with `put_child`, and the parent moves its
+    translate. This is `update_or_create_buffer_pane/4` and `move_component/3`
+    from quillex's renderizer, generalised.
 
   Anything else — a new TODO, a changed filter, a selection moving, a status
   message — reaches no layer here at all. The components subscribe to the
@@ -54,7 +55,7 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
       is_nil(old_state) or layer_set(old_state) != layer_set(state) ->
         rebuild(graph, state)
 
-      old_state.frame != state.frame ->
+      frames(old_state) != frames(state) ->
         reframe(graph, scene, state)
 
       true ->
@@ -67,12 +68,18 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
 
   Two states with the same layer set have the same children in the same order,
   so one can be turned into the other by messaging those children. This is the
-  entire z-order decision, in one function, deliberately narrow: it names the
-  view mode, whether the split is open, and which overlay is up — and nothing
-  about the data or the query.
+  entire z-order decision, in one function, deliberately narrow: the view mode
+  and which overlay is up, and nothing else.
+
+  Opening the details pane is deliberately *not* in it. The pane is always a
+  layer and renders nothing while nothing is selected, so selecting a TODO
+  resizes two live components rather than destroying and rebuilding the whole
+  stack. That matters beyond tidiness: a rebuild kills components that are
+  still initialising, which Scenic logs as errors and which cost the pane its
+  edit draft.
   """
   def layer_set(%{view: view}) do
-    {view.mode, not is_nil(view.selected_uuid), view.dialog}
+    {view.mode, view.dialog}
   end
 
   @doc "Frames for each layer, derived top-down from the root frame."
@@ -97,9 +104,14 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
   end
 
   # The split is even, and the details pane is on the right, because that is
-  # where a reader's eye goes after choosing something on the left.
+  # where a reader's eye goes after choosing something on the left. With
+  # nothing selected the list takes the full width and the details pane —
+  # still there, still the same process — renders an empty graph over it.
   defp split_content(x, y, width, height, nil) do
-    {Widgex.Frame.new(%{pin: {x, y}, size: {width, height}}), nil}
+    {
+      Widgex.Frame.new(%{pin: {x, y}, size: {width, height}}),
+      Widgex.Frame.new(%{pin: {x + width, y}, size: {0, height}})
+    }
   end
 
   defp split_content(x, y, width, height, _uuid) do
@@ -152,8 +164,6 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
   defp main_pane(graph, %{view: %{mode: :kanban}}, frame) do
     KanbanPane.add_to_graph(graph, %{frame: frame}, id: :main_pane, translate: frame.pin.point)
   end
-
-  defp details_pane(graph, _state, nil), do: graph
 
   defp details_pane(graph, _state, frame) do
     TodoDetailsPane.add_to_graph(graph, %{frame: frame},
