@@ -1,10 +1,10 @@
-defmodule TodoMe.RootScene do
+defmodule TodoMe.GUI.RootScene do
   @moduledoc false
 
   use Scenic.Scene
 
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
-  alias TodoMe.RootScene.Renderizer
+  alias TodoMe.GUI.RootScene.Renderizer
 
   @initial_view %{
     mode: :list,

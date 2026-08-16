@@ -40,7 +40,7 @@ defmodule TodoMe.App do
     [
       name: :main_viewport,
       size: window_size(),
-      default_scene: {TodoMe.RootScene, []},
+      default_scene: {TodoMe.GUI.RootScene, []},
       drivers: [
         [
           name: :scenic_driver,

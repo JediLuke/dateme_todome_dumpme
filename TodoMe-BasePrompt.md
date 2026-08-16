@@ -19,10 +19,10 @@ Keep domain querying, sorting, Kanban grouping, date parsing, validation, and co
 | `TodoMe.App` | standalone/headless supervision |
 | `TodoMe.Memex.Boot` | configured Memelex ownership/readiness |
 | `TodoMe.Memex.TODOs` | only read/write facade |
-| `TodoMe.RadixCache.TodoStore` | collection/query commit point |
+| `TodoMe.RadixCache.TodoStore` | collection/query commit point (lives under `lib/gui/`) |
 | `TodoMe.RadixCache.ViewStore` | selection/mode/dialog state |
-| `TodoMe.RootScene` | raw input and root component events |
-| `TodoMe.RootScene.Renderizer` | authoritative layout/z-order |
+| `TodoMe.GUI.RootScene` | raw input and root component events |
+| `TodoMe.GUI.RootScene.Renderizer` | authoritative layout/z-order |
 | `TodoMe.GUI.Components.*` | list, card, details, Kanban views |
 
 TODOs are `%Memelex.TidBit{}` values tagged `#TODO`. Integer priority is canonical (lower is more important); legacy strings render but are never written. Status is canonical on `tidbit.status`; legacy `meta["status"]` is display fallback only. Description is `tidbit.data`. Dates in meta are parsed safely and malformed values behave as missing.

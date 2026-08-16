@@ -1,4 +1,4 @@
-defmodule TodoMe.GUI.Components.TodoCard do
+defmodule TodoMe.GUI.Widgets.TodoCard do
   @moduledoc "Clickable visual card for a Memelex TODO TidBit."
 
   use Scenic.Component

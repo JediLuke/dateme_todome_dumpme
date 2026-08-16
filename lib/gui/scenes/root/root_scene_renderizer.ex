@@ -1,4 +1,4 @@
-defmodule TodoMe.RootScene.Renderizer do
+defmodule TodoMe.GUI.RootScene.Renderizer do
   @moduledoc "Builds RootScene layers in one stable bottom-to-top order."
 
   import Scenic.Primitives

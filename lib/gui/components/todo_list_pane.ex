@@ -2,7 +2,7 @@ defmodule TodoMe.GUI.Components.TodoListPane do
   @moduledoc "Self-serving scrolling list of TODO cards."
 
   use Scenic.Component
-  alias TodoMe.GUI.Components.TodoCard
+  alias TodoMe.GUI.Widgets.TodoCard
   alias TodoMe.RadixCache.{Sources, ViewStore}
 
   @todo_height 60

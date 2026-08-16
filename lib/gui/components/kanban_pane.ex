@@ -2,7 +2,7 @@ defmodule TodoMe.GUI.Components.KanbanPane do
   @moduledoc "Five-column Kanban projection over the unfiltered TODO snapshot."
 
   use Scenic.Component
-  alias TodoMe.GUI.Components.TodoCard
+  alias TodoMe.GUI.Widgets.TodoCard
   alias TodoMe.GUI.Widgets.KanbanColumn
   alias TodoMe.RadixCache.{Sources, ViewStore}
 
