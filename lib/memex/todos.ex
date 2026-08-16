@@ -5,30 +5,18 @@ defmodule TodoMe.Memex.TODOs do
   This is the only application module, alongside `TodoMe.Memex.Boot`, that
   calls Memelex application APIs. All writes normalize failures into error
   tuples so a bad storage operation cannot crash a RadixCache store.
+
+  Status is canonical on `tidbit.status` and persisted by Memelex itself
+  (`tidbits.status`, migration 20260816000001). `nil` means untriaged; the
+  vocabulary is `Memelex.TidBit.todo_statuses/0`. TodoMe owns no tables.
   """
 
-  @statuses ~w(pending in_progress blocked done cancelled)
+  @statuses TodoMe.Core.Status.all()
 
-  def fetch_all do
-    statuses = persisted_statuses()
-
-    Enum.map(Memelex.My.TODOs.all(), fn tidbit ->
-      case Map.fetch(statuses, tidbit.uuid) do
-        {:ok, status} -> %{tidbit | status: status}
-        :error -> tidbit
-      end
-    end)
-  end
+  def fetch_all, do: Memelex.My.TODOs.all()
 
   def get(uuid) when is_binary(uuid) do
-    safely(fn ->
-      tidbit = Memelex.My.Wiki.get!(%{uuid: uuid})
-
-      case Map.fetch(persisted_statuses(), uuid) do
-        {:ok, status} -> {:ok, %{tidbit | status: status}}
-        :error -> {:ok, tidbit}
-      end
-    end)
+    safely(fn -> {:ok, Memelex.My.Wiki.get!(%{uuid: uuid})} end)
   end
 
   def create(%{title: title} = form) when is_binary(title) do
@@ -45,14 +33,14 @@ defmodule TodoMe.Memex.TODOs do
         |> put_optional("priority", Map.get(form, :priority))
 
       with {:ok, tidbit} <- Memelex.My.Wiki.save(%{created | meta: [meta]}) do
-        persist_created_status(tidbit, Map.get(form, :status))
+        write_status(tidbit, Map.get(form, :status))
       end
     end)
   end
 
-  def set_status(uuid, status) when is_binary(uuid) and status in @statuses do
-    with {:ok, tidbit} <- get(uuid), :ok <- persist_status(uuid, status) do
-      {:ok, %{tidbit | status: status}}
+  def set_status(uuid, status) when is_binary(uuid) and (is_nil(status) or status in @statuses) do
+    with {:ok, tidbit} <- get(uuid) do
+      safely(fn -> write_status(tidbit, status) end)
     end
   end
 
@@ -95,9 +83,8 @@ defmodule TodoMe.Memex.TODOs do
             meta: [meta]
         }
 
-        with {:ok, saved} <- Memelex.My.Wiki.save(updated),
-             {:ok, saved} <- maybe_set_status(saved, Map.get(attrs, :status, :unchanged)) do
-          {:ok, saved}
+        with {:ok, saved} <- Memelex.My.Wiki.save(updated) do
+          maybe_write_status(saved, Map.get(attrs, :status, :unchanged))
         end
       end)
     end
@@ -111,8 +98,8 @@ defmodule TodoMe.Memex.TODOs do
     with {:ok, tidbit} <- get(uuid) do
       safely(fn ->
         case Memelex.My.Wiki.delete(tidbit) do
-          {:ok, _deleted_row} -> delete_persisted_status(uuid, tidbit)
-          :ok -> delete_persisted_status(uuid, tidbit)
+          {:ok, _deleted_row} -> {:ok, tidbit}
+          :ok -> {:ok, tidbit}
           {:error, reason} -> {:error, format_reason(reason)}
         end
       end)
@@ -142,7 +129,8 @@ defmodule TodoMe.Memex.TODOs do
           not (is_nil(attrs.priority) or is_integer(attrs.priority)) ->
         {:error, "Priority must be an integer"}
 
-      Map.has_key?(attrs, :status) and attrs.status not in @statuses ->
+      Map.has_key?(attrs, :status) and
+          not (is_nil(attrs.status) or attrs.status in @statuses) ->
         {:error, "Invalid status"}
 
       Map.has_key?(attrs, :due_date) and
@@ -158,23 +146,18 @@ defmodule TodoMe.Memex.TODOs do
     end
   end
 
-  defp maybe_set_status(tidbit, :unchanged), do: {:ok, tidbit}
+  # Status goes through Memelex's own setter so every memex client agrees.
+  # `Memelex.My.TODOs.set_status/2` returns the bare TidBit and rejects nil;
+  # clearing back to untriaged goes through the generic update.
+  defp write_status(%Memelex.TidBit{status: status} = tidbit, status), do: {:ok, tidbit}
+  defp write_status(tidbit, nil), do: Memelex.My.Wiki.update(tidbit, %{"status" => nil})
 
-  defp maybe_set_status(tidbit, status) when status in @statuses do
-    case persist_status(tidbit.uuid, status) do
-      :ok -> {:ok, %{tidbit | status: status}}
-      {:error, _} = error -> error
-    end
+  defp write_status(tidbit, status) when status in @statuses do
+    {:ok, Memelex.My.TODOs.set_status(tidbit, status)}
   end
 
-  defp persist_created_status(tidbit, status) when status in @statuses do
-    case persist_status(tidbit.uuid, status) do
-      :ok -> {:ok, %{tidbit | status: status}}
-      {:error, _} = error -> error
-    end
-  end
-
-  defp persist_created_status(tidbit, _status), do: {:ok, tidbit}
+  defp maybe_write_status(tidbit, :unchanged), do: {:ok, tidbit}
+  defp maybe_write_status(tidbit, status), do: write_status(tidbit, status)
 
   defp first_meta([meta | _]) when is_map(meta), do: meta
   defp first_meta(_), do: %{}
@@ -196,69 +179,4 @@ defmodule TodoMe.Memex.TODOs do
 
   defp format_reason(reason) when is_binary(reason), do: reason
   defp format_reason(reason), do: inspect(reason)
-
-  # Compatibility storage for the pinned Memelex SQLite backend, whose schema
-  # currently omits TidBit.status even though the public setter updates it.
-  # This keeps canonical status on the TidBit struct without writing legacy
-  # meta["status"]. Remove when Memelex persists the canonical field itself.
-  defp persisted_statuses do
-    with :ok <- ensure_status_table(),
-         {:ok, %{rows: rows}} <-
-           Ecto.Adapters.SQL.query(
-             Memelex.Repo,
-             "SELECT uuid, status FROM todome_todo_statuses",
-             []
-           ) do
-      Map.new(rows, fn [uuid, status] -> {uuid, status} end)
-    else
-      _error -> %{}
-    end
-  end
-
-  defp persist_status(uuid, status) do
-    with :ok <- ensure_status_table(),
-         {:ok, _result} <-
-           Ecto.Adapters.SQL.query(
-             Memelex.Repo,
-             """
-             INSERT INTO todome_todo_statuses(uuid, status) VALUES (?, ?)
-             ON CONFLICT(uuid) DO UPDATE SET status = excluded.status
-             """,
-             [uuid, status]
-           ) do
-      :ok
-    else
-      {:error, reason} -> {:error, format_reason(reason)}
-    end
-  end
-
-  defp delete_persisted_status(uuid, tidbit) do
-    with :ok <- ensure_status_table(),
-         {:ok, _result} <-
-           Ecto.Adapters.SQL.query(
-             Memelex.Repo,
-             "DELETE FROM todome_todo_statuses WHERE uuid = ?",
-             [uuid]
-           ) do
-      {:ok, tidbit}
-    else
-      {:error, reason} -> {:error, format_reason(reason)}
-    end
-  end
-
-  defp ensure_status_table do
-    case Ecto.Adapters.SQL.query(
-           Memelex.Repo,
-           """
-           CREATE TABLE IF NOT EXISTS todome_todo_statuses (
-             uuid TEXT PRIMARY KEY,
-             status TEXT NOT NULL
-           )
-           """,
-           []
-         ) do
-      {:ok, _result} -> :ok
-      {:error, reason} -> {:error, reason}
-    end
-  end
 end

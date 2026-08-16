@@ -9,13 +9,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   alias TodoMe.GUI.Widgets.{RoundedTile, TagsRow}
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
 
-  @status_items [
-    {"pending", "pending"},
-    {"in progress", "in_progress"},
-    {"blocked", "blocked"},
-    {"done", "done"},
-    {"cancelled", "cancelled"}
-  ]
+  @status_items TodoMe.Core.Status.options()
   @priority_items [{"Not assigned", nil}] ++
                     Enum.map([1, 2, 3, 5, 8, 13, 21, 34, 55, 89], &{"P#{&1}", &1})
 
@@ -130,7 +124,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
           title: todo.title || "",
           description: todo.data || "",
           priority: Query.int_priority(todo),
-          status: todo.status || "pending",
+          status: todo.status,
           due_date: Dates.due_date(todo) |> Dates.to_date(),
           planned_date: Dates.planned_date(todo) |> Dates.to_date()
         }
@@ -185,7 +179,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     |> RoundedTile.draw(%{
       frame: Widgex.Frame.new(%{pin: {right_x, y + 105}, size: {right_w, tile_h}}),
       line1: "Status",
-      line2: todo.status || "pending",
+      line2: TodoMe.Core.Status.label(todo.status),
       fill_color: :white
     })
     |> RoundedTile.draw(%{

@@ -57,12 +57,17 @@ defmodule TodoMe.HeadlessTest do
       title: title,
       description: "find this cobalt phrase",
       priority: 3,
-      status: "pending"
+      status: "blocked"
     })
 
-    TodoMe.RadixCache.TodoStore.sync()
-    todo = Enum.find(TodoMe.RadixCache.TodoStore.get_state().all, &(&1.title == title))
+    # `sync/0` returns the store's own snapshot. `get_state/0` reads the
+    # retained Scenic.PubSub value, which is published asynchronously, so a
+    # call followed by an ETS read is a race — never assert on it directly.
+    todo = Enum.find(TodoMe.RadixCache.TodoStore.sync().all, &(&1.title == title))
     assert todo
+    assert todo.status == "blocked"
+    # Status is persisted by Memelex itself (tidbits.status), not by TodoMe.
+    assert Memelex.My.Wiki.get!(todo.uuid).status == "blocked"
 
     TodoMe.RadixCache.TodoStore.set_search("COBALT")
     TodoMe.RadixCache.TodoStore.sync()
@@ -85,6 +90,13 @@ defmodule TodoMe.HeadlessTest do
              TodoMe.todos(),
              &(&1.uuid == todo.uuid and &1.title == "Canonical edited TODO")
            )
+
+    assert Memelex.My.Wiki.get!(todo.uuid).status == "in_progress"
+
+    TodoMe.RadixCache.TodoStore.set_status(todo.uuid, nil)
+
+    assert Enum.find(TodoMe.RadixCache.TodoStore.sync().all, &(&1.uuid == todo.uuid)).status ==
+             nil
 
     TodoMe.open(todo.uuid)
     assert TodoMe.RadixCache.ViewStore.sync().selected_uuid == todo.uuid

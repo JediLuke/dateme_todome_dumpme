@@ -191,13 +191,7 @@ defmodule TodoMe.RootScene.Renderizer do
       translate: {x + 20, y + 250}
     )
     |> Scenic.Components.dropdown(
-      {[
-         {"Pending", "pending"},
-         {"In progress", "in_progress"},
-         {"Blocked", "blocked"},
-         {"Done", "done"},
-         {"Cancelled", "cancelled"}
-       ], view.new_todo_form.status},
+      {TodoMe.Core.Status.options(), view.new_todo_form.status},
       id: :new_todo_status,
       translate: {x + 220, y + 250}
     )

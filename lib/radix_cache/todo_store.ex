@@ -7,6 +7,8 @@ defmodule TodoMe.RadixCache.TodoStore do
   alias TodoMe.RadixCache.Sources
   alias TodoMe.{Core, Memex}
 
+  @statuses Core.Status.all()
+
   @initial %{
     all: [],
     visible: [],
@@ -66,8 +68,7 @@ defmodule TodoMe.RadixCache.TodoStore do
   end
 
   def set_status(uuid, status)
-      when is_binary(uuid) and
-             status in ["pending", "in_progress", "blocked", "done", "cancelled"] do
+      when is_binary(uuid) and (is_nil(status) or status in @statuses) do
     GenServer.cast(__MODULE__, {:set_status, uuid, status})
   end
 

@@ -11,7 +11,7 @@ defmodule TodoMe.RootScene do
     selected_uuid: nil,
     edit_description?: false,
     creating_new_todo?: false,
-    new_todo_form: %{title: "", description: "", priority: nil, status: "pending"},
+    new_todo_form: %{title: "", description: "", priority: nil, status: nil},
     form_error: nil
   }
 

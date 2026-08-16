@@ -5,7 +5,9 @@ defmodule TodoMe.RadixCache.ViewStore do
 
   alias TodoMe.RadixCache.Sources
 
-  @empty_form %{title: "", description: "", priority: nil, status: "pending"}
+  @statuses TodoMe.Core.Status.all()
+
+  @empty_form %{title: "", description: "", priority: nil, status: nil}
   @initial %{
     mode: :list,
     selected_uuid: nil,
@@ -45,8 +47,7 @@ defmodule TodoMe.RadixCache.ViewStore do
     GenServer.cast(__MODULE__, {:update_new_todo_form, :priority, value})
   end
 
-  def update_new_todo_form(:status, value)
-      when value in ["pending", "in_progress", "blocked", "done", "cancelled"] do
+  def update_new_todo_form(:status, value) when is_nil(value) or value in @statuses do
     GenServer.cast(__MODULE__, {:update_new_todo_form, :status, value})
   end
 
