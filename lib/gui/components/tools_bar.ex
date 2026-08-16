@@ -119,18 +119,31 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   # ── messages from the root scene ──────────────────────────────────────────
 
-  # A reframe that only moves the component is handled by the parent's
-  # translate; rebuilding here would recreate every child widget (and kill any
-  # focus one holds) for nothing. Only a size change needs new geometry.
+  # Rebuilding this component recreates every widget it owns — and kills any
+  # that are still initialising, which is what a window resize at boot used to
+  # do. Its controls are laid out from the left edge, so a width change only
+  # affects the background: resize that in place and leave the widgets alone.
+  # Only a height change (which a fixed-height bar never sees) needs a rebuild.
   @impl Scenic.Scene
   def handle_put({:update_frame, frame}, scene) do
+    old = scene.assigns.state.frame
     state = %{scene.assigns.state | frame: frame}
 
-    if frame.size == scene.assigns.state.frame.size do
-      {:noreply, assign(scene, state: state)}
-    else
-      graph = render(state)
-      {:noreply, scene |> assign(state: state, graph: graph) |> push_graph(graph)}
+    cond do
+      frame.size == old.size ->
+        {:noreply, assign(scene, state: state)}
+
+      frame.size.height == old.size.height ->
+        graph =
+          Graph.modify(scene.assigns.graph, :tools_background, fn primitive ->
+            Scenic.Primitive.put(primitive, frame.size.box)
+          end)
+
+        {:noreply, scene |> assign(state: state, graph: graph) |> push_graph(graph)}
+
+      true ->
+        graph = render(state)
+        {:noreply, scene |> assign(state: state, graph: graph) |> push_graph(graph)}
     end
   end
 
@@ -238,7 +251,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     new_x = toggle_x + @button_width + gap
 
     Graph.build()
-    |> Scenic.Primitives.rect(frame.size.box, fill: Theme.color(:bar))
+    |> Scenic.Primitives.rect(frame.size.box, id: :tools_background, fill: Theme.color(:bar))
     |> TextField.add_to_graph(
       %{
         # Positioned by translate, not by the frame's pin: the widget lays out

@@ -25,7 +25,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
   alias ScenicWidgets.SpareParts.LukesDropDown
   alias TodoMe.Core.{Status, Validate}
   alias TodoMe.GUI.Theme
-  alias TodoMe.RadixCache.{TodoStore, ViewStore}
+  alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
 
   @panel {560, 400}
   @priorities [
@@ -46,14 +46,43 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
 
   @impl Scenic.Scene
   def init(scene, %{frame: frame}, _opts) do
-    state = %{frame: frame, draft: @empty_draft, error: nil}
+    view = Scenic.PubSub.get(Sources.view()) || %{dialog: nil}
+    state = %{frame: frame, draft: @empty_draft, error: nil, open?: view.dialog == :new_todo}
     graph = render(state)
 
     scene = scene |> assign(state: state, graph: graph) |> push_graph(graph)
-    # The dialog owns the keyboard while it is up; the title field takes it.
-    Scenic.Scene.put_child(scene, :title_field, :focus)
+    Scenic.PubSub.subscribe(Sources.view())
     {:ok, scene}
   end
+
+  # The dialog is a permanent layer: it is created once and decides for itself
+  # whether to draw. Opening it therefore costs no component churn, and
+  # pressing Escape immediately after opening cannot kill a half-initialised
+  # button — which is exactly what destroying it used to do.
+  @impl GenServer
+  def handle_info({{Scenic.PubSub, :data}, {:radix_todo_view, view, _ts}}, scene) do
+    open? = view.dialog == :new_todo
+    was_open? = scene.assigns.state.open?
+
+    cond do
+      open? and not was_open? ->
+        # A fresh draft every time it opens: a dialog that remembers the last
+        # abandoned attempt is a dialog that creates the wrong TODO.
+        state = %{scene.assigns.state | open?: true, draft: @empty_draft, error: nil}
+        {:noreply, updated} = rerender(scene, state)
+        Scenic.Scene.put_child(updated, :title_field, :focus)
+        {:noreply, updated}
+
+      was_open? and not open? ->
+        rerender(scene, %{scene.assigns.state | open?: false, error: nil})
+
+      true ->
+        {:noreply, scene}
+    end
+  end
+
+  def handle_info({{Scenic.PubSub, :registered}, _source}, scene), do: {:noreply, scene}
+  def handle_info({{Scenic.PubSub, :unregistered}, _source}, scene), do: {:noreply, scene}
 
   @impl Scenic.Scene
   def handle_put({:update_frame, frame}, scene) do
@@ -152,6 +181,8 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
   end
 
   # ── rendering ─────────────────────────────────────────────────────────────
+
+  defp render(%{open?: false}), do: Graph.build()
 
   defp render(%{frame: frame, draft: draft, error: error}) do
     bounds = ModalShell.bounds(frame, @panel)

@@ -14,9 +14,9 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
 
   So the question is split in two:
 
-  * **Did the layer set change?** (list ↔ kanban, or an overlay appeared or
-    went away.) Then z-order is genuinely at stake: delete every layer and
-    rebuild in order.
+  * **Did the layer set change?** (list ↔ kanban — that is the whole of it.)
+    Then z-order is genuinely at stake: delete every layer and rebuild in
+    order.
   * **Did only the geometry change?** (a window resize, or the details pane
     opening and taking half the width.) Then every layer survives: each child
     is told its new frame with `put_child`, and the parent moves its
@@ -42,7 +42,9 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
     :details_pane,
     :tools_bar,
     :status_bar,
-    :dialog
+    :new_todo_dialog,
+    :confirm_delete,
+    :help_overlay
   ]
 
   @doc """
@@ -71,15 +73,19 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
   entire z-order decision, in one function, deliberately narrow: the view mode
   and which overlay is up, and nothing else.
 
-  Opening the details pane is deliberately *not* in it. The pane is always a
-  layer and renders nothing while nothing is selected, so selecting a TODO
-  resizes two live components rather than destroying and rebuilding the whole
-  stack. That matters beyond tidiness: a rebuild kills components that are
-  still initialising, which Scenic logs as errors and which cost the pane its
-  edit draft.
+  Neither opening the details pane nor opening a dialog is in it. Both are
+  permanent layers that render an empty graph when they have nothing to show,
+  so selecting a TODO or opening a modal resizes and redraws live components
+  rather than destroying and rebuilding the stack. That matters beyond
+  tidiness: a rebuild kills children that are still initialising — pressing
+  Escape a few milliseconds after opening a dialog was enough — which Scenic
+  logs as a crash, and it costs the details pane its edit draft.
+
+  The price is three idle overlay components that usually draw nothing. That
+  is a good trade for never destroying a component a user is interacting with.
   """
   def layer_set(%{view: view}) do
-    {view.mode, view.dialog}
+    {view.mode}
   end
 
   @doc "Frames for each layer, derived top-down from the root frame."
@@ -136,7 +142,7 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
     |> details_pane(state, f.details)
     |> ToolsBar.add_to_graph(%{frame: f.tools}, id: :tools_bar, translate: f.tools.pin.point)
     |> StatusBar.add_to_graph(%{frame: f.status}, id: :status_bar, translate: f.status.pin.point)
-    |> dialog(state)
+    |> overlays(state)
   end
 
   defp background(graph, state) do
@@ -172,37 +178,20 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
     )
   end
 
-  # Every dialog is wrapped in a group carrying the `:dialog` id. Pass 1 listed
-  # `:new_todo_dialog` among the deletable layers but never assigned that id to
-  # anything, so `Graph.delete/2` deleted nothing and each render stacked
-  # another live dialog — the leak behind `DEEP_DIVE.md` D1. Naming the group
-  # is what makes the delete real.
-  defp dialog(graph, %{view: %{dialog: nil}}), do: graph
-
-  defp dialog(graph, %{view: %{dialog: which}} = state) do
-    Scenic.Primitives.group(
-      graph,
-      fn g -> dialog_contents(g, which, state) end,
-      id: :dialog
-    )
-  end
-
-  defp dialog_contents(graph, :new_todo, state) do
-    TodoMe.GUI.Components.NewTodoDialog.add_to_graph(graph, %{frame: state.frame},
+  # All three overlays are created once and decide for themselves whether to
+  # draw. Pass 1 listed a `:new_todo_dialog` id among the deletable layers but
+  # never assigned it, so `Graph.delete/2` deleted nothing and every render
+  # stacked another live dialog (`DEEP_DIVE.md` D1). Never creating or
+  # destroying them removes that whole class of mistake.
+  defp overlays(graph, state) do
+    graph
+    |> TodoMe.GUI.Components.NewTodoDialog.add_to_graph(%{frame: state.frame},
       id: :new_todo_dialog
     )
-  end
-
-  defp dialog_contents(graph, :help, state) do
-    TodoMe.GUI.Components.HelpOverlay.add_to_graph(graph, %{frame: state.frame},
-      id: :help_overlay
-    )
-  end
-
-  defp dialog_contents(graph, :confirm_delete, state) do
-    TodoMe.GUI.Components.ConfirmDelete.add_to_graph(graph, %{frame: state.frame},
+    |> TodoMe.GUI.Components.ConfirmDelete.add_to_graph(%{frame: state.frame},
       id: :confirm_delete
     )
+    |> TodoMe.GUI.Components.HelpOverlay.add_to_graph(%{frame: state.frame}, id: :help_overlay)
   end
 
   # ── geometry-only update ──────────────────────────────────────────────────
@@ -222,7 +211,9 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
     |> update_child(scene, :details_pane, f.details)
     |> update_child(scene, :tools_bar, f.tools)
     |> update_child(scene, :status_bar, f.status)
-    |> update_dialog(scene, state)
+    |> update_child(scene, :new_todo_dialog, state.frame)
+    |> update_child(scene, :confirm_delete, state.frame)
+    |> update_child(scene, :help_overlay, state.frame)
   end
 
   defp resize(graph, id, frame) do
@@ -242,15 +233,4 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
       Scenic.Primitive.put_transform(primitive, :translate, frame.pin.point)
     end)
   end
-
-  defp update_dialog(graph, _scene, %{view: %{dialog: nil}}), do: graph
-
-  defp update_dialog(graph, scene, %{view: %{dialog: which}, frame: frame}) do
-    Scenic.Scene.put_child(scene, dialog_id(which), {:update_frame, frame})
-    graph
-  end
-
-  defp dialog_id(:new_todo), do: :new_todo_dialog
-  defp dialog_id(:help), do: :help_overlay
-  defp dialog_id(:confirm_delete), do: :confirm_delete
 end

@@ -23,16 +23,41 @@ defmodule TodoMe.GUI.Components.ConfirmDelete do
 
   @impl Scenic.Scene
   def init(scene, %{frame: frame}, _opts) do
-    state = %{frame: frame, todo: target()}
+    view = Scenic.PubSub.get(Sources.view()) || %{dialog: nil}
+    open? = view.dialog == :confirm_delete
+    state = %{frame: frame, todo: if(open?, do: target()), open?: open?}
     graph = render(state)
-    {:ok, scene |> assign(state: state, graph: graph) |> push_graph(graph)}
+    scene = scene |> assign(state: state, graph: graph) |> push_graph(graph)
+    Scenic.PubSub.subscribe(Sources.view())
+    {:ok, scene}
   end
+
+  # Permanent layer; see the note in NewTodoDialog. The target is read once,
+  # when the dialog opens, so the question the user answered stays the question
+  # that gets acted on even if the collection changes underneath.
+  @impl GenServer
+  def handle_info({{Scenic.PubSub, :data}, {:radix_todo_view, view, _ts}}, scene) do
+    open? = view.dialog == :confirm_delete
+    state = scene.assigns.state
+
+    cond do
+      open? and not state.open? ->
+        rerender(scene, %{state | open?: true, todo: target()})
+
+      state.open? and not open? ->
+        rerender(scene, %{state | open?: false, todo: nil})
+
+      true ->
+        {:noreply, scene}
+    end
+  end
+
+  def handle_info({{Scenic.PubSub, :registered}, _source}, scene), do: {:noreply, scene}
+  def handle_info({{Scenic.PubSub, :unregistered}, _source}, scene), do: {:noreply, scene}
 
   @impl Scenic.Scene
   def handle_put({:update_frame, frame}, scene) do
-    state = %{scene.assigns.state | frame: frame}
-    graph = render(state)
-    {:noreply, scene |> assign(state: state, graph: graph) |> push_graph(graph)}
+    rerender(scene, %{scene.assigns.state | frame: frame})
   end
 
   def handle_put(_other, scene), do: {:noreply, scene}
@@ -72,9 +97,6 @@ defmodule TodoMe.GUI.Components.ConfirmDelete do
 
   def handle_input(_input, _context, scene), do: {:noreply, scene}
 
-  # The dialog reads the target once, at init. If the collection changes while
-  # it is open, the question the user answered stays the question that gets
-  # acted on.
   defp target do
     with view when is_map(view) <- Scenic.PubSub.get(Sources.view()),
          uuid when is_binary(uuid) <- view.selected_uuid,
@@ -84,6 +106,13 @@ defmodule TodoMe.GUI.Components.ConfirmDelete do
       _nothing_selected -> nil
     end
   end
+
+  defp rerender(scene, state) do
+    graph = render(state)
+    {:noreply, scene |> assign(state: state, graph: graph) |> push_graph(graph)}
+  end
+
+  defp render(%{open?: false}), do: Graph.build()
 
   defp render(%{frame: frame, todo: todo}) do
     bounds = ModalShell.bounds(frame, @panel)

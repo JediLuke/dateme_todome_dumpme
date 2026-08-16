@@ -14,7 +14,7 @@ defmodule TodoMe.GUI.Components.HelpOverlay do
   alias Scenic.Graph
   alias ScenicWidgets.ModalShell
   alias TodoMe.GUI.{Commands, Theme}
-  alias TodoMe.RadixCache.ViewStore
+  alias TodoMe.RadixCache.{Sources, ViewStore}
 
   @line_height 22
 
@@ -24,13 +24,33 @@ defmodule TodoMe.GUI.Components.HelpOverlay do
 
   @impl Scenic.Scene
   def init(scene, %{frame: frame}, _opts) do
-    graph = render(frame)
-    {:ok, scene |> assign(frame: frame, graph: graph) |> push_graph(graph)}
+    view = Scenic.PubSub.get(Sources.view()) || %{dialog: nil}
+    open? = view.dialog == :help
+    graph = render(frame, open?)
+    scene = scene |> assign(frame: frame, open?: open?, graph: graph) |> push_graph(graph)
+    Scenic.PubSub.subscribe(Sources.view())
+    {:ok, scene}
   end
+
+  # Permanent layer; see the note in NewTodoDialog.
+  @impl GenServer
+  def handle_info({{Scenic.PubSub, :data}, {:radix_todo_view, view, _ts}}, scene) do
+    open? = view.dialog == :help
+
+    if open? == scene.assigns.open? do
+      {:noreply, scene}
+    else
+      graph = render(scene.assigns.frame, open?)
+      {:noreply, scene |> assign(open?: open?, graph: graph) |> push_graph(graph)}
+    end
+  end
+
+  def handle_info({{Scenic.PubSub, :registered}, _source}, scene), do: {:noreply, scene}
+  def handle_info({{Scenic.PubSub, :unregistered}, _source}, scene), do: {:noreply, scene}
 
   @impl Scenic.Scene
   def handle_put({:update_frame, frame}, scene) do
-    graph = render(frame)
+    graph = render(frame, scene.assigns.open?)
     {:noreply, scene |> assign(frame: frame, graph: graph) |> push_graph(graph)}
   end
 
@@ -47,7 +67,9 @@ defmodule TodoMe.GUI.Components.HelpOverlay do
   @impl GenServer
   def handle_cast(_message, scene), do: {:noreply, scene}
 
-  defp render(frame) do
+  defp render(_frame, false), do: Graph.build()
+
+  defp render(frame, true) do
     lines = Commands.shortcut_lines()
     height = length(lines) * @line_height + 110
     bounds = ModalShell.bounds(frame, {520, height})

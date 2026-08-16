@@ -51,3 +51,20 @@ while its layout comes from the frame's size, so a pinned frame silently draws
 at the origin; and a button theme missing `:focus` raises only when it renders.
 Both argue for typed widget props rather than maps, which is a different piece
 of work from reconciliation.
+
+## Postscript: where the pattern landed
+
+The end state is that **nothing is created or destroyed except on a
+list ↔ kanban switch**. Getting there meant making the details pane and all
+three overlays permanent layers that render empty graphs when idle, and
+teaching the tools bar to resize its background rather than rebuild.
+
+That is worth stating plainly, because it is the pattern's logical conclusion:
+under a renderer with no reconciliation, the way to stop destroying components
+is to stop having a variable set of them. Every layer exists all the time and
+decides for itself whether to draw. It works — zero component crashes across a
+full spex run and a cold boot against 1,986 TidBits — but the application is
+now carrying the renderer's job. A keyed renderer would let the layer set
+follow the state, which is how it reads in the store, instead of being flattened
+so the renderer can cope.
+
