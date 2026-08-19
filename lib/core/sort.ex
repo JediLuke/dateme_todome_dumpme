@@ -5,11 +5,15 @@ defmodule TodoMe.Core.Sort do
 
   def apply(todos, :default), do: todos
 
+  # The tuple's first element parks unassigned priorities after every assigned
+  # one in both directions — sorting nil-last is not the same question as
+  # sorting high-first. Negating the priority is what reverses the order, so
+  # the negation belongs to `:priority_high` ("Priority (high first)").
   def apply(todos, :priority_high) do
     Enum.sort_by(todos, fn tidbit ->
       case Query.int_priority(tidbit) do
         nil -> {1, 0}
-        priority -> {0, priority}
+        priority -> {0, -priority}
       end
     end)
   end
@@ -18,7 +22,7 @@ defmodule TodoMe.Core.Sort do
     Enum.sort_by(todos, fn tidbit ->
       case Query.int_priority(tidbit) do
         nil -> {1, 0}
-        priority -> {0, -priority}
+        priority -> {0, priority}
       end
     end)
   end

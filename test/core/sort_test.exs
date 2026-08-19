@@ -9,8 +9,12 @@ defmodule TodoMe.Core.SortTest do
     p8 = todo("p8", 8)
     none = TidBitFactory.build(%{title: "none"})
 
-    assert titles(Sort.apply([none, p8, p1], :priority_high)) == ["p1", "p8", "none"]
-    assert titles(Sort.apply([none, p1, p8], :priority_low)) == ["p8", "p1", "none"]
+    # These two assertions were the wrong way round, and the toolbar labels
+    # ("Priority (high first)" / "(low first)") say which way is right: a
+    # spex that accepted either order let the inversion through for a whole
+    # pass. Nils stay last in both directions.
+    assert titles(Sort.apply([none, p1, p8], :priority_high)) == ["p8", "p1", "none"]
+    assert titles(Sort.apply([none, p8, p1], :priority_low)) == ["p1", "p8", "none"]
   end
 
   test "date sorting accepts ISO strings and leaves malformed dates last" do

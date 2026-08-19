@@ -73,6 +73,49 @@ defmodule TodoMe.TestHelpers.MemexSeeder do
   end
 
   @doc """
+  Adds `count` filler TODOs on top of the named fixture.
+
+  The named fixture is nine TODOs, which fits any viewport — so every bug that
+  only appears once the list is longer than the pane (scrolling, windowing,
+  hit-testing against a scroll offset) is invisible to a spex that uses it
+  alone. Filler titles are zero-padded so lexical order is numeric order, and
+  carry a priority below every named seed so a priority sort puts the whole
+  block after them and the interesting rows stay findable.
+  """
+  def seed_bulk!(count) when is_integer(count) and count > 0 do
+    await_store!()
+    existing = MapSet.new(TodoStore.sync().all, & &1.title)
+
+    Enum.each(1..count, fn n ->
+      title = bulk_title(n)
+
+      unless MapSet.member?(existing, title) do
+        TodoStore.create_todo(%{
+          title: title,
+          description: "filler row #{n}",
+          priority: 1
+        })
+      end
+    end)
+
+    TodoStore.sync()
+    :ok
+  end
+
+  @doc "The title of filler row `n` — `\"Bulk row 007\"`."
+  def bulk_title(n) when is_integer(n) and n > 0 do
+    "Bulk row " <> String.pad_leading(to_string(n), 3, "0")
+  end
+
+  @doc "Deletes everything, seeds the named fixture, then adds `count` filler rows."
+  def reset_with_bulk!(count) when is_integer(count) and count > 0 do
+    reset!()
+    seed_bulk!(count)
+    reset_view()
+    :ok
+  end
+
+  @doc """
   Returns the app to a known view: list mode, nothing open, no overlay.
 
   Spex reset through the stores rather than by clicking: a reset that depends

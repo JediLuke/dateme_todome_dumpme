@@ -46,6 +46,89 @@ defmodule TodoMe.TestHelpers.AppReset do
     :ok
   end
 
+  @doc """
+  The TODO titles present in the drawn scripts, in no particular order.
+
+  **Presence only.** `ScenicMcp.Query.text_with_positions/0` does not resolve
+  transforms in this app — every title comes back at `{x: 0, y: 0}` — so this
+  cannot say what order rows appear in or which are on screen after scrolling.
+  Use `row_owner_at/1` for anything positional: a click resolves through
+  Scenic's real hit-testing, which is the only geometry oracle that is honest
+  here.
+
+  A title is only reported when drawn in full: `TodoCard` ellipsises a title
+  too wide for its row.
+  """
+  def rendered_titles do
+    Process.sleep(@settle_ms)
+    known = MapSet.new(TodoStore.sync().all, & &1.title)
+
+    ScenicMcp.Query.text_with_positions()
+    |> Enum.map(& &1.text)
+    |> Enum.filter(&MapSet.member?(known, &1))
+    |> Enum.uniq()
+  end
+
+  @doc """
+  Clicks the given screen point and returns the uuid of the TODO now under the
+  cursor, or nil if the click landed on no row.
+
+  This is the spex suite's geometry oracle. Scenic delivers a positional press
+  to the primitive actually under the pointer, so if a click at a fixed point
+  selects a different TODO after scrolling, the rows really moved — which no
+  amount of reading the store can tell you.
+  """
+  def row_owner_at({x, y}) do
+    before = TodoStore.sync().cursor
+    Probes.click(x, y)
+    Process.sleep(@settle_ms)
+
+    case TodoStore.sync().cursor do
+      ^before -> if hit_registered?(before), do: before, else: nil
+      moved -> moved
+    end
+  end
+
+  # A click that lands on the row already under the cursor leaves the cursor
+  # where it was, which is indistinguishable from a click that hit nothing —
+  # except that the first also opens the details pane.
+  defp hit_registered?(uuid) do
+    uuid != nil and ViewStore.sync().selected_uuid == uuid
+  end
+
+  @doc "Scrolls the wheel over a point inside the list pane."
+  def scroll_list(clicks, opts \\ []) when is_integer(clicks) do
+    x = Keyword.get(opts, :x, 400)
+    y = Keyword.get(opts, :y, 500)
+
+    Probes.send_mouse_move(x, y)
+    Process.sleep(80)
+
+    step = if clicks < 0, do: -1, else: 1
+
+    Enum.each(1..abs(clicks), fn _ ->
+      Probes.send_scroll(0, step, x, y)
+      Process.sleep(20)
+    end)
+
+    Process.sleep(@settle_ms)
+    :ok
+  end
+
+  @doc """
+  A TODO's priority as an integer, for order assertions.
+
+  Untriaged sorts as 0, matching `TodoMe.Core.Query.int_priority/1` — which the
+  boundary keeps private, so the rule is restated here rather than reached for.
+  """
+  def priority_of(%Memelex.TidBit{meta: meta}) do
+    case meta do
+      [%{"priority" => p} | _] when is_binary(p) -> String.to_integer(p)
+      [%{"priority" => p} | _] when is_integer(p) -> p
+      _ -> 0
+    end
+  end
+
   @doc "The current TODO snapshot, after letting queued casts drain."
   def todos do
     Process.sleep(@settle_ms)
@@ -70,6 +153,23 @@ defmodule TodoMe.TestHelpers.AppReset do
   @row_gap 4
   @checkbox_x 16
   @row_text_x 220
+
+  # The list pane runs from below the tools bar to above the status bar.
+  @status_bar_height 26
+  @viewport_height 1005
+
+  @doc """
+  A point just inside the bottom edge of the list pane.
+
+  Row-grid points (`row_point/1`) only line up with real rows while the scroll
+  offset is a multiple of the row pitch. At the bottom of a clamped scroll it
+  is not — the last row sits flush with the pane's bottom edge and every row
+  above it is offset by the remainder — so probing the grid there lands in the
+  gaps between rows and finds nothing. Probe the edge instead.
+  """
+  def list_bottom_point do
+    {@row_text_x, @viewport_height - @status_bar_height - 10}
+  end
 
   @doc "The screen point at the centre of visible row `index` (0-based)."
   def row_point(index) when is_integer(index) and index >= 0 do

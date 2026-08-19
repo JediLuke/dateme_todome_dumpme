@@ -54,11 +54,23 @@ defmodule TodoMe.FilterSortSpex do
         {:ok, context}
       end
 
-      then_ "the most urgent TODO is first" do
+      then_ "the list is ordered by priority, on screen and not just in the store" do
         assert AppReset.wait_for_todos(fn todos -> todos.sort == :priority_high end)
-        titles = AppReset.todos().visible |> Enum.map(& &1.title)
+        visible = AppReset.todos().visible
 
-        assert hd(titles) in ["Water the plants", "Shipped it"]
+        # The fixture's priorities are distinct, so there is exactly one right
+        # order — the previous `hd(titles) in [...]` accepted either and so
+        # could not fail on a broken sort.
+        priorities = Enum.map(visible, &TodoMe.TestHelpers.AppReset.priority_of/1)
+        assert priorities == Enum.sort(priorities, :desc)
+
+        assert hd(visible).title == "Plan the cobalt expedition"
+
+        # And the pane draws that order, which is the part the store cannot
+        # vouch for.
+        drawn = AppReset.rendered_titles()
+        expected = visible |> Enum.map(& &1.title) |> Enum.take(length(drawn))
+        assert drawn == expected
         :ok
       end
     end
