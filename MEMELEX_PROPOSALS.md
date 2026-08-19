@@ -1,9 +1,10 @@
 # Proposals for memelex
 
-TodoMe depends on memelex as a path dependency and does not modify it (the one
-already-applied exception is the `tidbits.status` column, memelex commit
-`81c9a3e`). Anything else TodoMe would like from memelex is recorded here with
-the change that would be made, and worked around on the TodoMe side meanwhile.
+TodoMe depends on memelex as a path dependency and does not modify it (the
+already-applied exceptions are the `tidbits.status` column, memelex commit
+`81c9a3e`, and #7 below). Anything else TodoMe would like from memelex is
+recorded here with the change that would be made, and worked around on the
+TodoMe side meanwhile.
 
 ---
 
@@ -97,3 +98,61 @@ planned-date clause.) The fix is to merge like every other meta modification:
 **TodoMe workaround**: writes dates with
 `Wiki.update(tidbit, %{merge_meta: %{"due_date" => date}})`, which is still a
 canonical `TidBit.modify/2` path. See `DEVIATIONS.md` 2026-08-16.
+
+## 7. `boot_agents?` — loading a memex should not mean running its agents
+**APPLIED** in memelex on branch `agent-runtime-refactor` (uncommitted at the
+time of writing), 2026-08-18.
+
+Loading an environment compiled every `.ex` under `<memex>/agents` before the
+wiki opened, and started a process for every active agent a second later.
+Measured on the JediLuke memex (1986 TidBits, 31 agent files):
+
+```
+17:41:05.101  Compiling 31 files from /agents in parallel...
+17:41:30.878  Compiled 31 files from /agents in 25777ms   ← 25.8s
+17:41:30.882  Migrations already up
+17:41:30.882  1986 TidBits loaded from wiki.db            ← 4ms later
+17:41:31.907  [error] AgentHandler error during boot_agents: %FunctionClauseError{}
+```
+
+So a TODO client paid 26 seconds to compile agents that then failed to boot,
+for data that took 4 milliseconds to reach. The window opened first, which is
+why it read as "empty list, then suddenly TODOs" rather than as a slow start.
+
+There were two agent compiles, and the only existing switch gated the cheap
+one: `AgentHandler.boot_custom_agents?/0` was hardcoded `true` with a
+`# TODO where do we actually get this??`, and covered only
+`precompile_agent_modules/2` (active agents, skipped anything already loaded).
+The blanket pass in `Environment.load_environment_into_memory/1` was ungated.
+
+The change is one key gating both:
+
+```elixir
+# lib/memelex.ex
+def boot_agents?, do: Application.get_env(:memelex, :boot_agents?, true)
+
+# lib/environment/environment.ex — was unconditional
+if Memelex.boot_agents?() do
+  compile_and_load_files_in_sub_dir(memex_env, "/agents")
+end
+
+# lib/supervision_tree/memex_env/agent_handler.ex
+def boot_custom_agents?(), do: Memelex.boot_agents?()
+```
+
+`/plugins` still compiles unconditionally — its comment is right that custom
+structs must be loaded before TidBits can be decoded. `AgentHandler` still
+starts, so `My.Agents.boot/1` still works on demand and compiles the one
+agent's source itself. Nothing is removed; it just stops being eager.
+
+**TodoMe side**: `TodoMe.Memex.Boot.start!/0` sets
+`Application.put_env(:memelex, :boot_agents?, false)` next to the existing
+`:started_by_flamelex?`.
+
+**Measured after** (same memex, `mix run --no-start`):
+
+```
+=== memex ready in 356ms; 191 TODOs fetched in 249ms ===
+```
+
+25.8s → 0.36s.

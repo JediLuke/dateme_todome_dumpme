@@ -14,6 +14,15 @@ defmodule TodoMe.Memex.Boot do
 
     File.mkdir_p!(memex_directory)
     Application.put_env(:memelex, :started_by_flamelex?, true)
+
+    # TodoMe reads TidBits; it does not run agents. Left on, loading an
+    # environment compiles every `.ex` under `<memex>/agents` before the wiki
+    # opens and then starts a process per active agent — 25.8 seconds of the
+    # 26-second boot on the JediLuke memex, against 4ms to open wiki.db.
+    # Nothing is lost: `Memelex.My.Agents.boot/1` still compiles and boots an
+    # agent on demand if a host ever asks for one.
+    Application.put_env(:memelex, :boot_agents?, false)
+
     {:ok, _started_apps} = Application.ensure_all_started(:memelex)
 
     # The pinned Memelex BootLoader currently only auto-loads ~/.memex; its
