@@ -77,23 +77,23 @@ defmodule TodoMe.TestHelpers.AppReset do
   to the primitive actually under the pointer, so if a click at a fixed point
   selects a different TODO after scrolling, the rows really moved — which no
   amount of reading the store can tell you.
+
+  The cursor is cleared first, deliberately. Reading "did the cursor change?"
+  cannot tell a miss from a click on the row that was already under the cursor,
+  and a cursor left over from an earlier scenario then reads as a hit at the
+  first point probed — which is exactly how a working scroll looked broken.
+  With the cursor nil beforehand, any uuid afterwards is a real hit.
   """
   def row_owner_at({x, y}) do
-    before = TodoStore.sync().cursor
+    TodoStore.set_cursor(nil)
+    ViewStore.close_details()
+    TodoStore.sync()
+    ViewStore.sync()
+
     Probes.click(x, y)
     Process.sleep(@settle_ms)
 
-    case TodoStore.sync().cursor do
-      ^before -> if hit_registered?(before), do: before, else: nil
-      moved -> moved
-    end
-  end
-
-  # A click that lands on the row already under the cursor leaves the cursor
-  # where it was, which is indistinguishable from a click that hit nothing —
-  # except that the first also opens the details pane.
-  defp hit_registered?(uuid) do
-    uuid != nil and ViewStore.sync().selected_uuid == uuid
+    TodoStore.sync().cursor
   end
 
   @doc "Scrolls the wheel over a point inside the list pane."
@@ -159,16 +159,28 @@ defmodule TodoMe.TestHelpers.AppReset do
   @viewport_height 1005
 
   @doc """
-  A point just inside the bottom edge of the list pane.
+  The TODO occupying the lowest row currently drawn, or nil if none is.
 
-  Row-grid points (`row_point/1`) only line up with real rows while the scroll
-  offset is a multiple of the row pitch. At the bottom of a clamped scroll it
-  is not — the last row sits flush with the pane's bottom edge and every row
-  above it is offset by the remainder — so probing the grid there lands in the
-  gaps between rows and finds nothing. Probe the edge instead.
+  Probes upward from the bottom of the window rather than computing where the
+  last row ought to be. Two things make a computed point wrong: row-grid points
+  (`row_point/1`) only line up with real rows while the scroll offset is a
+  multiple of the row pitch, which it is not at the bottom of a clamped scroll;
+  and the pane's true bottom edge depends on layout constants this module can
+  only mirror, not read. Sweeping asks the app where its rows actually are.
   """
-  def list_bottom_point do
-    {@row_text_x, @viewport_height - @status_bar_height - 10}
+  def bottom_row_owner(opts \\ []) do
+    from = Keyword.get(opts, :from, @viewport_height - @status_bar_height - 6)
+    to = Keyword.get(opts, :to, @title_bar_height + @tools_bar_height)
+
+    from
+    |> Stream.iterate(&(&1 - 12))
+    |> Stream.take_while(&(&1 > to))
+    |> Enum.find_value(fn y ->
+      case row_owner_at({@row_text_x, y}) do
+        nil -> nil
+        uuid -> uuid
+      end
+    end)
   end
 
   @doc "The screen point at the centre of visible row `index` (0-based)."

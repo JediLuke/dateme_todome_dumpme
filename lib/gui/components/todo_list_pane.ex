@@ -12,6 +12,17 @@ defmodule TodoMe.GUI.Components.TodoListPane do
   uuid}` completes. No rectangle arithmetic, and — importantly — no
   `request_input(:cursor_button)`, because the primitives already carry
   `input:` and asking for it twice delivers every click twice.
+
+  Scrolling is `Widgex.Scrollable` — the shared component merlinex already
+  standardised on — rather than an offset and a scrollbar of our own. Two
+  things follow that the hand-rolled version got wrong:
+
+  * A wheel tick is a `Graph.modify` of one translate, not a rebuild. The old
+    code re-rendered every row and pushed the whole graph per tick, so on a
+    long list the events arrived faster than they could be served and the list
+    could not be scrolled to its end at all.
+  * Clamping is `ScrollState`'s, against content and viewport it owns, so the
+    end of the list is exactly reachable and no further.
   """
 
   use Scenic.Component
@@ -24,6 +35,8 @@ defmodule TodoMe.GUI.Components.TodoListPane do
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
 
   @row_gap 4
+  @scroll_step 30
+  @turbo_step 100
 
   @impl Scenic.Component
   def validate(%{frame: %Widgex.Frame{}} = data), do: {:ok, data}
@@ -31,13 +44,18 @@ defmodule TodoMe.GUI.Components.TodoListPane do
 
   @impl Scenic.Scene
   def init(scene, %{frame: frame}, _opts) do
+    todos = Scenic.PubSub.get(Sources.todos()) || TodoStore.initial()
+
     state = %{
       frame: frame,
-      todos: Scenic.PubSub.get(Sources.todos()) || TodoStore.initial(),
+      todos: todos,
       view: Scenic.PubSub.get(Sources.view()) || %{selected_uuid: nil},
-      scroll: {0, 0},
       turbo?: false,
-      hover: nil
+      hover: nil,
+      scroll:
+        frame
+        |> init_scroll(content_height: length(todos.visible) * row_height())
+        |> show_scrollbars()
     }
 
     graph = render(state)
@@ -56,7 +74,7 @@ defmodule TodoMe.GUI.Components.TodoListPane do
   @impl GenServer
   def handle_info({{Scenic.PubSub, :data}, {:radix_todos, todos, _ts}}, scene) do
     state = %{scene.assigns.state | todos: todos}
-    state = %{state | scroll: clamp_scroll(state)}
+    state = %{state | scroll: resize_content(state)}
     scene = rerender(scene, state)
     {:noreply, ensure_cursor_visible(scene)}
   end
@@ -77,9 +95,15 @@ defmodule TodoMe.GUI.Components.TodoListPane do
   def handle_put({:update_frame, frame}, scene) do
     state = %{scene.assigns.state | frame: frame}
 
-    if frame.size == scene.assigns.state.frame.size,
-      do: {:noreply, assign(scene, state: state)},
-      else: {:noreply, rerender(scene, state)}
+    if frame.size == scene.assigns.state.frame.size do
+      {:noreply, assign(scene, state: state)}
+    else
+      # A shorter pane can leave the offset past the new end of the content,
+      # which would draw blank space below the last row.
+      state = %{state | scroll: ScrollState.update_viewport_size(state.scroll, frame)}
+      state = %{state | scroll: resize_content(state)}
+      {:noreply, rerender(scene, state)}
+    end
   end
 
   def handle_put({:set_turbo, turbo?}, scene) do
@@ -114,26 +138,29 @@ defmodule TodoMe.GUI.Components.TodoListPane do
     {:noreply, scene}
   end
 
-  def handle_input({:cursor_scroll, {{_dx, dy}, _coords}}, _context, scene) do
+  def handle_input({:cursor_scroll, {{_dx, dy}, coords}}, _context, scene) do
     state = scene.assigns.state
-    speed = if state.turbo?, do: 100, else: 30
-    {x, y} = state.scroll
-    scrolled = {x, clamp_offset(state, y + speed * dy)}
 
-    if scrolled == state.scroll do
-      {:noreply, scene}
-    else
-      {:noreply, rerender(scene, %{state | scroll: scrolled})}
+    # Scenic's wheel is positive-up; ScrollState's offset is positive-down.
+    scrolled =
+      %{state.scroll | scroll_speed: if(state.turbo?, do: @turbo_step, else: @scroll_step)}
+      |> handle_scroll(-dy)
+
+    cond do
+      not within?(state, coords) -> {:noreply, scene}
+      scrolled.offset_y == state.scroll.offset_y -> {:noreply, scene}
+      true -> {:noreply, scroll_to(scene, state, scrolled)}
     end
   end
 
   def handle_input({:cursor_pos, coords}, _context, scene) do
-    hover = row_at(scene.assigns.state, coords)
+    state = scene.assigns.state
+    hover = if within?(state, coords), do: row_at(state, coords), else: nil
 
-    if hover == scene.assigns.state.hover do
+    if hover == state.hover do
       {:noreply, scene}
     else
-      {:noreply, rerender(scene, %{scene.assigns.state | hover: hover})}
+      {:noreply, rerender(scene, %{state | hover: hover})}
     end
   end
 
@@ -145,14 +172,35 @@ defmodule TodoMe.GUI.Components.TodoListPane do
 
   defp content_height(state), do: length(state.todos.visible) * row_height()
 
-  defp clamp_offset(state, offset) do
-    max_scroll = max(content_height(state) - state.frame.size.height, 0)
-    offset |> min(0) |> max(-max_scroll)
+  defp resize_content(state) do
+    state.scroll
+    |> ScrollState.update_content_size(state.frame.size.width, content_height(state))
+    |> show_scrollbars()
   end
 
-  defp clamp_scroll(state) do
-    {x, y} = state.scroll
-    {x, clamp_offset(state, y)}
+  @doc false
+  # Requested input is broadcast to every requesting scene on every pointer
+  # move, converted into that scene's local coordinates but *never hit-tested*
+  # (`Scenic.ViewPort.do_requested_input/3` only drops a miss for
+  # `:cursor_button`). Without this check the pane highlighted a row whenever
+  # the pointer moved anywhere in the window — over the details pane, over the
+  # tools bar — and scrolled while the pointer was somewhere else entirely.
+  defp within?(%{frame: frame}, {x, y}) do
+    x >= 0 and x <= frame.size.width and y >= 0 and y <= frame.size.height
+  end
+
+  # A wheel tick moves one translate and the scrollbar thumb. Re-rendering
+  # instead — which is what this component used to do — rebuilds every row in
+  # the list on every tick.
+  defp scroll_to(scene, state, scrolled) do
+    graph =
+      scene.assigns.graph
+      |> update_scroll_transform(:rows, state.scroll, scrolled)
+      |> update_scrollbars(state.scroll, scrolled, state.frame)
+
+    scene
+    |> assign(state: %{state | scroll: scrolled}, graph: graph)
+    |> push_graph(graph)
   end
 
   # Keeps the keyboard cursor on screen. Without this, holding `j` walks the
@@ -165,33 +213,35 @@ defmodule TodoMe.GUI.Components.TodoListPane do
         scene
 
       index ->
-        {x, y} = state.scroll
-        row_top = index * row_height()
-        row_bottom = row_top + row_height()
-        viewport = state.frame.size.height
+        row = {0, index * row_height(), state.frame.size.width, row_height()}
+        scrolled = scroll_to_show(state.scroll, row)
 
-        cond do
-          row_top + y < 0 ->
-            rerender(scene, %{state | scroll: {x, -row_top}})
-
-          row_bottom + y > viewport ->
-            rerender(scene, %{state | scroll: {x, viewport - row_bottom}})
-
-          true ->
-            scene
-        end
+        if scrolled.offset_y == state.scroll.offset_y,
+          do: scene,
+          else: scroll_to(scene, state, scrolled)
     end
   end
 
+  # `y` is already local to this component — the parent places it with a
+  # `translate` of the same pin the frame carries — so subtracting the pin
+  # again, as this used to, shifted every hover by the height of the title and
+  # tools bars (108px, most of two rows).
   defp row_at(state, {_x, y}) do
-    {_scroll_x, scroll_y} = state.scroll
-    local_y = y - state.frame.pin.y - scroll_y
-    index = floor(local_y / row_height())
+    index = floor((y + state.scroll.offset_y) / row_height())
 
-    case Enum.at(state.todos.visible, index) do
-      nil -> nil
-      todo -> if index >= 0, do: todo.uuid, else: nil
+    with true <- index >= 0,
+         %Memelex.TidBit{} = todo <- Enum.at(state.todos.visible, index),
+         # Rows are `Theme.height(:row)` tall with `@row_gap` between them; a
+         # point in the gap belongs to no row rather than to the one above.
+         true <- rem_within_row?(y + state.scroll.offset_y) do
+      todo.uuid
+    else
+      _miss -> nil
     end
+  end
+
+  defp rem_within_row?(content_y) do
+    content_y - floor(content_y / row_height()) * row_height() <= Theme.height(:row)
   end
 
   # ── rendering ─────────────────────────────────────────────────────────────
@@ -204,21 +254,21 @@ defmodule TodoMe.GUI.Components.TodoListPane do
   defp render(%{todos: %{visible: []}} = state), do: empty_state(state)
 
   defp render(state) do
-    {_x, scroll_y} = state.scroll
-
     Graph.build()
     |> Scenic.Primitives.rect(state.frame.size.box, fill: Theme.color(:surface))
-    |> Scenic.Primitives.group(
-      fn g -> rows(g, state) end,
-      id: :rows,
-      translate: {0, scroll_y},
-      scissor: state.frame.size.box
-    )
-    |> scrollbar(state)
+    |> scrollable_group(state.scroll, state.frame, fn g -> rows(g, state) end, id: :rows)
+    |> render_scrollbars(state.scroll, state.frame)
   end
 
+  # Matches `Widgex.Scroll.ScrollRenderer`'s own inset, so rows stop where the
+  # scrollbar lane begins rather than running underneath it.
+  @scrollbar_inset 16
+
   defp rows(graph, state) do
-    width = state.frame.size.width - scrollbar_gutter(state)
+    width =
+      if ScrollState.scrollable_y?(state.scroll),
+        do: state.frame.size.width - @scrollbar_inset,
+        else: state.frame.size.width
 
     state.todos.visible
     |> Enum.with_index()
@@ -236,33 +286,6 @@ defmodule TodoMe.GUI.Components.TodoListPane do
           })
       })
     end)
-  end
-
-  defp scrollbar_gutter(state) do
-    if content_height(state) > state.frame.size.height, do: 10, else: 0
-  end
-
-  defp scrollbar(graph, state) do
-    viewport = state.frame.size.height
-    content = content_height(state)
-
-    if content > viewport and viewport > 0 do
-      {_x, scroll_y} = state.scroll
-      thumb_height = max(viewport * viewport / content, 28)
-      travel = viewport - thumb_height
-      max_scroll = content - viewport
-      thumb_y = -scroll_y / max_scroll * travel
-      x = state.frame.size.width - 6
-
-      graph
-      |> Scenic.Primitives.rect({4, viewport}, fill: Theme.color(:chrome), translate: {x, 0})
-      |> Scenic.Primitives.rrect({4, thumb_height, 2},
-        fill: Theme.color(:border),
-        translate: {x, thumb_y}
-      )
-    else
-      graph
-    end
   end
 
   # The empty state says which of the two empties this is, because "no TODOs"

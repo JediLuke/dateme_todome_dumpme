@@ -20,7 +20,13 @@ defmodule TodoMe.ListScrollSpex do
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
-    Process.sleep(1_500)
+
+    # Longer than the other spex wait, and deliberately: seeding publishes to
+    # the stores, and a publish that lands while ToolsBar is still building its
+    # dropdowns kills them mid-init ("Scene exited or crashed before it was
+    # done initializing"). That is a real bug in its own right — see the boot
+    # race noted in DEVIATIONS — but it is not what this file is testing.
+    Process.sleep(3_000)
     MemexSeeder.reset_with_bulk!(@bulk)
     :ok
   end
@@ -83,13 +89,13 @@ defmodule TodoMe.ListScrollSpex do
         {:ok, context}
       end
 
-      then_ "the last TODO in the query is against the bottom edge", context do
-        owner = AppReset.row_owner_at(AppReset.list_bottom_point())
+      then_ "the last TODO in the query is the lowest row drawn", context do
+        owner = AppReset.bottom_row_owner()
         ViewStore.close_details()
 
         assert owner == List.last(context.order),
                "scrolling to the bottom left #{inspect(position_of(context.order, owner))} " <>
-                 "against the bottom edge, not the last row " <>
+                 "as the lowest row, not the last row " <>
                  "(#{length(context.order)} rows in the query)"
 
         {:ok, context}
