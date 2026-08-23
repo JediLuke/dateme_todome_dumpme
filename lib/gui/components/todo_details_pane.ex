@@ -22,6 +22,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   """
 
   use Scenic.Component
+  use TodoMe.GUI.CoalescedRender
 
   alias Scenic.Graph
   alias ScenicWidgets.{DatePicker, TextField}
@@ -92,6 +93,8 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       {:noreply, assign(scene, state: state)}
     end
   end
+
+  def handle_info(:render_now, scene), do: {:noreply, render_now(scene)}
 
   def handle_info({{Scenic.PubSub, :registered}, _source}, scene), do: {:noreply, scene}
   def handle_info({{Scenic.PubSub, :unregistered}, _source}, scene), do: {:noreply, scene}
@@ -254,11 +257,6 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   end
 
   defp current_todo(_state), do: nil
-
-  defp rerender(scene, state) do
-    graph = render(state)
-    scene |> assign(state: state, graph: graph) |> push_graph(graph)
-  end
 
   # ── rendering ─────────────────────────────────────────────────────────────
 
