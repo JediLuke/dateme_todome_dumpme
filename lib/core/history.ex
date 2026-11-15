@@ -93,14 +93,13 @@ defmodule TodoMe.Core.History do
     %{at: Dates.parse(value(entry, :timestamp)), text: text_of(entry)}
   end
 
-  defp normalise(entry) when is_binary(entry), do: %{at: nil, text: String.trim(entry)}
-  defp normalise(entry), do: %{at: nil, text: inspect(entry)}
+  defp normalise(entry) when is_binary(entry), do: %{at: nil, text: one_line(entry)}
+  defp normalise(entry), do: %{at: nil, text: one_line(inspect(entry))}
 
   defp text_of(entry) do
     case value(entry, :log) || value(entry, :message) || value(entry, :event) do
-      text when is_binary(text) -> String.trim(text)
-      nil -> describe(entry)
-      other -> to_string_safe(other)
+      nil -> entry |> describe() |> one_line()
+      other -> other |> to_text() |> one_line()
     end
   end
 
@@ -109,18 +108,34 @@ defmodule TodoMe.Core.History do
   defp describe(entry) do
     entry
     |> Map.drop([:timestamp, "timestamp"])
-    |> Enum.map(fn {key, value} -> "#{key}: #{to_string_safe(value)}" end)
+    |> pairs()
+  end
+
+  defp pairs(map) do
+    map
+    |> Enum.map(fn {key, value} -> "#{to_text(key)}: #{to_text(value)}" end)
     |> Enum.join(", ")
   end
 
-  defp value(entry, key) when is_map(entry) do
-    Map.get(entry, key) || Map.get(entry, Atom.to_string(key))
+  # Any JSON value as readable text (QA B-458). Another memex client can store
+  # arrays and objects here, and `to_string/1` raises on a list that is not
+  # chardata, or reads `[104, 105]` as "hi". A list is its items joined, and an
+  # object nested in a value is its pairs in braces.
+  defp to_text(value) when is_binary(value), do: value
+  defp to_text(value) when is_list(value), do: value |> Enum.map(&to_text/1) |> Enum.join(", ")
+  defp to_text(value) when is_map(value) and not is_struct(value), do: "{#{pairs(value)}}"
+  defp to_text(value) when is_number(value) or is_atom(value), do: to_string(value)
+
+  defp to_text(value) do
+    if String.Chars.impl_for(value), do: to_string(value), else: inspect(value)
   end
 
-  defp to_string_safe(value) when is_binary(value), do: value
+  # The timeline draws an entry on one line; a stored newline or tab overprinted
+  # the entry below it.
+  defp one_line(text), do: text |> String.split() |> Enum.join(" ")
 
-  defp to_string_safe(value) do
-    if String.Chars.impl_for(value), do: to_string(value), else: inspect(value)
+  defp value(entry, key) when is_map(entry) do
+    Map.get(entry, key) || Map.get(entry, Atom.to_string(key))
   end
 
   defp sort_newest_first(entries) do
