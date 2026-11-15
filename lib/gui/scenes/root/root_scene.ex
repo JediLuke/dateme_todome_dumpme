@@ -18,6 +18,7 @@ defmodule TodoMe.GUI.RootScene do
   use Scenic.Scene
   require Logger
 
+  alias TodoMe.GUI.Components.TodoListPane
   alias TodoMe.GUI.Keymap
   alias TodoMe.GUI.RootScene.Renderizer
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
@@ -41,6 +42,7 @@ defmodule TodoMe.GUI.RootScene do
 
     graph = Renderizer.render(Scenic.Graph.build(), scene, nil, state)
     scene = scene |> assign(state: state, graph: graph) |> push_graph(graph)
+    TodoStore.cursor_view(state.view.mode)
 
     Process.register(self(), __MODULE__)
 
@@ -65,6 +67,8 @@ defmodule TodoMe.GUI.RootScene do
   @impl GenServer
   def handle_info({{Scenic.PubSub, :data}, {:radix_todo_view, view, _ts}}, scene) do
     old = scene.assigns.state.view
+    pin_open_todo(old, view)
+    name_cursor_view(old, view)
     scene = render_snapshot(scene, %{scene.assigns.state | view: view})
     {:noreply, apply_focus(scene, old, view)}
   end
@@ -78,6 +82,17 @@ defmodule TodoMe.GUI.RootScene do
   def handle_info({{Scenic.PubSub, :registered}, _source}, scene), do: {:noreply, scene}
   def handle_info({{Scenic.PubSub, :unregistered}, _source}, scene), do: {:noreply, scene}
 
+  # The open TODO and the cursor are one "current" TODO, so the collection
+  # store is told what the pane shows and keeps the cursor on it when a query
+  # hides it (QA Q-027).
+  defp pin_open_todo(%{selected_uuid: same}, %{selected_uuid: same}), do: :ok
+  defp pin_open_todo(_old, view), do: TodoStore.pin(view.selected_uuid)
+
+  # The board draws every TODO, the list only what the query keeps, so the
+  # collection store is told which one the cursor walks (QA B-238).
+  defp name_cursor_view(%{mode: same}, %{mode: same}), do: :ok
+  defp name_cursor_view(_old, view), do: TodoStore.cursor_view(view.mode)
+
   # ── input ─────────────────────────────────────────────────────────────────
 
   @impl Scenic.Scene
@@ -90,13 +105,29 @@ defmodule TodoMe.GUI.RootScene do
     state = scene.assigns.state
 
     key_input
-    |> Keymap.translate(Keymap.context(state.view, state.todos))
+    |> Keymap.translate(key_context(state))
     |> Enum.each(&run_action(scene, &1))
 
     {:noreply, scene}
   end
 
+  # A press on bare chrome opens nothing, but blurred the field being typed
+  # in, and nothing else heard it to give the keyboard back (QA B-185).
+  def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, :background, scene) do
+    ViewStore.keep_typing()
+    {:noreply, scene}
+  end
+
   def handle_input(_input, _context, scene), do: {:noreply, scene}
+
+  # Page Up/Down in the list moves as many rows as it draws: a fixed ten
+  # skipped rows in a short window (QA B-395). The board keeps the default.
+  defp key_context(%{view: %{mode: :list}} = state) do
+    page_rows = TodoListPane.page_rows(Renderizer.frames(state).main)
+    Keymap.context(state.view, state.todos, page_rows)
+  end
+
+  defp key_context(state), do: Keymap.context(state.view, state.todos)
 
   # An action is either a call on a store or a message to a component; the
   # keymap decides which, and neither knows what key produced it.
@@ -113,6 +144,37 @@ defmodule TodoMe.GUI.RootScene do
   @impl Scenic.Scene
   def handle_event({:btn_pressed, _id}, _from, scene), do: {:halt, scene}
 
+  # A menubar menu takes no pointer capture, so the pane must ignore the
+  # focus its rows' presses give the field underneath (QA B-152).
+  def handle_event({:menu_opened}, _from, scene) do
+    Scenic.Scene.put_child(scene, :details_pane, :menu_opened)
+    {:halt, scene}
+  end
+
+  # Opening a menubar menu or a toolbar list is a click outside the editor's
+  # field, so the field blurred itself while focus stayed `:details`, and
+  # nothing refocused it when the menu closed: typing was lost (QA B-099,
+  # B-100). A row that opens a dialog moves focus to `:dialog` after this,
+  # which blurs the editor again.
+  def handle_event({:menu_closed}, _from, scene) do
+    Scenic.Scene.put_child(scene, :details_pane, :menu_closed)
+
+    case scene.assigns.state.view do
+      %{focus: :details, editing?: true, dialog: nil} -> focus(scene, :details)
+      _other -> :ok
+    end
+
+    {:halt, scene}
+  end
+
+  # A text field whose copy, cut or paste the clipboard refused (no
+  # wl-clipboard, xclip or xsel, or a tool that timed out). Every host passes
+  # it up; swallowed, Ctrl+V did nothing and said nothing (QA B-119).
+  def handle_event({:clipboard_error, op, reason}, _from, scene) do
+    ViewStore.show_status(clipboard_error_text(op, reason), :error)
+    {:halt, scene}
+  end
+
   def handle_event(event, _from, scene) do
     # No silent catch-all: an event that reaches the root unhandled means a
     # child was renamed or a widget changed its vocabulary, and pass 1 lost
@@ -121,7 +183,28 @@ defmodule TodoMe.GUI.RootScene do
     {:halt, scene}
   end
 
+  defp clipboard_error_text(op, {:executable_not_found, names}) when is_list(names),
+    do: "Couldn't #{op}: no clipboard tool found (install wl-clipboard, xclip or xsel)"
+
+  defp clipboard_error_text(op, {:executable_not_found, name}),
+    do: "Couldn't #{op}: #{name} not found"
+
+  defp clipboard_error_text(op, :timeout), do: "Couldn't #{op}: the clipboard didn't answer"
+
+  defp clipboard_error_text(op, {status, _output}) when is_integer(status),
+    do: "Couldn't #{op}: the clipboard tool failed (exit #{status})"
+
+  defp clipboard_error_text(op, reason), do: "Couldn't #{op}: #{inspect(reason)}"
+
   # ── focus ─────────────────────────────────────────────────────────────────
+
+  # Opening the editor is a focus change even when focus is already
+  # `:details`: after a Save or Cancel it stays there, and without this the
+  # second `e` left the title without the keyboard (QA B-030).
+  defp apply_focus(scene, %{focus: :details, editing?: false}, %{focus: :details, editing?: true}) do
+    focus(scene, :details)
+    scene
+  end
 
   defp apply_focus(scene, %{focus: focus}, %{focus: focus}), do: scene
 
@@ -137,6 +220,14 @@ defmodule TodoMe.GUI.RootScene do
 
   defp blur(scene, :search), do: Scenic.Scene.put_child(scene, :tools_bar, :blur_search)
   defp blur(scene, :details), do: Scenic.Scene.put_child(scene, :details_pane, :blur)
+  defp blur(scene, :subtask), do: Scenic.Scene.put_child(scene, :details_pane, :blur_subtask)
+
+  defp blur(scene, :parent_pick),
+    do: Scenic.Scene.put_child(scene, :details_pane, :blur_parent_pick)
+
+  defp blur(scene, :blocker_pick),
+    do: Scenic.Scene.put_child(scene, :details_pane, :blur_blocker_pick)
+
   defp blur(_scene, _other), do: :ok
 
   defp render_snapshot(scene, new_state) do

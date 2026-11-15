@@ -4,12 +4,17 @@ defmodule TodoMe.Core.ColorsTest do
   alias TodoMe.Core.Colors
   alias TodoMe.TestSupport.TidBitFactory
 
-  test "uses semantic status colors and legacy status only as fallback" do
+  test "uses semantic status colors from the status column only (QA B-050)" do
     assert Colors.card_fill(todo("done")) == :green
     assert Colors.card_fill(todo("blocked")) == :orange
     assert Colors.card_fill(todo("in_progress")) == :yellow
     assert Colors.card_fill(todo("cancelled")) == :dark_slate_gray
-    assert Colors.card_fill(TidBitFactory.build(%{meta: [%{"status" => "done"}]})) == :green
+
+    # A leftover legacy meta["status"] beside a nil column means "cleared
+    # since the migration": the TODO is untriaged, not done (Q-012).
+    legacy = TidBitFactory.build(%{meta: [%{"status" => "done"}]})
+    assert Colors.effective_status(legacy) == nil
+    assert Colors.card_fill(legacy) == :grey
 
     canonical = TidBitFactory.build(%{status: "blocked", meta: [%{"status" => "done"}]})
     assert Colors.card_fill(canonical) == :orange
@@ -27,7 +32,7 @@ defmodule TodoMe.Core.ColorsTest do
   defp todo(status), do: TidBitFactory.build(%{status: status})
 
   test "overdue outranks blocked and in_progress but not done" do
-    yesterday = Date.add(Date.utc_today(), -1)
+    yesterday = Date.add(TodoMe.Core.Clock.today(), -1)
 
     overdue_blocked =
       TidBitFactory.build(%{status: "blocked", meta: [%{"due_date" => yesterday}]})

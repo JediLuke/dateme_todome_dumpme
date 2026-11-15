@@ -35,7 +35,7 @@ defmodule TodoMe.Core.QueryTest do
   end
 
   test "this week accepts due dates and planned week shapes inside the range" do
-    today = Date.utc_today()
+    today = TodoMe.Core.Clock.today()
     %{start: start_date, end: end_date} = TodoMe.Core.Dates.week_range(today)
     due = TidBitFactory.build(%{title: "due", meta: [%{"due_date" => start_date}]})
 
@@ -54,8 +54,17 @@ defmodule TodoMe.Core.QueryTest do
            ]
   end
 
+  test "a leftover legacy meta status never counts: the column is the status (QA B-050)" do
+    legacy = TidBitFactory.build(%{title: "legacy", meta: [%{"status" => "done"}]})
+
+    assert Query.apply([legacy], :done) == []
+    assert Query.apply([legacy], :active) |> titles() == ["legacy"]
+    assert Query.apply([legacy], :needs_triage) |> titles() == ["legacy"]
+  end
+
   test "active and high-priority filters match Merlinex vocabulary safely" do
-    pending = todo("pending", 3, "pending")
+    # "pending" is retired: memelex migrated it to untriaged (nil).
+    pending = todo("pending", 3, nil)
     in_progress = todo("working", 8, "in_progress")
     blocked = todo("blocked", 2, "blocked")
     low = todo("low", 13, nil)
@@ -67,8 +76,20 @@ defmodule TodoMe.Core.QueryTest do
              ["pending", "working", "blocked"]
   end
 
+  # QA Q-019 / B-104: "High priority" means open work, as the preset's
+  # `is:open priority:<=8` does in the bar, so a saved default agrees with it.
+  test "high priority leaves done and cancelled TODOs out" do
+    open = todo("open", 2, nil)
+    done = todo("done", 1, "done")
+    cancelled = todo("cancelled", 5, "cancelled")
+    blocked = todo("blocked", 3, "blocked")
+
+    assert Query.apply([open, done, cancelled, blocked], :high_priority) |> titles() ==
+             ["open", "blocked"]
+  end
+
   test "next 30 days includes today and the end date only" do
-    today = Date.utc_today()
+    today = TodoMe.Core.Clock.today()
     due_today = TidBitFactory.build(%{title: "today", meta: [%{"due_date" => today}]})
     due_end = TidBitFactory.build(%{title: "end", meta: [%{"due_date" => Date.add(today, 30)}]})
     too_late = TidBitFactory.build(%{title: "late", meta: [%{"due_date" => Date.add(today, 31)}]})
@@ -77,6 +98,20 @@ defmodule TodoMe.Core.QueryTest do
              "today",
              "end"
            ]
+  end
+
+  test "date ranges count a TODO planned inside them, even when it is due later (Q-018)" do
+    today = TodoMe.Core.Clock.today()
+
+    planned_today =
+      TidBitFactory.build(%{
+        title: "planned today",
+        meta: [%{"due_date" => Date.add(today, 10), "planned_date" => today}]
+      })
+
+    later = TidBitFactory.build(%{title: "later", meta: [%{"due_date" => Date.add(today, 10)}]})
+
+    assert Query.apply([planned_today, later], :this_week) |> titles() == ["planned today"]
   end
 
   test "search is case-insensitive across title and description" do
@@ -129,8 +164,19 @@ defmodule TodoMe.Core.QueryTest do
     assert Query.apply(all, {:random, 50}) |> length() == 5
   end
 
+  test "a seeded random draw is the same sample every time, in any order (B-064)" do
+    all = Enum.map(1..30, &TidBitFactory.build(%{title: "t#{&1}"}))
+
+    picked = Query.apply(all, {:random, 5, 42}) |> titles() |> Enum.sort()
+    assert length(picked) == 5
+    assert Query.apply(Enum.reverse(all), {:random, 5, 42}) |> titles() |> Enum.sort() == picked
+
+    draws = for seed <- 1..20, do: Query.apply(all, {:random, 5, seed}) |> titles() |> Enum.sort()
+    assert draws |> Enum.uniq() |> length() > 1
+  end
+
   test "this month spans the calendar month of the action date" do
-    today = Date.utc_today()
+    today = TodoMe.Core.Clock.today()
     first = Date.beginning_of_month(today)
     last = Date.end_of_month(today)
 

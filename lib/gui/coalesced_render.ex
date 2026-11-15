@@ -70,7 +70,6 @@ defmodule TodoMe.GUI.CoalescedRender do
         |> Scenic.Scene.assign(render_queued?: false)
         |> Scenic.Scene.push_graph(graph)
       end
-
     end
   end
 end

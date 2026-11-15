@@ -7,8 +7,8 @@ defmodule TodoMe.CompleteDeleteSpex do
   """
   use SexySpex
 
-  alias ScenicMcp.{Probes, Query}
-  alias TodoMe.TestHelpers.AppReset
+  alias ScenicMcp.Probes
+  alias TodoMe.TestHelpers.{AppReset, Keyboard}
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -57,7 +57,7 @@ defmodule TodoMe.CompleteDeleteSpex do
         todo = AppReset.todo!("Pay the electricity bill")
         TodoMe.RadixCache.TodoStore.set_cursor(todo.uuid)
         AppReset.todos()
-        Probes.send_keys("space", [])
+        Keyboard.type(" ")
         Process.sleep(800)
         {:ok, Map.put(context, :uuid, todo.uuid)}
       end
@@ -78,15 +78,21 @@ defmodule TodoMe.CompleteDeleteSpex do
         todo = AppReset.todo!("Cancelled thing")
         TodoMe.RadixCache.TodoStore.set_cursor(todo.uuid)
         AppReset.todos()
-        Probes.send_keys("x", [])
+        Keyboard.type("x")
         Process.sleep(1_000)
         {:ok, Map.put(context, :uuid, todo.uuid)}
       end
 
       then_ "a confirmation naming the TODO is showing" do
         assert AppReset.wait_for_view(fn view -> view.dialog == :confirm_delete end)
-        assert Query.text_visible?("Delete this TODO?")
-        assert Query.text_visible?("Cancelled thing")
+        assert AppReset.wait_for_text?("Delete this TODO?")
+        assert AppReset.wait_for_on_screen?([:confirm_delete_no]), "the confirm is not on screen"
+
+        # The list row draws the title too, so only a second copy is the
+        # confirm's; shut, it reads "(no TODO selected)" (QA B-367).
+        assert AppReset.wait_for_text_count?("Cancelled thing", 2),
+               "the confirm does not name Cancelled thing"
+
         :ok
       end
 
@@ -103,7 +109,7 @@ defmodule TodoMe.CompleteDeleteSpex do
       end
 
       when_ "delete is pressed again and confirmed", context do
-        Probes.send_keys("x", [])
+        Keyboard.type("x")
         Process.sleep(1_000)
         Probes.click_element("confirm_delete_yes")
         Process.sleep(900)

@@ -12,7 +12,8 @@ defmodule TodoMe.GUI.Keymap do
   applicability: a command applies when its scope includes `:global`, the
   current focus, or (when the list or board has the keyboard) the current view
   mode. Unmatched keys return `[]`, because a TODO app should not swallow keys
-  it has no use for.
+  it has no use for. While a text field is taking text, only Escape applies:
+  every printable key, `?` included, belongs to the field.
 
   Only key *presses* are translated. Scenic reports press, repeat and release
   as 1, 2 and 0; acting on release as well would run every command twice.
@@ -23,6 +24,12 @@ defmodule TodoMe.GUI.Keymap do
   @press 1
   @repeat 2
 
+  # While the details pane holds unsaved text, the keys that act on a TODO do
+  # nothing (QA Q-033, the user's "the keyboard shortcuts should do
+  # nothing"). Only the keys: the TODO menu runs the same commands by mouse,
+  # and a delete or complete asked for there still asks (QA B-098).
+  @held_while_unsaved [:toggle_complete, :status_left, :status_right, :delete_todo, :edit_todo]
+
   @doc """
   The matching context, derived from both retained snapshots.
 
@@ -31,9 +38,9 @@ defmodule TodoMe.GUI.Keymap do
   could not see the cursor would have to ask a store synchronously on every
   keystroke.
 
-  `page_rows` is how far Page Up/Down moves. It is a fixed, sane number rather
-  than the pane's real row count because the keymap must stay pure — the pane
-  clamps anything that overshoots, so the worst case is landing at the end.
+  `page_rows` is how far Page Up/Down moves. The keymap stays pure, so the
+  caller passes it: the root scene gives the list pane's whole-row count (QA
+  B-395), and anything else gets a fixed ten, which the pane clamps.
   """
   def context(view, todos, page_rows \\ 10) do
     %{
@@ -43,6 +50,19 @@ defmodule TodoMe.GUI.Keymap do
       selected_uuid: Map.get(view, :selected_uuid),
       editing?: Map.get(view, :editing?, false),
       dialog: Map.get(view, :dialog),
+      search: Map.get(todos, :search, ""),
+      # Completing asks first when the TODO has open subtasks (QA B-076).
+      all: Map.get(todos, :all, []),
+      # With the pane open, a cursor move opens where it lands, so the
+      # keymap works out where that is (QA Q-033).
+      visible: Map.get(todos, :visible, []),
+      # The drawn tree, for → and ← (QA B-165 piece 4).
+      rows: Map.get(todos, :rows, []),
+      # While searching, the carets pressed open in it, the only ones ←
+      # can shut (QA B-290).
+      search_open: Map.get(todos, :search_open, MapSet.new()),
+      board: Map.get(todos, :board, []),
+      pane_unsaved?: Map.get(view, :pane_unsaved?, false),
       page_rows: page_rows
     }
   end
@@ -55,7 +75,10 @@ defmodule TodoMe.GUI.Keymap do
   def translate({key, value, modifiers}, context) when value in [@press, @repeat] do
     case find_command(key, modifiers, context) do
       nil -> []
-      command -> Commands.actions(command.id, context)
+      %{id: id} when id in @held_while_unsaved and context.pane_unsaved? -> []
+      %{repeat: true} = command -> Commands.actions(command.id, context)
+      command when value == @press -> Commands.actions(command.id, context)
+      _held -> []
     end
   end
 
@@ -76,21 +99,41 @@ defmodule TodoMe.GUI.Keymap do
 
   # Modifiers are compared as sets: Scenic reports them in whatever order the
   # driver saw them, and `[:ctrl, :shift]` must match `[:shift, :ctrl]`.
+  # Lock states are not chords: a driver that reports Caps or Num Lock must
+  # not switch every shortcut off (QA B-016).
+  @lock_modifiers [:caps_lock, :num_lock]
+
   defp same_modifiers?(expected, actual) do
-    MapSet.new(expected) == MapSet.new(List.wrap(actual))
+    MapSet.new(expected) == MapSet.new(List.wrap(actual) -- @lock_modifiers)
   end
 
   defp in_scope?(%{scope: scope}, context) do
     cond do
+      # The root sees every key a text field sees, and a real keyboard sends
+      # `?` as a key press as well as a codepoint. While a field is taking
+      # text, only commands marked `:typing` (Escape) may act — not even
+      # global ones, or `?` in a title opens Help over the draft (QA B-002).
+      typing?(context) -> :typing in scope
       :global in scope -> true
-      # While a dialog is up or a text field has the keyboard, only global
-      # commands (Escape, help) apply — everything else belongs to the widget
-      # that has focus.
+      # While a dialog is up only global commands (Escape) apply —
+      # everything else belongs to the widget that has focus.
       context.dialog != nil -> false
-      context.focus == :search -> false
+      # The calendar draws no list, but the keyboard's focus stays `:list`
+      # behind it: the list's keys acted on its hidden cursor, so `space`
+      # completed a TODO the calendar doesn't show (QA B-296). Only commands
+      # that name the calendar apply there.
+      context.mode == :calendar and context.focus == :list -> :calendar in scope
       context.focus in scope -> true
       context.focus in [:list, :details] and context.mode in scope -> true
       true -> false
     end
+  end
+
+  # The search bar, the pane's three fields (New subtask…, make subtask of…,
+  # blocked by…), the details editor and the New TODO dialog are where text
+  # is typed.
+  defp typing?(context) do
+    context.focus in [:search, :subtask, :parent_pick, :blocker_pick] or context.editing? or
+      context.dialog == :new_todo
   end
 end

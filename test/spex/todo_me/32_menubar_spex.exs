@@ -1,0 +1,240 @@
+defmodule TodoMe.MenubarSpex do
+  @moduledoc """
+  The menubar beside New TODO: three icons, each a dropdown of rows.
+
+  From the 2026-09-28 request: "next to the 'new todo' it would be nice to
+  get a menubar, then we can hide stuff like these settings behind one of
+  those dropdown menubars" — with the time zone as the first setting,
+  because the calendar had been highlighting the UTC day.
+
+  Rows are clicked by their registered bounds rather than by
+  `click_element`: the widget registers each row as
+  `icon_menu_<menu>_<row id>`, a string, and the element table resolves
+  names as atoms.
+  """
+  use SexySpex
+
+  alias ScenicMcp.Probes
+  alias TodoMe.TestHelpers.{AppReset, Keyboard}
+
+  @settings_file "/tmp/todome_test_settings.json"
+
+  setup_all do
+    {:ok, _apps} = Application.ensure_all_started(:todo_me)
+    Process.sleep(1_500)
+    AppReset.reset!()
+    File.rm(@settings_file)
+    :ok
+  end
+
+  spex "Menubar",
+    description: "commands, views and the time zone, from dropdowns",
+    tags: [:journey, :menubar] do
+    scenario "the View menu switches views" do
+      when_ "the View menu is opened and Kanban chosen", context do
+        AppReset.reset_view!()
+        open_menu!("icon_menu_view")
+        click_row!("icon_menu_view_menu_view_kanban")
+        {:ok, context}
+      end
+
+      then_ "the board is showing" do
+        assert AppReset.wait_for_view(fn view -> view.mode == :kanban end)
+        assert AppReset.wait_for_text?("Untriaged")
+        assert AppReset.wait_for_text_matching?(~r/^Untriaged  \d+$/), "no board column header"
+        :ok
+      end
+
+      when_ "List is chosen the same way", context do
+        open_menu!("icon_menu_view")
+        click_row!("icon_menu_view_menu_view_list")
+        {:ok, context}
+      end
+
+      then_ "the list is back" do
+        assert AppReset.wait_for_view(fn view -> view.mode == :list end)
+        :ok
+      end
+    end
+
+    scenario "a click on a row does not reach the list underneath" do
+      when_ "the View menu is open over the list and its List row clicked", context do
+        AppReset.reset_view!()
+        # The dropdown hangs over the top list rows, and List is already the
+        # view: the only thing that click could change is the card beneath.
+        open_menu!("icon_menu_view")
+        click_row!("icon_menu_view_menu_view_list")
+        Process.sleep(500)
+        {:ok, context}
+      end
+
+      then_ "no TODO was opened by the click" do
+        assert AppReset.view().selected_uuid == nil,
+               "the menu row's click fell through to the card underneath it"
+
+        assert AppReset.wait_for_view(fn view -> view.mode == :list end)
+        :ok
+      end
+    end
+
+    # B-012 / INBOX U-003: "pressing escape should get us out of any
+    # dropdowns if they're active". The menu used to close and the root's
+    # Back ran on the same press, closing the details pane underneath.
+    scenario "Esc closes an open menu, and only the menu" do
+      when_ "a TODO is open, the TODO menu is opened, and Esc is pressed", context do
+        AppReset.reset_view!()
+        todo = AppReset.todo!("Water the plants")
+        AppReset.click_todo!(todo.title)
+        assert AppReset.wait_for_view(fn view -> view.selected_uuid == todo.uuid end)
+
+        open_menu!("icon_menu_todo")
+        assert AppReset.wait_for_text?("Complete / reopen"), "the TODO menu did not open"
+        Keyboard.chord(:key_esc)
+        Process.sleep(400)
+        {:ok, Map.put(context, :todo, todo)}
+      end
+
+      then_ "the menu is closed and the details pane is still open", context do
+        assert AppReset.wait_for_no_text?("Complete / reopen"), "Esc did not close the menu"
+
+        assert AppReset.view().selected_uuid == context.todo.uuid,
+               "Esc closed the details pane underneath the menu as well"
+
+        {:ok, context}
+      end
+
+      then_ "the next Esc is the usual Back", context do
+        Keyboard.chord(:key_esc)
+
+        assert AppReset.wait_for_view(fn view -> view.selected_uuid == nil end),
+               "with no menu open, Esc no longer closed the details pane"
+
+        {:ok, context}
+      end
+    end
+
+    scenario "the TODO menu runs commands" do
+      when_ "New TODO is chosen from the TODO menu", context do
+        AppReset.reset_view!()
+        open_menu!("icon_menu_todo")
+        click_row!("icon_menu_todo_menu_new_todo")
+        {:ok, context}
+      end
+
+      then_ "the dialog opens" do
+        assert AppReset.wait_for_view(fn view -> view.dialog == :new_todo end)
+        Probes.send_keys("escape", [])
+        assert AppReset.wait_for_view(fn view -> view.dialog == nil end)
+        :ok
+      end
+    end
+
+    scenario "the Settings menu changes the time zone" do
+      when_ "Honolulu is chosen", context do
+        AppReset.reset_view!()
+        open_menu!("icon_menu_settings")
+        click_row!("icon_menu_settings_tz:Pacific/Honolulu")
+        {:ok, context}
+      end
+
+      then_ "today is reckoned in Honolulu" do
+        assert AppReset.wait_for_todos(fn todos -> todos.time_zone == "Pacific/Honolulu" end)
+        assert AppReset.todos().today == DateTime.to_date(DateTime.now!("Pacific/Honolulu"))
+        :ok
+      end
+
+      when_ "Auckland is chosen", context do
+        open_menu!("icon_menu_settings")
+        click_row!("icon_menu_settings_tz:Pacific/Auckland")
+        {:ok, context}
+      end
+
+      then_ "today is reckoned in Auckland, and the calendar opens on it" do
+        assert AppReset.wait_for_todos(fn todos -> todos.time_zone == "Pacific/Auckland" end)
+        auckland = DateTime.to_date(DateTime.now!("Pacific/Auckland"))
+        assert AppReset.todos().today == auckland
+
+        TodoMe.RadixCache.ViewStore.show_calendar()
+        assert AppReset.wait_for_view(fn view -> view.mode == :calendar end)
+        assert AppReset.wait_for_text?(Calendar.strftime(auckland, "%A, %B %-d"))
+        :ok
+      end
+
+      when_ "the system clock is chosen again", context do
+        TodoMe.RadixCache.ViewStore.show_list()
+        open_menu!("icon_menu_settings")
+        click_row!("icon_menu_settings_tz:system")
+        {:ok, context}
+      end
+
+      then_ "today is the machine's" do
+        assert AppReset.wait_for_todos(fn todos -> todos.time_zone == :system end)
+        {{year, month, day}, _time} = :calendar.local_time()
+        assert AppReset.todos().today == Date.new!(year, month, day)
+        :ok
+      end
+    end
+
+    scenario "settings can be saved as the defaults" do
+      when_ "UTC is chosen and Save Settings as Default clicked", context do
+        AppReset.reset_view!()
+        open_menu!("icon_menu_settings")
+        click_row!("icon_menu_settings_tz:UTC")
+        assert AppReset.wait_for_todos(fn todos -> todos.time_zone == "UTC" end)
+        open_menu!("icon_menu_settings")
+        click_row!("icon_menu_settings_menu_save_settings")
+        {:ok, context}
+      end
+
+      then_ "the settings file holds the zone and the status bar says so" do
+        assert AppReset.wait_for_text?("Saved settings")
+        assert File.read!(@settings_file) =~ ~s("time_zone": "UTC")
+        File.rm!(@settings_file)
+        AppReset.reset_view!()
+        :ok
+      end
+    end
+  end
+
+  # ── driving the widget ────────────────────────────────────────────────────
+
+  defp open_menu!(icon_id) do
+    Probes.click_element(icon_id)
+    Process.sleep(400)
+  end
+
+  # Rows register under string ids with screen bounds; click the centre.
+  defp click_row!(row_id, tries \\ 10) do
+    case row_bounds(row_id) do
+      %{left: x, top: y, width: w, height: h} ->
+        Probes.click(x + w / 2, y + h / 2)
+        Process.sleep(500)
+
+      nil when tries > 0 ->
+        Process.sleep(150)
+        click_row!(row_id, tries - 1)
+
+      nil ->
+        raise "menu row #{inspect(row_id)} is not registered — is its menu open?"
+    end
+  end
+
+  defp row_bounds(row_id) do
+    {:ok, %{elements: elements}} = ScenicMcp.Tools.find_clickable_elements(%{})
+
+    Enum.find_value(elements, fn element ->
+      id = Map.get(element, "raw_id") || Map.get(element, :raw_id)
+
+      if to_string(id) == row_id do
+        bounds = Map.get(element, "bounds") || Map.get(element, :bounds)
+
+        %{
+          left: Map.get(bounds, "left") || Map.get(bounds, :left),
+          top: Map.get(bounds, "top") || Map.get(bounds, :top),
+          width: Map.get(bounds, "width") || Map.get(bounds, :width),
+          height: Map.get(bounds, "height") || Map.get(bounds, :height)
+        }
+      end
+    end)
+  end
+end

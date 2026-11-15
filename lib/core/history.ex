@@ -19,7 +19,7 @@ defmodule TodoMe.Core.History do
   what is stored.
   """
 
-  alias TodoMe.Core.Dates
+  alias TodoMe.Core.{Clock, Dates}
 
   @type entry :: %{at: DateTime.t() | Date.t() | nil, text: String.t()}
 
@@ -51,11 +51,38 @@ defmodule TodoMe.Core.History do
     {Enum.take(all, count), max(length(all) - count, 0)}
   end
 
-  @doc "A short `YYYY-MM-DD` stamp for an entry, or `nil` when it has no date."
-  @spec stamp(entry()) :: String.t() | nil
-  def stamp(%{at: nil}), do: nil
+  @doc """
+  A page of `count` entries starting `offset` entries back from the newest.
 
-  def stamp(%{at: at}) do
+  Returns `{entries, offset, older}`: the page, the offset actually used,
+  which is also how many newer entries sit above it, and how many older ones
+  sit below. The offset is clamped so the oldest page is still full, as the
+  details pane's subtask pager does (QA B-158).
+  """
+  @spec page(%Memelex.TidBit{}, integer(), pos_integer()) ::
+          {[entry()], non_neg_integer(), non_neg_integer()}
+  def page(%Memelex.TidBit{} = tidbit, offset, count)
+      when is_integer(offset) and is_integer(count) and count > 0 do
+    all = entries(tidbit)
+    offset = offset |> min(length(all) - count) |> max(0)
+    shown = all |> Enum.drop(offset) |> Enum.take(count)
+    {shown, offset, length(all) - offset - length(shown)}
+  end
+
+  @doc """
+  A short stamp for an entry: `YYYY-MM-DD HH:MM` in `zone` (the Settings
+  zone) for a timestamp, so a session's edits can be told apart (QA Q-034);
+  the day alone for an entry stamped with a bare day; `nil` with no date.
+  """
+  @spec stamp(entry(), :system | String.t()) :: String.t() | nil
+  def stamp(entry, zone \\ Clock.time_zone())
+
+  def stamp(%{at: nil}, _zone), do: nil
+
+  def stamp(%{at: %DateTime{} = at}, zone),
+    do: at |> Clock.local_datetime(zone) |> Calendar.strftime("%Y-%m-%d %H:%M")
+
+  def stamp(%{at: at}, _zone) do
     case Dates.to_date(at) do
       %Date{} = date -> Date.to_iso8601(date)
       _unparseable -> nil
@@ -99,14 +126,21 @@ defmodule TodoMe.Core.History do
   defp sort_newest_first(entries) do
     {dated, undated} = Enum.split_with(entries, &(&1.at != nil))
 
-    sorted =
-      Enum.sort(dated, fn a, b ->
-        case {Dates.to_date(a.at), Dates.to_date(b.at)} do
-          {%Date{} = left, %Date{} = right} -> Date.compare(left, right) != :lt
-          _unparseable -> true
-        end
-      end)
-
+    # Reversed first: the sort is stable, so entries that tie (two writes in
+    # one second, or a date-only stamp on the same day) put the later-stored,
+    # newer one on top.
+    sorted = dated |> Enum.reverse() |> Enum.sort(&(compare(&1.at, &2.at) != :lt))
     sorted ++ undated
+  end
+
+  # Full timestamps when both have one (QA B-048: a day's edits are minutes
+  # apart); otherwise by day.
+  defp compare(%DateTime{} = left, %DateTime{} = right), do: DateTime.compare(left, right)
+
+  defp compare(left, right) do
+    case {Dates.to_date(left), Dates.to_date(right)} do
+      {%Date{} = left, %Date{} = right} -> Date.compare(left, right)
+      _unparseable -> :eq
+    end
   end
 end

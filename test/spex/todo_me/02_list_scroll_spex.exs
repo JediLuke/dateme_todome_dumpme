@@ -13,7 +13,7 @@ defmodule TodoMe.ListScrollSpex do
   use SexySpex
 
   alias TodoMe.RadixCache.{TodoStore, ViewStore}
-  alias TodoMe.TestHelpers.{AppReset, MemexSeeder}
+  alias TodoMe.TestHelpers.{AppReset, Keyboard, MemexSeeder}
 
   # Comfortably more rows than any viewport shows at 56px each.
   @bulk 120
@@ -108,6 +108,48 @@ defmodule TodoMe.ListScrollSpex do
 
       then_ "the first TODO is back under the top row", context do
         assert AppReset.row_owner_at(AppReset.row_point(0)) == hd(context.order)
+        {:ok, context}
+      end
+    end
+
+    # The PRD's "turbo scroll (hold Shift)" was Met on paper only: the pane
+    # had a turbo speed that nothing ever switched on (QA B-109).
+    scenario "holding Shift turns the wheel into a fast scroll" do
+      given_ "how far four notches go without Shift", context do
+        order = AppReset.todos().visible |> Enum.map(& &1.uuid)
+        AppReset.scroll_list(-4)
+        plain = index_of!(order, AppReset.row_owner_at(AppReset.row_point(0)))
+        AppReset.scroll_list(400)
+        {:ok, context |> Map.put(:order, order) |> Map.put(:plain, plain)}
+      end
+
+      when_ "the same four notches are turned with Shift held", context do
+        Keyboard.down(:key_leftshift)
+        AppReset.scroll_list(-4)
+        Keyboard.up(:key_leftshift, [:shift])
+        {:ok, context}
+      end
+
+      then_ "the list went at least three times as far", context do
+        turbo = index_of!(context.order, AppReset.row_owner_at(AppReset.row_point(0)))
+
+        assert turbo >= 3 * max(context.plain, 1),
+               "four notches with Shift held reached row #{turbo}; without Shift, " <>
+                 "row #{context.plain}"
+
+        {:ok, context}
+      end
+
+      when_ "Shift is up again and the list goes back to the top", context do
+        AppReset.scroll_list(400)
+        AppReset.scroll_list(-4)
+        {:ok, context}
+      end
+
+      then_ "four notches go the ordinary distance", context do
+        assert index_of!(context.order, AppReset.row_owner_at(AppReset.row_point(0))) ==
+                 context.plain
+
         {:ok, context}
       end
     end

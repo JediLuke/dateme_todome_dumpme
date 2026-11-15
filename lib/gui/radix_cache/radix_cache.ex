@@ -3,5 +3,5 @@ defmodule TodoMe.RadixCache do
 
   use Boundary,
     deps: [TodoMe.Core, TodoMe.Memex],
-    exports: [Sources, TodoStore, ViewStore, Supervisor]
+    exports: [Sources, TodoStore, ViewStore, Supervisor, SettingsFile]
 end

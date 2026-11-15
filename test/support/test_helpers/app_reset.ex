@@ -210,22 +210,75 @@ defmodule TodoMe.TestHelpers.AppReset do
   @doc """
   Opens `dropdown_id` and clicks the option at `index` (0-based).
 
-  A dropdown's options are drawn by the widget rather than registered as
-  clickable elements, so they are located from where the control itself
-  actually is. `click_element` reports the screen point it clicked — the only
-  reliable source of a component-relative element's absolute position, since
-  the semantic table stores each component's own coordinates — and
-  `ScenicWidgets.SpareParts.LukesDropDown` opens its list one pixel below the
-  control with each row the control's height.
+  The option's position is computed from where the control actually is —
+  `click_element` reports the screen point it clicked, and the dropdown opens
+  its list one pixel below the control, each row as tall as the open list's own
+  option rects report (read from the semantic table: the boundary keeps
+  `TodoMe.GUI` private, QA B-003).
+
+  Clicking the option by its own id would be tidier, and the widget does give
+  each one `{:dropdown_option, id, index}`, but `click_element` resolves names
+  through a table that holds only atoms, and `find_clickable` reports bounds in
+  the *component's* coordinates rather than the screen's. Neither is usable on
+  its own, so the arithmetic stays — with the open list waited for rather than
+  assumed, which is what actually failed before ("P1 did not save on pass 1 of
+  5"): the second click went out while the list was still closed and landed on
+  whatever was underneath.
   """
   def choose_option!(dropdown_id, index) when is_integer(index) and index >= 0 do
-    {x, y} = click_element_at!(dropdown_id)
-    Process.sleep(@settle_ms * 2)
-
-    row_height = 32
-    Probes.click(x, y + row_height / 2 + 1 + index * row_height + row_height / 2)
+    {x, y} = open_option_point!(dropdown_id, index)
+    Probes.click(x, y)
     Process.sleep(@settle_ms * 2)
     :ok
+  end
+
+  @doc """
+  Opens `dropdown_id` and returns the window point of its option `index`,
+  unpressed: `choose_option!/2`'s arithmetic, for a spex that presses the
+  option some other way (twice, QA B-155).
+  """
+  def open_option_point!(dropdown_id, index) when is_integer(index) and index >= 0 do
+    {x, y} = click_element_at!(dropdown_id)
+    row_height = await_open!(dropdown_id)
+
+    {x, y + row_height / 2 + 1 + index * row_height + row_height / 2}
+  end
+
+  defp to_string_safe(value) when is_binary(value), do: value
+  defp to_string_safe(value), do: inspect(value)
+
+  # The list is open once its options are in the semantic table. Returns the
+  # first option's height: each option is one row-tall rect, so its bounds give
+  # the row height in any coordinate frame.
+  defp await_open!(dropdown_id, tries \\ 20) do
+    first_option =
+      case ScenicMcp.Tools.find_clickable_elements(%{}) do
+        {:ok, %{elements: elements}} ->
+          # The elements come back sanitised for JSON, so the keys are strings
+          # and the id is whatever survived that — match the tuple or its
+          # printed form rather than assuming which.
+          wanted = {:dropdown_option, dropdown_id, 0}
+          printed = inspect(wanted)
+
+          Enum.find(elements, fn element ->
+            id = Map.get(element, "raw_id") || Map.get(element, :raw_id)
+            id == wanted or to_string_safe(id) == printed
+          end)
+
+        _other ->
+          nil
+      end
+
+    cond do
+      first_option -> option_height(first_option)
+      tries > 0 -> Process.sleep(50) && await_open!(dropdown_id, tries - 1)
+      true -> raise "#{inspect(dropdown_id)} never opened its option list"
+    end
+  end
+
+  defp option_height(element) do
+    bounds = Map.get(element, "bounds") || Map.get(element, :bounds)
+    Map.get(bounds, "height") || Map.get(bounds, :height)
   end
 
   @doc "Clicks an element by id and returns the screen point that was clicked."
@@ -247,10 +300,214 @@ defmodule TodoMe.TestHelpers.AppReset do
               inspect(Enum.map(todos.visible, & &1.title))
   end
 
+  @doc """
+  The on-screen origin of a registered element, waiting out semantic lag.
+
+  Right after a dialog or pane unparks, the semantic table can still hold the
+  parked origin at -20k; clicks computed from that go nowhere. Polls until
+  the element registers at positive coordinates.
+  """
+  def element_origin!(id, tries \\ 10) do
+    {x, y} = registered_origin(id)
+
+    cond do
+      is_number(x) and x > 0 and y > 0 ->
+        {x, y}
+
+      tries > 0 ->
+        Process.sleep(200)
+        element_origin!(id, tries - 1)
+
+      true ->
+        raise "#{inspect(id)} never registered on-screen (last #{inspect({x, y})})"
+    end
+  end
+
+  @doc "Like `focus_field!/3` but clicking a known screen point directly."
+  def focus_point!({x, y}, tries \\ 3) do
+    Probes.click(x, y)
+    Process.sleep(400)
+
+    if field_focused?(x, y) do
+      :ok
+    else
+      if tries > 0 do
+        focus_point!({x, y}, tries - 1)
+      else
+        raise "no field took focus at #{inspect({x, y})} after several clicks"
+      end
+    end
+  end
+
+  @doc """
+  Clicks into a TextField until its focus border confirms focus took.
+
+  A click landing while the surrounding layout is still settling can be
+  judged against a stale transform; a person absorbs that by clicking again.
+  `{dx, dy}` is the offset from the field's origin to click at.
+  """
+  def focus_field!(id, {dx, dy} \\ {0, 0}, tries \\ 3) do
+    # `click_element` resolves a component's real screen point — semantic
+    # bounds are parent-local for some parents and useless for arithmetic.
+    {x, y} = click_element_at!(id)
+    if {dx, dy} != {0, 0}, do: Probes.click(x + dx, y + dy)
+    Process.sleep(400)
+
+    if field_focused?(x + dx, y + dy) do
+      :ok
+    else
+      if tries > 0 do
+        focus_field!(id, {dx, dy}, tries - 1)
+      else
+        raise "#{inspect(id)} would not take focus after several clicks"
+      end
+    end
+  end
+
+  # The focused border {100, 160, 220} somewhere in a box around the click —
+  # the border encloses the field, so any hit means focus took.
+  defp field_focused?(x, y) do
+    {:ok, path} = TodoMe.TestHelpers.Screenshot.take!("/tmp/todome_focus_probe.png", 175)
+
+    {width, height, channels, pixels} = TodoMe.TestHelpers.Png.decode!(path)
+
+    xs = max(trunc(x) - 90, 0)..min(trunc(x) + 90, width - 1)//2
+    ys = max(trunc(y) - 20, 0)..min(trunc(y) + 20, height - 1)//2
+
+    # The border draws BLENDED — (67, 98, 133) where the token says
+    # {100, 160, 220} — so exact matching misses it. "Blue well clear of the
+    # unfocused border" is the honest predicate: unfocused {66, 69, 84} has
+    # b - r = 18; the focused blend has 66+, and the caret is the full token.
+    Enum.any?(ys, fn py ->
+      Enum.any?(xs, fn px ->
+        offset = (py * width + px) * channels
+        <<_skip::binary-size(^offset), r, g, b, _rest::binary>> = pixels
+        b - r >= 45 and b >= 110 and g > r
+      end)
+    end)
+  end
+
   @doc "Finds a seeded TODO by title, or fails loudly."
   def todo!(title) do
     Enum.find(TodoStore.sync().all, &(&1.title == title)) ||
       raise "no TODO titled #{inspect(title)} — the fixture is not what this spex expects"
+  end
+
+  @doc """
+  Waits for `text` to appear on screen, and says so.
+
+  The store is synchronous — `wait_for_todos/2` returns once the commit has
+  landed — but the screen is *eventually* consistent with it: the panes are
+  separate processes that receive the snapshot, rebuild and `push_graph`, and
+  only then does the text reach the script table `Query.text_visible?/1` reads.
+
+  Asserting on the store and then on the screen in the same breath is
+  therefore a race, and it is one that hides: it fails a few times in a
+  hundred, on whichever spex happened to run, and passes the moment anything
+  slows the loop down — including adding a log line to find it.
+  """
+  def wait_for_text?(text, timeout_ms \\ 3_000) do
+    poll(fn -> ScenicMcp.Query.text_visible?(text) end, timeout_ms)
+  end
+
+  @doc "Waits for `text` to *stop* being on screen."
+  def wait_for_no_text?(text, timeout_ms \\ 3_000) do
+    poll(fn -> not ScenicMcp.Query.text_visible?(text) end, timeout_ms)
+  end
+
+  @doc """
+  Waits for one drawn string to match `regex`.
+
+  `wait_for_text?/2` is a substring match on all drawn text, so a word the
+  list or a parked dialog also draws ("Untriaged") proves nothing about the
+  board (QA B-173). Match the whole string only the wanted view draws.
+  """
+  def wait_for_text_matching?(regex, timeout_ms \\ 3_000) do
+    poll(fn -> Enum.any?(ScenicMcp.Query.rendered_text_list(), &(&1 =~ regex)) end, timeout_ms)
+  end
+
+  @doc """
+  Waits for `text` to be drawn as a whole string exactly `count` times.
+
+  A dialog naming a TODO draws its title where the list row already does,
+  so only the second copy is the dialog's (QA B-367).
+  """
+  def wait_for_text_count?(text, count, timeout_ms \\ 3_000) do
+    poll(
+      fn -> Enum.count(ScenicMcp.Query.rendered_text_list(), &(&1 == text)) == count end,
+      timeout_ms
+    )
+  end
+
+  @doc """
+  Waits for a row of clickable primitives to be registered on screen, left to
+  right, on one line.
+
+  A closed modal is parked at -20k, not emptied (QA B-170), so its labels
+  stay in `ScenicMcp.Query.rendered_text_list/0`: `wait_for_text?/2` finds
+  "Just this one" with every dialog shut. Name the buttons that draw the
+  labels instead. Start the row with one the dialog always draws: a dropped
+  primitive's semantic entry is never removed, so ConfirmDelete's
+  `:confirm_delete_one` stays "on screen" after it closes, and only its order
+  against the always-current `:confirm_delete_no` shows the row is drawn now.
+  """
+  def wait_for_on_screen?(ids, timeout_ms \\ 3_000) do
+    poll(
+      fn ->
+        origins = Enum.map(ids, &registered_origin/1)
+        xs = Enum.map(origins, &elem(&1, 0))
+
+        Enum.all?(origins, fn {x, y} -> is_number(x) and x > 0 and y > 0 end) and
+          xs == Enum.uniq(Enum.sort(xs)) and
+          length(Enum.uniq(Enum.map(origins, &elem(&1, 1)))) == 1
+      end,
+      timeout_ms
+    )
+  end
+
+  defp registered_origin(id) do
+    {:ok, %{elements: elements}} = ScenicMcp.Tools.find_clickable_elements(%{})
+
+    element =
+      Enum.find(elements, fn e ->
+        (Map.get(e, "raw_id") || Map.get(e, :raw_id)) in [id, to_string(id)]
+      end)
+
+    bounds = element && (Map.get(element, "bounds") || Map.get(element, :bounds))
+    x = bounds && (Map.get(bounds, "left") || Map.get(bounds, :left))
+    y = bounds && (Map.get(bounds, "top") || Map.get(bounds, :top))
+    {x, y}
+  end
+
+  @doc """
+  `wait_for_no_text?/2`, not counting the details pane's History timeline.
+
+  Since QA B-048 every edit is logged there ("Status: Done → Untriaged"), so a
+  spex asserting that an old value has gone from the cards and chips must not
+  count the timeline line that records its going.
+  """
+  def wait_for_no_text_outside_history?(text, timeout_ms \\ 3_000) do
+    poll(
+      fn ->
+        ScenicMcp.Query.rendered_text_list()
+        |> Enum.reject(&(&1 =~ ~r/^\d{4}-\d\d-\d\d(?: \d\d:\d\d)?  \S/))
+        |> Enum.all?(&(not String.contains?(&1, text)))
+      end,
+      timeout_ms
+    )
+  end
+
+  defp poll(fun, timeout_ms) do
+    deadline = System.monotonic_time(:millisecond) + timeout_ms
+    do_poll(fun, deadline)
+  end
+
+  defp do_poll(fun, deadline) do
+    cond do
+      fun.() -> true
+      System.monotonic_time(:millisecond) >= deadline -> false
+      true -> Process.sleep(50) && do_poll(fun, deadline)
+    end
   end
 
   @doc "Waits for a condition on the TODO snapshot."

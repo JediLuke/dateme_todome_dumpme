@@ -22,17 +22,44 @@ defmodule TodoMe.RadixCache.ViewStore do
 
   @status_clear_after_ms 4_000
 
+  @switch_refused "Unable to switch TODO: editing in progress"
+
   @initial %{
     mode: :list,
     selected_uuid: nil,
     editing?: false,
     focus: :list,
     dialog: nil,
+    # The TODO a confirm asks about, when the dialog itself can't read it
+    # from the selection: the list's space completes, and `x` deletes, the
+    # cursor's TODO without opening it (QA B-076, B-092). Cleared with the
+    # dialog.
+    dialog_target: nil,
+    # What the New TODO dialog opens holding, when something asked for it:
+    # the calendar opens it with the clicked day as the due date. Cleared
+    # with the dialog. A decision, not a draft — the draft stays in the
+    # dialog.
+    new_todo_defaults: %{},
+    # Bumped to throw away the New TODO dialog's parked draft (QA Q-006: Esc
+    # and a click outside park it). A signal, not the draft itself, which
+    # stays in the dialog; the stores' reset path is the only caller.
+    new_todo_draft_epoch: 0,
+    # The open TODO's pane holds text nobody has saved: an editor with
+    # changes, or a half-typed subtask. While it does, opening another TODO
+    # is refused with a status line rather than throwing the text away (QA
+    # B-123, Q-031). A fact the pane reports; the text stays in the pane.
+    pane_unsaved?: false,
+    # Bumped by every open that `pane_unsaved?` holds back (refused, or the
+    # TODO already open). The press that tried it blurred the field being
+    # typed in; on a bump the pane hands it the keyboard back (QA B-168). A
+    # count, since a second refusal repeats the same status line. A press
+    # that opens nothing (a list caret) bumps it too (QA B-181).
+    held_opens: 0,
     status_message: nil
   }
 
   @dialogs [:new_todo, :help, :confirm_delete]
-  @focuses [:list, :search, :details, :dialog]
+  @focuses [:list, :search, :details, :dialog, :subtask, :parent_pick, :blocker_pick]
 
   def start_link(_opts), do: GenServer.start_link(__MODULE__, :ok, name: __MODULE__)
 
@@ -46,7 +73,11 @@ defmodule TodoMe.RadixCache.ViewStore do
 
   def show_list, do: GenServer.cast(__MODULE__, {:set_mode, :list})
   def show_kanban, do: GenServer.cast(__MODULE__, {:set_mode, :kanban})
+  def show_calendar, do: GenServer.cast(__MODULE__, {:set_mode, :calendar})
   def toggle_mode, do: GenServer.cast(__MODULE__, :toggle_mode)
+
+  @doc "Calendar from anywhere; back to the list from the calendar."
+  def toggle_calendar, do: GenServer.cast(__MODULE__, :toggle_calendar)
 
   # ── selection ─────────────────────────────────────────────────────────────
 
@@ -58,15 +89,71 @@ defmodule TodoMe.RadixCache.ViewStore do
   def set_editing(value) when is_boolean(value),
     do: GenServer.cast(__MODULE__, {:set_editing, value})
 
+  @doc """
+  The pane showing `uuid` reports whether it holds unsaved text. A report
+  about a TODO that is no longer open is stale and ignored.
+  """
+  def set_pane_unsaved(uuid, value) when is_binary(uuid) and is_boolean(value),
+    do: GenServer.cast(__MODULE__, {:set_pane_unsaved, uuid, value})
+
+  @doc "The status line a refused switch shows (QA Q-031)."
+  def switch_refused_text, do: @switch_refused
+
+  @doc """
+  Whether `open_details(uuid)` would be refused, read from the retained
+  snapshot: a press that also moves the cursor leaves it where it was, so
+  the highlight never parts from the pane (QA B-123).
+  """
+  def switch_refused?(uuid) do
+    case get_state() do
+      %{pane_unsaved?: true, selected_uuid: open} when is_binary(open) -> uuid != open
+      _view -> false
+    end
+  end
+
+  @doc """
+  A press that opened nothing, such as a list caret, blurred whatever field
+  was being typed in: the pane hands it the keyboard back, as it does after
+  a held open (QA B-181).
+  """
+  def keep_typing, do: GenServer.cast(__MODULE__, :keep_typing)
+
   # ── focus and overlays ────────────────────────────────────────────────────
 
   def set_focus(target) when target in @focuses,
     do: GenServer.cast(__MODULE__, {:set_focus, target})
 
+  @doc """
+  Gives the keyboard back to the list, but only if `target` still holds it.
+
+  For a field reporting that it lost focus: by the time that lands, a click
+  may already have moved focus somewhere else, which must not be undone.
+  """
+  def release_focus(target) when target in @focuses,
+    do: GenServer.cast(__MODULE__, {:release_focus, target})
+
   def open_dialog(dialog) when dialog in @dialogs,
     do: GenServer.cast(__MODULE__, {:open_dialog, dialog})
 
+  @doc "Opens the New TODO dialog with `defaults` (e.g. `%{due_date: date}`) filled in."
+  def open_new_todo(defaults) when is_map(defaults),
+    do: GenServer.cast(__MODULE__, {:open_new_todo, defaults})
+
+  @doc "Asks whether to complete `uuid`'s open subtasks with it (`ConfirmComplete`)."
+  def confirm_complete(uuid) when is_binary(uuid),
+    do: GenServer.cast(__MODULE__, {:confirm, :confirm_complete, uuid})
+
+  @doc """
+  Asks whether to delete `uuid` (`ConfirmDelete`) without opening it, so
+  changing your mind leaves the view as it was (QA B-092).
+  """
+  def confirm_delete(uuid) when is_binary(uuid),
+    do: GenServer.cast(__MODULE__, {:confirm, :confirm_delete, uuid})
+
   def close_dialog, do: GenServer.cast(__MODULE__, :close_dialog)
+
+  @doc "Throws away the New TODO dialog's parked draft."
+  def discard_new_todo_draft, do: GenServer.cast(__MODULE__, :discard_new_todo_draft)
 
   # ── status line ───────────────────────────────────────────────────────────
 
@@ -83,6 +170,14 @@ defmodule TodoMe.RadixCache.ViewStore do
     do: GenServer.cast(__MODULE__, {:show_status, text, severity})
 
   def clear_status, do: GenServer.cast(__MODULE__, :clear_status)
+
+  @doc """
+  Replaces the status line's text, keeping its severity, but only while it
+  still reads `expected`: an amendment that arrives late never overwrites a
+  newer message. Restarts the clear timer.
+  """
+  def amend_status(expected, text) when is_binary(expected) and is_binary(text),
+    do: GenServer.cast(__MODULE__, {:amend_status, expected, text})
 
   # ── server ────────────────────────────────────────────────────────────────
 
@@ -101,21 +196,50 @@ defmodule TodoMe.RadixCache.ViewStore do
     {:noreply, publish(state, %{state.view | mode: mode})}
   end
 
+  def handle_cast(:toggle_calendar, state) do
+    mode = if state.view.mode == :calendar, do: :list, else: :calendar
+    {:noreply, publish(state, %{state.view | mode: mode})}
+  end
+
+  # Tab keeps cycling only list ↔ kanban; from the calendar it returns to the
+  # list rather than to the board, because the list is home.
   def handle_cast(:toggle_mode, state) do
     mode = if state.view.mode == :list, do: :kanban, else: :list
     {:noreply, publish(state, %{state.view | mode: mode})}
+  end
+
+  # Every route that opens a TODO comes through here (a row, a card, the
+  # calendar, a link, "↳ parent", a subtask row), so this is the one guard.
+  # Reopening the TODO being edited would close the editor: it stays as it is.
+  def handle_cast(
+        {:open_details, uuid},
+        %{view: %{pane_unsaved?: true, selected_uuid: uuid} = view} = state
+      ),
+      do: {:noreply, publish(state, %{view | held_opens: view.held_opens + 1})}
+
+  def handle_cast({:open_details, uuid}, %{view: %{pane_unsaved?: true} = view} = state)
+      when is_binary(view.selected_uuid) and uuid != view.selected_uuid do
+    held = %{view | held_opens: view.held_opens + 1}
+    {:noreply, put_status(state, held, @switch_refused, :warning)}
   end
 
   def handle_cast({:open_details, uuid}, state) do
     # Opening details does not take the keyboard away from the list: the
     # cursor and the open TODO are different things, and navigating with the
     # details pane open is the point of the split view.
-    {:noreply, publish(state, %{state.view | selected_uuid: uuid, editing?: false})}
+    view = %{state.view | selected_uuid: uuid, editing?: false}
+    view = if uuid != state.view.selected_uuid, do: %{view | pane_unsaved?: false}, else: view
+    {:noreply, publish(state, view)}
   end
 
   def handle_cast(:close_details, state) do
-    view = %{state.view | selected_uuid: nil, editing?: false}
-    view = if state.view.focus == :details, do: %{view | focus: :list}, else: view
+    view = %{state.view | selected_uuid: nil, editing?: false, pane_unsaved?: false}
+
+    view =
+      if state.view.focus in [:details, :subtask, :parent_pick, :blocker_pick],
+        do: %{view | focus: :list},
+        else: view
+
     {:noreply, publish(state, view)}
   end
 
@@ -130,29 +254,87 @@ defmodule TodoMe.RadixCache.ViewStore do
     end
   end
 
+  def handle_cast({:set_pane_unsaved, uuid, value}, %{view: %{selected_uuid: uuid}} = state),
+    do: {:noreply, publish(state, %{state.view | pane_unsaved?: value})}
+
+  def handle_cast({:set_pane_unsaved, _stale_uuid, _value}, state), do: {:noreply, state}
+
+  def handle_cast(:keep_typing, %{view: view} = state),
+    do: {:noreply, publish(state, %{view | held_opens: view.held_opens + 1})}
+
   def handle_cast({:set_focus, target}, state) do
     {:noreply, publish(state, %{state.view | focus: target})}
   end
 
+  def handle_cast({:release_focus, target}, %{view: %{focus: target}} = state) do
+    {:noreply, publish(state, %{state.view | focus: :list})}
+  end
+
+  def handle_cast({:release_focus, _target}, state), do: {:noreply, state}
+
   def handle_cast({:open_dialog, dialog}, state) do
-    {:noreply, publish(state, %{state.view | dialog: dialog, focus: :dialog})}
+    view = %{
+      state.view
+      | dialog: dialog,
+        dialog_target: nil,
+        focus: :dialog,
+        new_todo_defaults: %{}
+    }
+
+    {:noreply, publish(state, view)}
+  end
+
+  def handle_cast({:confirm, dialog, uuid}, state) do
+    view = %{
+      state.view
+      | dialog: dialog,
+        dialog_target: uuid,
+        focus: :dialog,
+        new_todo_defaults: %{}
+    }
+
+    {:noreply, publish(state, view)}
+  end
+
+  def handle_cast({:open_new_todo, defaults}, state) do
+    view = %{state.view | dialog: :new_todo, focus: :dialog, new_todo_defaults: defaults}
+    {:noreply, publish(state, view)}
+  end
+
+  def handle_cast(:discard_new_todo_draft, state) do
+    view = %{state.view | new_todo_draft_epoch: state.view.new_todo_draft_epoch + 1}
+    {:noreply, publish(state, view)}
   end
 
   def handle_cast(:close_dialog, state) do
-    focus = if state.view.focus == :dialog, do: :list, else: state.view.focus
-    {:noreply, publish(state, %{state.view | dialog: nil, focus: focus})}
+    # A dialog opened over the details editor (the TODO menu works there)
+    # hands the keyboard back to the editor, not the list: `:list` left no
+    # field focused, and typing was silently lost (QA B-098).
+    focus =
+      cond do
+        state.view.focus != :dialog -> state.view.focus
+        state.view.editing? and is_binary(state.view.selected_uuid) -> :details
+        true -> :list
+      end
+
+    view = %{state.view | dialog: nil, dialog_target: nil, focus: focus, new_todo_defaults: %{}}
+    {:noreply, publish(state, view)}
   end
 
-  def handle_cast({:show_status, text, severity}, state) do
-    ref = make_ref()
-    Process.send_after(self(), {:clear_status, ref}, @status_clear_after_ms)
-    message = %{text: text, severity: severity}
-    {:noreply, %{publish(state, %{state.view | status_message: message}) | status_ref: ref}}
-  end
+  def handle_cast({:show_status, text, severity}, state),
+    do: {:noreply, put_status(state, text, severity)}
 
   def handle_cast(:clear_status, state) do
     {:noreply, %{publish(state, %{state.view | status_message: nil}) | status_ref: nil}}
   end
+
+  def handle_cast(
+        {:amend_status, expected, text},
+        %{view: %{status_message: %{text: expected, severity: severity}}} = state
+      ),
+      do: handle_cast({:show_status, text, severity}, state)
+
+  def handle_cast({:amend_status, _expected, _text}, state), do: {:noreply, state}
 
   @impl GenServer
   def handle_info({:clear_status, ref}, %{status_ref: ref} = state) do
@@ -162,6 +344,15 @@ defmodule TodoMe.RadixCache.ViewStore do
   # A timer for a message that has already been replaced. Dropping it is the
   # whole point of stamping the ref.
   def handle_info({:clear_status, _stale_ref}, state), do: {:noreply, state}
+
+  defp put_status(state, view \\ nil, text, severity) do
+    ref = make_ref()
+    Process.send_after(self(), {:clear_status, ref}, @status_clear_after_ms)
+    # `at` lets the status bar tell it from an older `TodoStore` error, which
+    # it must not hide (QA B-294), and makes a repeat of the same line news.
+    message = %{text: text, severity: severity, at: System.monotonic_time(:millisecond)}
+    %{publish(state, %{(view || state.view) | status_message: message}) | status_ref: ref}
+  end
 
   # The single commit point. Publishing an identical snapshot would cost a
   # full scene diff in every subscriber for no change, so it is suppressed.

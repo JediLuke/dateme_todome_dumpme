@@ -79,7 +79,7 @@ defmodule TodoMe.GUI.Theme do
   status), `:surface` (panes and columns), `:surface_raised` (column headers,
   chips), `:card`. Then `:cursor` for the keyboard row, `:selected` for the
   open TODO's outline, `:accent` for focus. Text is `:text`, `:text_muted`,
-  `:text_inverse`; `:border` separates. Semantics: `:overdue`, `:warning`,
+  `:text_inverse`, and `:link` for a description's links; `:border` separates. Semantics: `:overdue`, `:warning`,
   `:success`, `:error`. `:panel` and `:scrim` belong to modals, `:slate` is
   quillex's editor blue for content emphasis.
   """
@@ -125,6 +125,10 @@ defmodule TodoMe.GUI.Theme do
   def color(:text_muted), do: {150, 152, 165}
   def color(:text_inverse), do: {24, 25, 32}
   def color(:border), do: {66, 69, 84}
+
+  # A link in a description (QA B-075): brighter than the accent, so it
+  # reads as clickable text rather than as focus.
+  def color(:link), do: {120, 180, 255}
 
   # ── semantics ─────────────────────────────────────────────────────────────
 

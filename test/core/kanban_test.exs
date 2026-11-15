@@ -60,9 +60,64 @@ defmodule TodoMe.Core.KanbanTest do
            }
   end
 
+  # QA Q-038: each column follows the Sort box; Default is the board's own.
+  test "each column follows the sort, and Default keeps priority then newest" do
+    todos = [
+      todo("b-low", "in_progress", 8),
+      todo("c-high", "in_progress", 1),
+      todo("a-none", "in_progress", nil)
+    ]
+
+    assert titles(Kanban.columns(todos), :in_progress) == ["c-high", "b-low", "a-none"]
+    assert titles(Kanban.columns(todos, :default), :in_progress) == ["c-high", "b-low", "a-none"]
+
+    assert titles(Kanban.columns(todos, :title_asc), :in_progress) == [
+             "a-none",
+             "b-low",
+             "c-high"
+           ]
+
+    assert titles(Kanban.columns(todos, :title_desc), :in_progress) == [
+             "c-high",
+             "b-low",
+             "a-none"
+           ]
+
+    assert titles(Kanban.columns(todos, :priority_low), :in_progress) == [
+             "b-low",
+             "c-high",
+             "a-none"
+           ]
+  end
+
+  test "an open TODO waiting on a blocker is drawn in Blocked instead of its column (B-275)" do
+    todos = [
+      todo("untriaged-waits", nil, nil),
+      todo("progress-waits", "in_progress", 2),
+      todo("progress-free", "in_progress", 1),
+      todo("done-waits", "done", 1),
+      todo("cancelled-waits", "cancelled", 1),
+      todo("blocked-status", "blocked", 1)
+    ]
+
+    waiting =
+      for t <- todos, String.ends_with?(t.title, "-waits"), into: %{}, do: {t.uuid, 1}
+
+    columns = Kanban.columns(todos, :title_asc, waiting)
+
+    assert titles(columns, :untriaged) == []
+    assert titles(columns, :in_progress) == ["progress-free"]
+    assert titles(columns, :blocked) == ["blocked-status", "progress-waits", "untriaged-waits"]
+    # A finished TODO stays finished: Done and Cancelled keep theirs.
+    assert titles(columns, :done) == ["done-waits"]
+    assert titles(columns, :cancelled) == ["cancelled-waits"]
+    # The status itself is never touched.
+    assert Enum.find(todos, &(&1.title == "progress-waits")).status == "in_progress"
+  end
+
   test "a legacy meta status does not move a card off untriaged" do
     # Status is canonical on the struct since the memelex column landed;
-    # meta["status"] is display fallback only (Core.Colors), never routing.
+    # a leftover meta["status"] is ignored everywhere (QA B-050, Q-012).
     legacy = TidBitFactory.build(%{title: "legacy", meta: [%{"status" => "done"}]})
 
     contents =

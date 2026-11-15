@@ -7,7 +7,7 @@ defmodule TodoMe.KeyboardNavSpex do
 
   alias ScenicMcp.Probes
   alias TodoMe.RadixCache.TodoStore
-  alias TodoMe.TestHelpers.AppReset
+  alias TodoMe.TestHelpers.{AppReset, Keyboard}
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -26,7 +26,7 @@ defmodule TodoMe.KeyboardNavSpex do
 
       when_ "j is pressed three times", context do
         Enum.each(1..3, fn _ ->
-          Probes.send_keys("j", [])
+          Keyboard.type("j")
           Process.sleep(150)
         end)
 
@@ -42,7 +42,7 @@ defmodule TodoMe.KeyboardNavSpex do
 
       when_ "k is pressed twice", context do
         Enum.each(1..2, fn _ ->
-          Probes.send_keys("k", [])
+          Keyboard.type("k")
           Process.sleep(150)
         end)
 
@@ -59,7 +59,7 @@ defmodule TodoMe.KeyboardNavSpex do
 
     scenario "the cursor clamps rather than wrapping" do
       when_ "k is pressed at the top", context do
-        Probes.send_keys("k", [])
+        Keyboard.type("k")
         Process.sleep(300)
         {:ok, context}
       end
@@ -102,9 +102,9 @@ defmodule TodoMe.KeyboardNavSpex do
         todo = AppReset.todo!("Water the plants")
         TodoStore.set_cursor(todo.uuid)
         AppReset.todos()
-        Probes.send_keys("slash", [])
+        Keyboard.type("/")
         Process.sleep(300)
-        Probes.send_text("cobalt")
+        Keyboard.type("cobalt")
         Process.sleep(600)
         {:ok, context}
       end

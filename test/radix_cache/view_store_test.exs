@@ -67,6 +67,39 @@ defmodule TodoMe.RadixCache.ViewStoreTest do
     assert view.focus == :list
   end
 
+  test "a field releases focus only while it still holds it" do
+    ViewStore.open_details("todo-1")
+    ViewStore.set_focus(:subtask)
+    ViewStore.release_focus(:subtask)
+    assert ViewStore.sync().focus == :list
+
+    # A click already moved the keyboard on; the late release must not undo it.
+    ViewStore.set_focus(:search)
+    ViewStore.release_focus(:subtask)
+    assert ViewStore.sync().focus == :search
+  end
+
+  test "closing details takes the keyboard back from the subtask field" do
+    ViewStore.open_details("todo-1")
+    ViewStore.set_focus(:subtask)
+    ViewStore.close_details()
+    assert ViewStore.sync().focus == :list
+  end
+
+  # QA B-196: make subtask of… has a focus of its own, and leaving one pane
+  # field for the other must not let the old one's late release undo it.
+  test "make subtask of… holds its own focus, and the pane's two fields hand over" do
+    ViewStore.open_details("todo-1")
+    ViewStore.set_focus(:parent_pick)
+    ViewStore.set_focus(:subtask)
+    ViewStore.release_focus(:parent_pick)
+    assert ViewStore.sync().focus == :subtask
+
+    ViewStore.set_focus(:parent_pick)
+    ViewStore.close_details()
+    assert ViewStore.sync().focus == :list
+  end
+
   test "editing is refused when nothing is open" do
     ViewStore.close_details()
     ViewStore.set_editing(true)
@@ -83,6 +116,26 @@ defmodule TodoMe.RadixCache.ViewStoreTest do
     view = ViewStore.sync()
     assert view.dialog == nil
     assert view.focus == :list
+  end
+
+  # QA B-098: a confirm opened from the TODO menu over the editor gave the
+  # keyboard to the list, and typing into the still-open editor was lost.
+  test "a dialog closed over the open editor gives focus back to the editor" do
+    ViewStore.open_details("todo-9")
+    ViewStore.set_editing(true)
+    ViewStore.confirm_delete("todo-9")
+    assert ViewStore.sync().focus == :dialog
+
+    ViewStore.close_dialog()
+    view = ViewStore.sync()
+    assert view.editing?
+    assert view.focus == :details
+
+    # Once the editor is gone (the TODO was deleted), the list has it.
+    ViewStore.confirm_delete("todo-9")
+    ViewStore.close_details()
+    ViewStore.close_dialog()
+    assert ViewStore.sync().focus == :list
   end
 
   test "the retained snapshot catches up with the store" do
@@ -110,6 +163,72 @@ defmodule TodoMe.RadixCache.ViewStoreTest do
     # each message is what makes that safe.
     send(Process.whereis(ViewStore), {:clear_status, make_ref()})
     assert ViewStore.sync().status_message.text == "second"
+  end
+
+  # QA B-023: the tools bar amends the dialog's "Created" once the write has
+  # landed, and must never overwrite whatever came after it.
+  test "an amendment replaces only the message it names" do
+    ViewStore.show_status("Created \"A\"")
+    ViewStore.amend_status("Created \"A\"", "Created \"A\": hidden")
+    assert %{text: "Created \"A\": hidden", severity: :info} = ViewStore.sync().status_message
+
+    ViewStore.show_status("something newer", :warning)
+    ViewStore.amend_status("Created \"A\"", "stale")
+    assert %{text: "something newer", severity: :warning} = ViewStore.sync().status_message
+
+    ViewStore.clear_status()
+    ViewStore.amend_status("Created \"A\"", "stale")
+    assert ViewStore.sync().status_message == nil
+  end
+
+  # QA B-123 (Q-031): unsaved text in the pane holds it on its TODO.
+  test "opening another TODO is refused while the pane holds unsaved text" do
+    ViewStore.open_details("a")
+    ViewStore.set_pane_unsaved("a", true)
+    ViewStore.open_details("b")
+    view = ViewStore.sync()
+    assert view.selected_uuid == "a"
+    assert view.status_message.text == ViewStore.switch_refused_text()
+
+    ViewStore.set_editing(true)
+    ViewStore.open_details("a")
+    view = ViewStore.sync()
+    assert view.pane_unsaved?
+    assert view.editing?, "reopening the TODO being edited closed the editor"
+
+    ViewStore.set_pane_unsaved("a", false)
+    ViewStore.open_details("b")
+    assert ViewStore.sync().selected_uuid == "b"
+  end
+
+  # QA B-168: the pane hands the keyboard back on each held open, and a
+  # second refusal repeats the same status line, so it is counted.
+  test "every open held back by unsaved text is counted" do
+    ViewStore.open_details("a")
+    ViewStore.set_pane_unsaved("a", true)
+    held = ViewStore.sync().held_opens
+    ViewStore.open_details("b")
+    assert ViewStore.sync().held_opens == held + 1
+    ViewStore.open_details("b")
+    assert ViewStore.sync().held_opens == held + 2
+    ViewStore.open_details("a")
+    assert ViewStore.sync().held_opens == held + 3
+
+    ViewStore.set_pane_unsaved("a", false)
+    ViewStore.open_details("b")
+    assert ViewStore.sync().held_opens == held + 3
+  end
+
+  test "a stale unsaved report is ignored, and closing the pane clears it" do
+    ViewStore.open_details("a")
+    ViewStore.set_pane_unsaved("z", true)
+    refute ViewStore.sync().pane_unsaved?
+
+    ViewStore.set_pane_unsaved("a", true)
+    ViewStore.close_details()
+    refute ViewStore.sync().pane_unsaved?
+    ViewStore.open_details("b")
+    assert ViewStore.sync().selected_uuid == "b"
   end
 
   test "invalid values are rejected at the API edge" do

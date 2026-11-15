@@ -1,9 +1,15 @@
 defmodule TodoMe.Core.Colors do
-  @moduledoc "Semantic TODO card colors with safe legacy-status display fallback."
+  @moduledoc """
+  Semantic TODO card colors.
+
+  The `status` column is the status. A leftover legacy `meta["status"]`
+  beside a nil column means the status was cleared after memelex's
+  migration copied it across, so it is ignored (QA B-050, Q-012).
+  """
 
   alias TodoMe.Core.Dates
 
-  def card_fill(%Memelex.TidBit{} = tidbit, today \\ Date.utc_today()) do
+  def card_fill(%Memelex.TidBit{} = tidbit, today \\ TodoMe.Core.Clock.today()) do
     status = effective_status(tidbit)
 
     cond do
@@ -16,11 +22,5 @@ defmodule TodoMe.Core.Colors do
     end
   end
 
-  def effective_status(%Memelex.TidBit{status: status}) when not is_nil(status), do: status
-
-  def effective_status(%Memelex.TidBit{meta: [meta | _rest]}) when is_map(meta) do
-    Map.get(meta, "status")
-  end
-
-  def effective_status(%Memelex.TidBit{}), do: nil
+  def effective_status(%Memelex.TidBit{status: status}), do: status
 end

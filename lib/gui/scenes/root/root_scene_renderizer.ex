@@ -31,6 +31,7 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
 
   alias Scenic.Graph
   alias TodoMe.GUI.Components.{KanbanPane, StatusBar, TodoDetailsPane, TodoListPane, ToolsBar}
+  alias TodoMe.GUI.NamedComponent
   alias TodoMe.GUI.Theme
 
   # Bottom to top. Tools and status sit above the panes so a dropdown opens
@@ -44,6 +45,7 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
     :status_bar,
     :new_todo_dialog,
     :confirm_delete,
+    :confirm_complete,
     :help_overlay
   ]
 
@@ -140,15 +142,24 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
     |> title(f.title)
     |> main_pane(state, f.main)
     |> details_pane(state, f.details)
-    |> ToolsBar.add_to_graph(%{frame: f.tools}, id: :tools_bar, translate: f.tools.pin.point)
-    |> StatusBar.add_to_graph(%{frame: f.status}, id: :status_bar, translate: f.status.pin.point)
+    |> NamedComponent.add(ToolsBar, %{frame: f.tools, room_below: f.main.size.height},
+      id: :tools_bar,
+      translate: f.tools.pin.point
+    )
+    |> NamedComponent.add(StatusBar, %{frame: f.status},
+      id: :status_bar,
+      translate: f.status.pin.point
+    )
     |> overlays(state)
   end
 
+  # Under everything, so it hears only presses no layer above claims: the
+  # title band's and any other bare chrome's (QA B-185).
   defp background(graph, state) do
     Scenic.Primitives.rect(graph, state.frame.size.box,
       id: :background,
       fill: Theme.color(:chrome),
+      input: [:cursor_button],
       translate: state.frame.pin.point
     )
   end
@@ -163,16 +174,38 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
     )
   end
 
+  # The name carries the mode, unlike every other layer's. Scenic matches a
+  # running child by name and only sends it `{:_update_, ...}` when the module
+  # *also* matches; a list pane and a kanban pane sharing one name would match
+  # on neither branch and leave the old module running under the new mode. Two
+  # names means switching mode genuinely stops one and starts the other, which
+  # is the one place in this app where that is the correct thing to do.
   defp main_pane(graph, %{view: %{mode: :list}}, frame) do
-    TodoListPane.add_to_graph(graph, %{frame: frame}, id: :main_pane, translate: frame.pin.point)
+    NamedComponent.add(graph, TodoListPane, %{frame: frame},
+      id: :main_pane,
+      name: "main_pane_list",
+      translate: frame.pin.point
+    )
   end
 
   defp main_pane(graph, %{view: %{mode: :kanban}}, frame) do
-    KanbanPane.add_to_graph(graph, %{frame: frame}, id: :main_pane, translate: frame.pin.point)
+    NamedComponent.add(graph, KanbanPane, %{frame: frame},
+      id: :main_pane,
+      name: "main_pane_kanban",
+      translate: frame.pin.point
+    )
+  end
+
+  defp main_pane(graph, %{view: %{mode: :calendar}}, frame) do
+    NamedComponent.add(graph, TodoMe.GUI.Components.CalendarPane, %{frame: frame},
+      id: :main_pane,
+      name: "main_pane_calendar",
+      translate: frame.pin.point
+    )
   end
 
   defp details_pane(graph, _state, frame) do
-    TodoDetailsPane.add_to_graph(graph, %{frame: frame},
+    NamedComponent.add(graph, TodoDetailsPane, %{frame: frame},
       id: :details_pane,
       translate: frame.pin.point
     )
@@ -185,13 +218,18 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
   # destroying them removes that whole class of mistake.
   defp overlays(graph, state) do
     graph
-    |> TodoMe.GUI.Components.NewTodoDialog.add_to_graph(%{frame: state.frame},
+    |> NamedComponent.add(TodoMe.GUI.Components.NewTodoDialog, %{frame: state.frame},
       id: :new_todo_dialog
     )
-    |> TodoMe.GUI.Components.ConfirmDelete.add_to_graph(%{frame: state.frame},
+    |> NamedComponent.add(TodoMe.GUI.Components.ConfirmDelete, %{frame: state.frame},
       id: :confirm_delete
     )
-    |> TodoMe.GUI.Components.HelpOverlay.add_to_graph(%{frame: state.frame}, id: :help_overlay)
+    |> NamedComponent.add(TodoMe.GUI.Components.ConfirmComplete, %{frame: state.frame},
+      id: :confirm_complete
+    )
+    |> NamedComponent.add(TodoMe.GUI.Components.HelpOverlay, %{frame: state.frame},
+      id: :help_overlay
+    )
   end
 
   # ── geometry-only update ──────────────────────────────────────────────────
@@ -210,10 +248,18 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
     |> update_child(scene, :main_pane, f.main)
     |> update_child(scene, :details_pane, f.details)
     |> update_child(scene, :tools_bar, f.tools)
+    |> tell_room_below(scene, f.main.size.height)
     |> update_child(scene, :status_bar, f.status)
     |> update_child(scene, :new_todo_dialog, state.frame)
     |> update_child(scene, :confirm_delete, state.frame)
+    |> update_child(scene, :confirm_complete, state.frame)
     |> update_child(scene, :help_overlay, state.frame)
+  end
+
+  # The bar's lists need the room between it and the status bar (QA B-086).
+  defp tell_room_below(graph, scene, height) do
+    Scenic.Scene.put_child(scene, :tools_bar, {:room_below, height})
+    graph
   end
 
   defp resize(graph, id, frame) do

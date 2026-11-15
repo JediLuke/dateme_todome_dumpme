@@ -2,11 +2,16 @@ defmodule TodoMe.HelpAndResizeSpex do
   @moduledoc """
   The help overlay lists what the keymap can actually do, and the layout
   survives a window resize.
+
+  QA B-011 (the user, U-002): "pressing the key `?` should basically never
+  bring up help btw - it should be available as a dropdown in the menubar".
+  Help is reached from its own menubar menu, and `?` is pressed with a real
+  keyboard's press, codepoint and release to prove it does nothing.
   """
   use SexySpex
 
-  alias ScenicMcp.{Probes, Query}
-  alias TodoMe.TestHelpers.{AppReset, ViewportResizer}
+  alias ScenicMcp.Probes
+  alias TodoMe.TestHelpers.{AppReset, Keyboard, ViewportResizer}
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -15,17 +20,38 @@ defmodule TodoMe.HelpAndResizeSpex do
     :ok
   end
 
+  # A failed assert stops before the scenario's own restore, and the window
+  # would stay small for every later file (QA B-416).
+  setup do
+    on_exit(fn -> ViewportResizer.resize(1680, 1005) end)
+    :ok
+  end
+
   spex "Help and resize", description: "documentation and geometry", tags: [:help, :resize] do
     scenario "the help overlay" do
-      when_ "? is pressed", context do
-        Probes.send_keys("slash", [:shift])
-        Process.sleep(1_000)
+      when_ "? is pressed on the list", context do
+        AppReset.reset_view!()
+        Keyboard.chord(:key_slash, [:shift])
+        Process.sleep(800)
+        {:ok, context}
+      end
+
+      then_ "nothing opens" do
+        view = AppReset.view()
+        assert view.dialog == nil, "? opened #{inspect(view.dialog)}"
+        :ok
+      end
+
+      when_ "the Help menu is opened and Keyboard shortcuts chosen", context do
+        Probes.click_element("icon_menu_help")
+        Process.sleep(400)
+        click_row!("icon_menu_help_menu_help")
         {:ok, context}
       end
 
       then_ "the overlay is up" do
         assert AppReset.wait_for_view(fn view -> view.dialog == :help end)
-        assert Query.text_visible?("Keyboard shortcuts")
+        assert AppReset.wait_for_text?("Keyboard shortcuts")
         :ok
       end
 
@@ -44,11 +70,11 @@ defmodule TodoMe.HelpAndResizeSpex do
               "Delete TODO",
               "Keyboard shortcuts"
             ] do
-          assert Query.text_visible?(label), "the help overlay does not mention #{label}"
+          assert AppReset.wait_for_text?(label), "the help overlay does not mention #{label}"
         end
 
-        for shortcut <- ["j / down", "enter", "space", "tab", "?"] do
-          assert Query.text_visible?(shortcut), "the help overlay does not show #{shortcut}"
+        for shortcut <- ["j / down", "enter", "space", "tab", "esc"] do
+          assert AppReset.wait_for_text?(shortcut), "the help overlay does not show #{shortcut}"
         end
 
         :ok
@@ -62,7 +88,7 @@ defmodule TodoMe.HelpAndResizeSpex do
 
       then_ "the overlay is gone" do
         assert AppReset.wait_for_view(fn view -> is_nil(view.dialog) end)
-        refute Query.text_visible?("Keyboard shortcuts")
+        assert AppReset.wait_for_no_text?("Keyboard shortcuts")
         :ok
       end
     end
@@ -76,11 +102,11 @@ defmodule TodoMe.HelpAndResizeSpex do
       end
 
       then_ "the app still renders its list and chrome" do
-        assert Query.text_visible?("My TODOs")
-        assert Query.text_visible?("Water the plants")
+        assert AppReset.wait_for_text?("My TODOs")
+        assert AppReset.wait_for_text?("Water the plants")
         # The status bar is anchored to the bottom edge, so seeing it means
         # the layout followed the new height rather than staying put.
-        assert Query.text_visible?("TODOs")
+        assert AppReset.wait_for_text?("TODOs")
         :ok
       end
 
@@ -95,9 +121,45 @@ defmodule TodoMe.HelpAndResizeSpex do
       end
 
       then_ "everything is still there" do
-        assert Query.text_visible?("My TODOs")
+        assert AppReset.wait_for_text?("My TODOs")
         :ok
       end
     end
+  end
+
+  # Menubar rows register under string ids with screen bounds; click the
+  # centre (the element table resolves names as atoms). As in spex 32.
+  defp click_row!(row_id, tries \\ 10) do
+    case row_bounds(row_id) do
+      %{left: x, top: y, width: w, height: h} ->
+        Probes.click(x + w / 2, y + h / 2)
+        Process.sleep(500)
+
+      nil when tries > 0 ->
+        Process.sleep(150)
+        click_row!(row_id, tries - 1)
+
+      nil ->
+        raise "menu row #{inspect(row_id)} is not registered — is its menu open?"
+    end
+  end
+
+  defp row_bounds(row_id) do
+    {:ok, %{elements: elements}} = ScenicMcp.Tools.find_clickable_elements(%{})
+
+    Enum.find_value(elements, fn element ->
+      id = Map.get(element, "raw_id") || Map.get(element, :raw_id)
+
+      if to_string(id) == row_id do
+        bounds = Map.get(element, "bounds") || Map.get(element, :bounds)
+
+        %{
+          left: Map.get(bounds, "left") || Map.get(bounds, :left),
+          top: Map.get(bounds, "top") || Map.get(bounds, :top),
+          width: Map.get(bounds, "width") || Map.get(bounds, :width),
+          height: Map.get(bounds, "height") || Map.get(bounds, :height)
+        }
+      end
+    end)
   end
 end

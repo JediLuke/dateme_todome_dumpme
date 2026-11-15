@@ -2,7 +2,7 @@ defmodule TodoMe.KanbanSpex do
   @moduledoc "The board groups by status, and the keyboard moves a TODO between columns."
   use SexySpex
 
-  alias ScenicMcp.{Probes, Query}
+  alias ScenicMcp.Probes
   alias TodoMe.TestHelpers.AppReset
 
   setup_all do
@@ -22,11 +22,19 @@ defmodule TodoMe.KanbanSpex do
 
       then_ "the view store is in kanban mode and the columns are on screen" do
         assert AppReset.wait_for_view(fn view -> view.mode == :kanban end)
-        assert Query.text_visible?("Untriaged")
-        assert Query.text_visible?("In progress")
-        assert Query.text_visible?("Blocked")
-        assert Query.text_visible?("Done")
-        assert Query.text_visible?("Cancelled")
+        assert AppReset.wait_for_text?("Untriaged")
+        assert AppReset.wait_for_text?("In progress")
+        assert AppReset.wait_for_text?("Blocked")
+        assert AppReset.wait_for_text?("Done")
+        assert AppReset.wait_for_text?("Cancelled")
+
+        # The list draws those words too; only the board's headers carry a
+        # count (QA B-173).
+        for column <- ["Untriaged", "In progress", "Blocked", "Done", "Cancelled"] do
+          assert AppReset.wait_for_text_matching?(~r/^#{column}  \d+$/),
+                 "no #{column} column header on screen"
+        end
+
         :ok
       end
 
@@ -46,7 +54,7 @@ defmodule TodoMe.KanbanSpex do
       end
 
       then_ "the hints change to the board's own keys" do
-        assert Query.text_visible?("h/l column")
+        assert AppReset.wait_for_text?("h/l column")
         :ok
       end
     end

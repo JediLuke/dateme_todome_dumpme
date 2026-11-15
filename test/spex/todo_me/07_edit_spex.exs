@@ -9,8 +9,8 @@ defmodule TodoMe.EditSpex do
   """
   use SexySpex
 
-  alias ScenicMcp.{Probes, Query}
-  alias TodoMe.TestHelpers.AppReset
+  alias ScenicMcp.Probes
+  alias TodoMe.TestHelpers.{AppReset, Keyboard}
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -27,21 +27,21 @@ defmodule TodoMe.EditSpex do
         todo = AppReset.todo!("Read Widgex guide")
         AppReset.click_todo!(todo.title)
         Process.sleep(600)
-        Probes.send_keys("e", [])
+        Keyboard.type("e")
         Process.sleep(700)
         {:ok, Map.put(context, :uuid, todo.uuid)}
       end
 
       then_ "the editor is showing" do
         assert AppReset.wait_for_view(fn view -> view.editing? end)
-        assert Query.text_visible?("Editing")
+        assert AppReset.wait_for_text?("Editing")
         :ok
       end
 
       when_ "the title is replaced and saved", context do
         # Select-all then type would be nicer, but the point of the assertion
         # is that typed characters reach the draft in order.
-        Probes.send_text(" (revised)")
+        Keyboard.type(" (revised)")
         Process.sleep(500)
         Probes.click_element("save_todo")
         Process.sleep(900)
@@ -64,7 +64,7 @@ defmodule TodoMe.EditSpex do
       then_ "the editor closed and the new title is on screen", context do
         assert AppReset.wait_for_view(fn view -> not view.editing? end)
         todo = Enum.find(AppReset.todos().all, &(&1.uuid == context.uuid))
-        assert Query.text_visible?(todo.title)
+        assert AppReset.wait_for_text?(todo.title)
         {:ok, context}
       end
     end
@@ -74,9 +74,9 @@ defmodule TodoMe.EditSpex do
         todo = AppReset.todo!("Old idea")
         AppReset.click_todo!(todo.title)
         Process.sleep(600)
-        Probes.send_keys("e", [])
+        Keyboard.type("e")
         Process.sleep(600)
-        Probes.send_text("NOT SAVED")
+        Keyboard.type("NOT SAVED")
         Process.sleep(400)
         Probes.click_element("cancel_edit")
         Process.sleep(700)

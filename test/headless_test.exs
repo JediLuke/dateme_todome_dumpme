@@ -78,8 +78,8 @@ defmodule TodoMe.HeadlessTest do
       description: "updated",
       priority: 1,
       status: "in_progress",
-      due_date: Date.add(Date.utc_today(), 10),
-      planned_date: Date.utc_today()
+      due_date: Date.add(TodoMe.Core.Clock.today(), 10),
+      planned_date: TodoMe.Core.Clock.today()
     })
 
     TodoMe.RadixCache.TodoStore.set_search("")
@@ -125,6 +125,11 @@ defmodule TodoMe.HeadlessTest do
     assert TodoMe.Core.Query.int_priority(reloaded) == 1
     assert TodoMe.Core.Dates.due_date(reloaded) |> TodoMe.Core.Dates.to_date() == ~D[2026-10-05]
     assert reloaded.status == "in_progress"
+
+    # The producer half of the constellation's loose date system: a date write
+    # also applies the ISO tag, so `Memelex.My.Calendar`'s tag-reading API —
+    # and any other consumer of the tag spelling — sees this record too.
+    assert "2026-10-05" in reloaded.tags
     assert Memelex.My.Wiki.get!(todo.uuid).status == "in_progress"
 
     store.set_due_date(todo.uuid, nil)
@@ -135,6 +140,78 @@ defmodule TodoMe.HeadlessTest do
     assert TodoMe.Core.Dates.due_date(cleared) == nil
     assert TodoMe.Core.Query.int_priority(cleared) == nil
     assert cleared.status == nil
+  end
+
+  # QA B-047 (Q-010): changing or clearing a date untags the old ISO day,
+  # unless the TODO's other date is still on it.
+  test "changing or clearing a date takes its old ISO tag with it" do
+    store = TodoMe.RadixCache.TodoStore
+    store.set_filter(:all)
+    store.set_search("")
+    title = "Date tag round trip"
+    TodoMe.create(%{title: title, tags: ["errands"]})
+    todo = Enum.find(store.sync().all, &(&1.title == title))
+    assert todo
+
+    date_tags = fn ->
+      reloaded = Enum.find(store.sync().all, &(&1.uuid == todo.uuid))
+      reloaded.tags |> Enum.filter(&(&1 =~ ~r/^\d{4}-\d{2}-\d{2}$/)) |> Enum.sort()
+    end
+
+    store.set_planned_date(todo.uuid, ~D[2026-10-20])
+    store.set_planned_date(todo.uuid, ~D[2026-10-25])
+    assert date_tags.() == ["2026-10-25"]
+
+    # Due on the planned day: clearing Due must leave Planned's tag.
+    store.set_due_date(todo.uuid, ~D[2026-10-25])
+    store.set_due_date(todo.uuid, nil)
+    assert date_tags.() == ["2026-10-25"]
+
+    store.set_planned_date(todo.uuid, nil)
+    assert date_tags.() == []
+
+    reloaded = Enum.find(store.sync().all, &(&1.uuid == todo.uuid))
+    assert "errands" in reloaded.tags
+    assert "#TODO" in reloaded.tags
+    assert Memelex.My.Wiki.get!(todo.uuid).tags == reloaded.tags
+  end
+
+  # QA B-068: the details editor's Save replaces its chip set in one write;
+  # `#TODO` is the machine's and survives it. Since Q-028 the chips include
+  # every ISO day, so the editor sends a day it keeps and drops one it lost.
+  test "update_todo replaces the user's tags and keeps the system tags" do
+    store = TodoMe.RadixCache.TodoStore
+    store.set_filter(:all)
+    store.set_search("")
+    title = "Tag replace round trip"
+
+    TodoMe.create(%{title: title, tags: ["errands", "home"], due_date: ~D[2026-10-20]})
+    todo = Enum.find(store.sync().all, &(&1.title == title))
+    assert todo
+    assert "2026-10-20" in todo.tags
+
+    store.update_todo(todo.uuid, %{tags: [" work ", "home", "work", "", "2026-10-20"]})
+    reloaded = Enum.find(store.sync().all, &(&1.uuid == todo.uuid))
+
+    # Storage owns the order; the set is what was saved.
+    assert Enum.sort(TodoMe.Core.Tags.user_tags(reloaded.tags)) == ["home", "work"]
+    assert "#TODO" in reloaded.tags
+    assert "2026-10-20" in reloaded.tags
+    assert Memelex.My.Wiki.get!(todo.uuid).tags == reloaded.tags
+
+    # An edit that leaves the tags out never touches them.
+    store.update_todo(todo.uuid, %{title: "Tag replace, renamed"})
+    renamed = Enum.find(store.sync().all, &(&1.uuid == todo.uuid))
+    assert renamed.tags == reloaded.tags
+
+    # Removing the Due day's chip removes the tag but leaves Due alone (the
+    # user's answer to Q-028).
+    store.update_todo(todo.uuid, %{tags: []})
+    cleared = Enum.find(store.sync().all, &(&1.uuid == todo.uuid))
+    assert TodoMe.Core.Tags.user_tags(cleared.tags) == []
+    assert "#TODO" in cleared.tags
+    refute "2026-10-20" in cleared.tags
+    assert TodoMe.Core.Dates.due_date(cleared) |> TodoMe.Core.Dates.to_date() == ~D[2026-10-20]
   end
 
   test "a write failure surfaces as last_error instead of crashing the store" do
@@ -151,6 +228,30 @@ defmodule TodoMe.HeadlessTest do
     store.set_filter(:all)
     TodoMe.create(%{title: "after failure"})
     assert store.sync().last_error == nil
+  end
+
+  # The details editor closes on its own Save's answer, so the answer must
+  # name that Save, and a refused one must say so (QA B-436).
+  test "update_todo/3 answers in last_write with its ref, landed or refused" do
+    store = TodoMe.RadixCache.TodoStore
+    store.set_filter(:all)
+    TodoMe.create(%{title: "Acked write"})
+    todo = Enum.find(store.sync().all, &(&1.title == "Acked write"))
+
+    ok = make_ref()
+    store.update_todo(todo.uuid, %{title: "Acked write, renamed"}, ok)
+    assert store.sync().last_write == {ok, :ok}
+
+    # The same edit again changes no data, and is still answered.
+    again = make_ref()
+    store.update_todo(todo.uuid, %{title: "Acked write, renamed"}, again)
+    assert store.sync().last_write == {again, :ok}
+
+    refused = make_ref()
+    store.update_todo("no-such-uuid", %{title: "nope"}, refused)
+    snapshot = store.sync()
+    assert snapshot.last_write == {refused, :error}
+    assert is_binary(snapshot.last_error)
   end
 
   defp restore(app, key, nil), do: Application.delete_env(app, key)

@@ -1,0 +1,88 @@
+defmodule TodoMe.RadixCache.SettingsFile do
+  @moduledoc """
+  The saved defaults: the settings TodoMe starts with.
+
+  Quillex's contract, copied: changing a setting changes THIS session and
+  nothing else, and **Settings → Save Settings as Default** is the deliberate
+  act that writes what is on screen to disk. Read on boot, written on
+  request.
+
+  Lives at `~/.config/todome/settings.json` (or under `$XDG_CONFIG_HOME`);
+  the test config points it somewhere disposable so a spex can never rewrite
+  a person's defaults.
+  """
+
+  require Logger
+
+  alias TodoMe.Core.Clock
+
+  # Only these. A key added to a snapshot does not become a saved setting by
+  # accident — it has to be named here, so what persists stays a decision.
+  @persisted [:time_zone]
+
+  @doc "The settings file's path, whether or not it exists."
+  def path do
+    Application.get_env(:todo_me, :settings_path) ||
+      Path.join([config_dir(), "todome", "settings.json"])
+  end
+
+  @doc "Which settings are saved."
+  def persisted_keys, do: @persisted
+
+  @doc """
+  The saved settings, or an empty map when there are none.
+
+  The file is outside the program and a person may well have edited it, so
+  a missing, unreadable or malformed file means "no saved settings" rather
+  than a crash, and an unknown key or value is dropped rather than trusted.
+  """
+  def load do
+    with {:ok, body} <- File.read(path()),
+         {:ok, raw} when is_map(raw) <- Jason.decode(body) do
+      decode(raw)
+    else
+      {:error, :enoent} ->
+        %{}
+
+      other ->
+        Logger.warning("Ignoring #{path()}: #{inspect(other)}")
+        %{}
+    end
+  end
+
+  @doc "Writes `settings` as the defaults. `{:ok, path}` or `{:error, reason}`."
+  def save(settings) when is_map(settings) do
+    body =
+      settings
+      |> Map.take(@persisted)
+      |> encode()
+      |> Jason.encode!(pretty: true)
+
+    file = path()
+
+    with :ok <- File.mkdir_p(Path.dirname(file)),
+         :ok <- File.write(file, body <> "\n") do
+      {:ok, file}
+    end
+  end
+
+  defp encode(%{time_zone: :system} = settings), do: %{settings | time_zone: "system"}
+  defp encode(settings), do: settings
+
+  defp decode(raw) do
+    Enum.reduce(raw, %{}, fn
+      {"time_zone", "system"}, acc ->
+        Map.put(acc, :time_zone, :system)
+
+      {"time_zone", zone}, acc ->
+        if Clock.valid?(zone), do: Map.put(acc, :time_zone, zone), else: acc
+
+      _unknown, acc ->
+        acc
+    end)
+  end
+
+  defp config_dir do
+    System.get_env("XDG_CONFIG_HOME") || Path.join(System.user_home!(), ".config")
+  end
+end

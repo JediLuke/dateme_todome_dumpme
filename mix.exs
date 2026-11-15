@@ -62,12 +62,15 @@ defmodule TodoMe.MixProject do
         :scenic_widget_contrib,
         "scenic-widget-contrib",
         "https://github.com/JediLuke/scenic-widget-contrib.git",
-        "af27f6f316ae82f40c9aa9c1bb58483cbd3c37e2"
+        "dae0a0472baf354704a60bbb030c8f68d1166dd5",
+        override: true
       ),
 
       # memelex is a path dependency because the required revision is not pushed.
       # It is booted explicitly by TodoMe after embedding configuration is set.
       {:memelex, path: memelex_path(), runtime: false, override: true},
+      # The embeddable calendar, developed alongside TodoMe — its first host.
+      {:calendex, path: calendex_path()},
       {:event_bus, "~> 1.7.0"},
       {:elixir_uuid, "~> 1.2"},
       {:font_metrics, "~> 0.5"},
@@ -105,7 +108,13 @@ defmodule TodoMe.MixProject do
 
   defp memelex_path, do: Path.join(@deps_base, "memelex")
 
-  defp constellation_dep(name, dir, git, ref, opts \\ []) do
+  # calendex lives beside the workbench, not in the constellation backup —
+  # it is new, actively developed, and has no pinned revision yet.
+  defp calendex_path do
+    System.get_env("CALENDEX_PATH", Path.expand("../../calendex", __DIR__))
+  end
+
+  defp constellation_dep(name, dir, git, ref, opts) do
     source =
       if System.get_env("TODOME_LOCAL_DEPS") in ["1", "true"] do
         [path: Path.join(@deps_base, dir)]

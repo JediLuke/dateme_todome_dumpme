@@ -2,9 +2,9 @@ defmodule TodoMe.SearchSpex do
   @moduledoc "Search finds a TODO by its body text, anywhere in the collection."
   use SexySpex
 
-  alias ScenicMcp.{Probes, Query}
+  alias ScenicMcp.Probes
   alias TodoMe.RadixCache.TodoStore
-  alias TodoMe.TestHelpers.AppReset
+  alias TodoMe.TestHelpers.{AppReset, Keyboard}
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -24,9 +24,9 @@ defmodule TodoMe.SearchSpex do
       end
 
       when_ "the search field is focused and a phrase typed", context do
-        Probes.send_keys("slash", [])
+        Keyboard.type("/")
         Process.sleep(300)
-        Probes.send_text("cobalt")
+        Keyboard.type("cobalt")
         Process.sleep(600)
         {:ok, context}
       end
@@ -36,12 +36,12 @@ defmodule TodoMe.SearchSpex do
         titles = AppReset.todos().visible |> Enum.map(& &1.title)
 
         assert titles == ["Plan the cobalt expedition"]
-        assert Query.text_visible?("Plan the cobalt expedition")
+        assert AppReset.wait_for_text?("Plan the cobalt expedition")
         :ok
       end
 
       then_ "the status bar says it is showing matches, not a count of everything" do
-        assert Query.text_visible?("matching")
+        assert AppReset.wait_for_text?("matching")
         :ok
       end
     end
@@ -63,16 +63,16 @@ defmodule TodoMe.SearchSpex do
     scenario "a search with no matches explains itself" do
       when_ "a phrase that matches nothing is typed", context do
         AppReset.reset_view!()
-        Probes.send_keys("slash", [])
+        Keyboard.type("/")
         Process.sleep(300)
-        Probes.send_text("zzzznothing")
+        Keyboard.type("zzzznothing")
         Process.sleep(600)
         {:ok, context}
       end
 
       then_ "the empty state names the search rather than blaming the filter" do
         assert AppReset.wait_for_todos(fn todos -> todos.visible == [] end)
-        assert Query.text_visible?("No TODOs match")
+        assert AppReset.wait_for_text?("No TODOs match")
         :ok
       end
     end

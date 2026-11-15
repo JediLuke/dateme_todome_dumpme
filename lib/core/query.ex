@@ -11,13 +11,14 @@ defmodule TodoMe.Core.Query do
   def apply(todos, :all), do: todos
 
   def apply(todos, :active) do
-    Enum.filter(todos, &(status(&1) in [nil, "pending", "in_progress", "unknown"]))
+    Enum.filter(todos, &(status(&1) in [nil, "in_progress"]))
   end
 
+  # Open work only, as the Filter preset's `is:open priority:<=8` (QA Q-019).
   def apply(todos, :high_priority) do
     Enum.filter(todos, fn todo ->
       case int_priority(todo) do
-        priority when priority in 1..8 -> true
+        priority when priority in 1..8 -> not terminal?(todo)
         _ -> false
       end
     end)
@@ -55,6 +56,13 @@ defmodule TodoMe.Core.Query do
 
   def apply(todos, {:random, count}) when is_integer(count) and count > 0 do
     Enum.take_random(todos, count)
+  end
+
+  # The same seed draws the same sample from the same TODOs, whatever order
+  # they arrive in, so a store that holds the seed keeps a "Random 20" put
+  # while its rows are completed and edited (QA B-064).
+  def apply(todos, {:random, count, seed}) when is_integer(count) and count > 0 do
+    todos |> Enum.sort_by(&:erlang.phash2({seed, &1.uuid})) |> Enum.take(count)
   end
 
   @doc """
@@ -99,15 +107,22 @@ defmodule TodoMe.Core.Query do
     end
   end
 
-  defp in_range(todos, %{start: start_date, end: end_date}) do
+  # A range holds a TODO when either its due or its planned date falls in
+  # it, so "This week" lists what is planned this week but due later
+  # (QA Q-018). Overdue still reads the action date. A plan counts for its
+  # whole span, so a week plan that began last month is in This month (QA
+  # B-365).
+  defp in_range(todos, range) do
     Enum.filter(todos, fn tidbit ->
-      case Dates.action_date(tidbit) |> Dates.to_date() do
-        %Date{} = date ->
-          Date.compare(date, start_date) != :lt and Date.compare(date, end_date) != :gt
+      due =
+        case tidbit |> Dates.due_date() |> Dates.to_date() do
+          %Date{} = date -> %{start: date, end: date}
+          nil -> nil
+        end
 
-        nil ->
-          false
-      end
+      [due, Dates.planned_span(tidbit)]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.any?(&Dates.overlaps?(&1, range))
     end)
   end
 
@@ -131,7 +146,6 @@ defmodule TodoMe.Core.Query do
 
   defp terminal?(todo), do: status(todo) in ["done", "cancelled"]
 
-  defp status(%Memelex.TidBit{status: status}) when not is_nil(status), do: status
-  defp status(%Memelex.TidBit{meta: [meta | _]}) when is_map(meta), do: Map.get(meta, "status")
-  defp status(%Memelex.TidBit{}), do: nil
+  # The column only: a leftover legacy meta["status"] is ignored (QA B-050).
+  defp status(%Memelex.TidBit{status: status}), do: status
 end

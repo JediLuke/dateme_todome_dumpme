@@ -84,6 +84,15 @@ defmodule TodoMe.TestHelpers.MemexCase do
       end,
       timeout_ms
     )
+
+    # A store can write before its own boot has run: `:initial_refresh` polls
+    # the memex every 250 ms, and its once-per-boot subtask link migration
+    # used to land inside whichever test ran first, migrating that test's
+    # legacy children before it could (QA B-085). Past one poll, a `sync/0`
+    # queues behind the boot's message.
+    Process.sleep(300)
+    TodoMe.RadixCache.TodoStore.sync()
+    :ok
   end
 
   @doc """

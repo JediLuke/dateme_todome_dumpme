@@ -17,6 +17,8 @@ defmodule TodoMe.Core.Cursor do
   store, a scene or a memex.
   """
 
+  alias TodoMe.Core.Kanban
+
   @type todo :: %Memelex.TidBit{}
   @type board :: [{atom(), String.t(), [todo()]}]
   @type direction ::
@@ -42,9 +44,12 @@ defmodule TodoMe.Core.Cursor do
   As `resolve/2`, but keeps the *position* of a vanished cursor.
 
   `previous` is the list the cursor was last valid in. If the cursor is gone
-  from `todos`, the TODO at the same index in the new list is used (clamped),
-  which is what makes "complete the item under the cursor, then complete the
-  next one" work without moving the hand.
+  from `todos`, it lands on the first TODO after it in `previous` that is
+  still there, or failing that the nearest one before it, which is what makes
+  "complete the item under the cursor, then complete the next one" work
+  without moving the hand. Following the neighbour rather than the old index
+  matters when several rows go at once: Delete all on a parent whose subtasks
+  sort above it (QA B-094).
   """
   @spec resolve(uuid :: binary() | nil, todos :: [todo()], previous :: [todo()]) :: binary() | nil
   def resolve(uuid, todos, previous) do
@@ -58,8 +63,17 @@ defmodule TodoMe.Core.Cursor do
 
   defp at_previous_index(uuid, todos, previous) do
     case index_of(previous, uuid) do
-      nil -> hd(todos).uuid
-      index -> Enum.at(todos, min(index, length(todos) - 1)).uuid
+      nil ->
+        hd(todos).uuid
+
+      index ->
+        {before, [_gone | after_it]} = Enum.split(previous, index)
+        still_here = MapSet.new(todos, & &1.uuid)
+
+        case Enum.find(after_it ++ Enum.reverse(before), &MapSet.member?(still_here, &1.uuid)) do
+          %{uuid: neighbour} -> neighbour
+          nil -> Enum.at(todos, min(index, length(todos) - 1)).uuid
+        end
     end
   end
 
@@ -73,7 +87,9 @@ defmodule TodoMe.Core.Cursor do
   @spec move(uuid :: binary() | nil, todos :: [todo()], direction()) :: binary() | nil
   def move(_uuid, [], _direction), do: nil
   # Nothing selected yet: any movement key lands on the first row rather than
-  # stepping off an imaginary row zero.
+  # stepping off an imaginary row zero. End is not a step: it means the last
+  # row wherever the cursor is, as it does for a cursor off the list (QA B-163).
+  def move(nil, todos, :last), do: List.last(todos).uuid
   def move(nil, [first | _], _direction), do: first.uuid
   def move(uuid, todos, :first), do: resolve_or(uuid, todos, fn _ -> 0 end)
   def move(uuid, todos, :last), do: resolve_or(uuid, todos, fn _ -> length(todos) - 1 end)
@@ -83,8 +99,55 @@ defmodule TodoMe.Core.Cursor do
   def move(uuid, todos, {:page, :down, rows}), do: step(uuid, todos, max(rows, 1))
   def move(uuid, todos, direction) when direction in [:left, :right], do: resolve(uuid, todos)
 
+  @doc """
+  Like `move/3`, for a cursor that isn't drawn but has a place in the list:
+  `under` is the drawn row it sits just beneath (its nearest drawn ancestor,
+  when a shut caret hides it). A step down goes past that row and a step up
+  lands on it; it used to jump to the first row (QA B-264).
+  """
+  @spec move(binary() | nil, [todo()], direction(), binary() | nil) :: binary() | nil
+  def move(uuid, todos, direction, under) do
+    case {index_of(todos, uuid), index_of(todos, under), direction} do
+      {nil, at, :down} when is_integer(at) -> pick(todos, at + 1)
+      {nil, at, :up} when is_integer(at) -> pick(todos, at)
+      {nil, at, {:page, :down, rows}} when is_integer(at) -> pick(todos, at + max(rows, 1))
+      {nil, at, {:page, :up, rows}} when is_integer(at) -> pick(todos, at - max(rows, 1) + 1)
+      _ -> move(uuid, todos, direction)
+    end
+  end
+
+  defp pick(todos, index), do: Enum.at(todos, clamp(index, length(todos))).uuid
+
+  @doc """
+  The drawn row an undrawn `uuid` sits under, for `move/4`: its nearest
+  drawn ancestor in the tree `rows`, when that row is shut over it (a
+  collapsed caret, or the "N more levels" depth cap). `nil` for a drawn
+  cursor, or for one a query hides under an open row: that has no place in
+  the list and keeps B-123's step onto the first row.
+  """
+  @spec hidden_under(binary() | nil, [map()], [todo()]) :: binary() | nil
+  def hidden_under(uuid, rows, all) when is_binary(uuid) do
+    drawn = for %{loop?: false} = row <- rows, into: %{}, do: {row.uuid, row}
+
+    with false <- Map.has_key?(drawn, uuid),
+         up when is_binary(up) <- Enum.find(TodoMe.Core.Subtasks.ancestors(all, uuid), &drawn[&1]),
+         true <- drawn[up].caret == :collapsed or Map.get(drawn[up], :more_levels, 0) > 0 do
+      up
+    else
+      _ -> nil
+    end
+  end
+
+  def hidden_under(_uuid, _rows, _all), do: nil
+
+  # A cursor that isn't in the list (a TODO opened from a parent's subtask
+  # rows while the filter hides it) steps onto the first row, as a nil one
+  # does; stepping from row zero skipped it (QA B-056).
   defp step(uuid, todos, delta) do
-    resolve_or(uuid, todos, fn index -> clamp(index + delta, length(todos)) end)
+    case index_of(todos, uuid) do
+      nil -> hd(todos).uuid
+      index -> Enum.at(todos, clamp(index + delta, length(todos))).uuid
+    end
   end
 
   defp resolve_or(uuid, todos, index_fun) do
@@ -105,10 +168,21 @@ defmodule TodoMe.Core.Cursor do
     columns = Enum.map(board, fn {_key, _title, todos} -> todos end)
 
     case locate(columns, uuid) do
-      nil -> first_uuid(columns)
+      nil -> start_uuid(columns, direction)
       {col, row} -> board_step(columns, col, row, direction)
     end
   end
+
+  # With no cursor the first non-empty column is the current one, so End
+  # goes to its last card, as it does in the list (QA B-236, B-163).
+  defp start_uuid(columns, :last) do
+    case Enum.find(columns, &(&1 != [])) do
+      nil -> nil
+      column -> List.last(column).uuid
+    end
+  end
+
+  defp start_uuid(columns, _direction), do: first_uuid(columns)
 
   defp board_step(columns, col, row, direction) when direction in [:left, :right] do
     delta = if direction == :left, do: -1, else: 1
@@ -155,12 +229,17 @@ defmodule TodoMe.Core.Cursor do
 
   Returns `nil` when the cursor is not on the board or cannot move further,
   so the caller writes nothing rather than writing the same status again.
+
+  A TODO drawn in Blocked only because it waits on a blocker steps from its
+  own status's column, so `>` on a waiting In-progress TODO is Blocked, not
+  Done (QA B-285).
   """
   @spec adjacent_column(uuid :: binary() | nil, board(), -1 | 1) :: atom() | nil
   def adjacent_column(uuid, board, steps) when steps in [-1, 1] do
     keys = Enum.map(board, fn {key, _title, _todos} -> key end)
 
     with key when not is_nil(key) <- column_of(uuid, board),
+         key = stepping_column(key, uuid, board),
          index when not is_nil(index) <- index_of_key(keys, key),
          target when target >= 0 and target < length(keys) <- index + steps do
       Enum.at(keys, target)
@@ -178,6 +257,13 @@ defmodule TodoMe.Core.Cursor do
   end
 
   defp index_of_key(keys, key), do: Enum.find_index(keys, &(&1 == key))
+
+  defp stepping_column(:blocked, uuid, board) do
+    {:blocked, _title, todos} = List.keyfind(board, :blocked, 0)
+    todos |> Enum.find(&(&1.uuid == uuid)) |> Kanban.status_column()
+  end
+
+  defp stepping_column(key, _uuid, _board), do: key
 
   defp locate(columns, uuid) do
     columns
