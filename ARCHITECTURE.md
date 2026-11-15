@@ -34,10 +34,37 @@ enforces the important half of this: `TodoMe.GUI` does not depend on
 ## Why two stores
 
 `TodoStore` owns the TODO collection *and* the query over it as one snapshot:
-`all`, `visible`, `board`, `filter`, `sort`, `search`, `cursor`, `revision`,
-`last_error`. Keeping them together makes a torn frame impossible — there is
+`all`, `visible`, `rows`, `expanded`, `search_open`, `match_count`, `board`, `waiting`, `filter`, `sort`, `search`,
+`cursor`, `revision`, `last_error`, `last_created`, `gone_links`. Keeping them together makes a torn frame impossible — there is
 no moment when the filter control shows one query and the rows show another,
-because both come from the same published map.
+because both come from the same published map. (`gone_links` holds the
+uuids that descriptions link to but that name no live tidbit, so the pane
+can draw a link to a deleted TODO as gone: `all` leaves deleted TODOs out;
+QA B-261. `waiting` counts each TODO's open "blocked by" blockers, once per
+change, for the board's Blocked column and the "waiting on N" badge; QA
+B-275.)
+
+`rows` is the list as a tree of subtasks (`Core.Tree.rows/4` over the
+query's matches and `expanded`, the parents the user has opened; QA B-165).
+While the search box has text the tree instead opens every parent down to
+its matching subtasks, and `search_open` holds the carets pressed during
+that search, which draw all their subtasks (Q-036); it empties with the
+search, and each such press is mirrored into `expanded`.
+Under the Default sort the tree puts siblings at every level blockers first
+(`Core.Blockers.sibling_order/1`, creation order breaking a tie; QA B-275);
+a stored loop of waits is broken at its oldest member, whose row carries
+`wait_loop?` and draws "↻ loop".
+The list pane draws `rows`: carets, indent, dimmed ancestors of a match, and
+"N subtasks hidden" on an open parent the query thinned. `visible` is the
+TidBits of the drawn rows, top to bottom, less the "↻" leaves a stored loop
+adds, so the cursor and `j`/`k` walk exactly what is drawn; `match_count` is
+how many TODOs the query matched (a subtask behind a shut caret included, a
+dimmed ancestor not), which the status bar counts. The open set lives here
+rather than in `ViewStore` because the drawn order, and so the cursor,
+depend on it. `toggle_expanded/1` opens or shuts one parent (the caret);
+`set_expanded/2` says which (→ and ←, so a press that outran the snapshot
+can't flip it back); a new subtask, and `reveal/1` of a subtask behind a
+caret, open every row above it.
 
 `ViewStore` owns chrome that has nothing to do with the collection: which view
 is showing, which TODO is open, who has the keyboard, which overlay is up, and
@@ -46,8 +73,8 @@ reload; a third would add indirection without a third domain.
 
 | Store | Source | Owns |
 |---|---|---|
-| `TodoMe.RadixCache.TodoStore` | `:radix_todos` | all/visible/board TODOs, filter, sort, search, cursor, revision, last write error |
-| `TodoMe.RadixCache.ViewStore` | `:radix_todo_view` | mode, selection, editing flag, focus, dialog, status message |
+| `TodoMe.RadixCache.TodoStore` | `:radix_todos` | all/visible/board TODOs, tree rows and opened parents, filter, sort, search, cursor, revision, last write error |
+| `TodoMe.RadixCache.ViewStore` | `:radix_todo_view` | mode, selection, editing flag, focus, dialog (and the TODO it asks about), status message |
 
 Both live under `lib/gui/` — RadixCache is *frontend* state, and quillex moved
 its own stores there for the same reason. The module namespace stays
@@ -77,6 +104,18 @@ the cursor is re-resolved (`TodoMe.Core.Cursor`): if its TODO is still
 visible it stays put, and if it vanished the cursor takes the row that
 replaced it, so completing the item under the cursor leaves you on the next
 one instead of back at the top.
+
+One exception: while the details pane is open, its TODO and the cursor are
+one "current" TODO. The root scene tells `TodoStore` which TODO is open
+(`pin/1`, store-internal, never published), and a cursor on it stays there
+through any search, filter or write that hides it, with no row highlighted,
+until the pane closes or the TODO is deleted (QA Q-027).
+
+A second: the board draws every TODO, not the list's filtered rows, so the
+root scene also tells `TodoStore` which view the cursor walks
+(`cursor_view/1`, store-internal like `pin/1`). On the board a cursor stays
+on its card while the TODO exists, whatever the list's query hides; leaving
+the board resolves it into the list again (QA B-238).
 
 ## Rendering contract
 
@@ -122,6 +161,10 @@ which matches it against `GUI.Commands` — one table that also renders the help
 overlay — and returns `[{TodoStore, :move_cursor, [:down, :list]}]`. The store
 moves the cursor and publishes. The list pane re-renders and scrolls the
 cursor into view. Nothing below the store line knows a key was pressed.
+With the details pane open the pane follows the cursor: `Commands` works out
+where the cursor lands and returns `set_cursor` plus `open_details` for that
+TODO, so the highlight and the pane never part (QA Q-033); if the pane holds
+unsaved text, `ViewStore` refuses the open with a status line.
 
 **Changing a status.** A dropdown event in the details pane becomes
 `TodoStore.set_status/2`, which crosses the single Memelex facade, persists to
@@ -159,6 +202,17 @@ its migration `20260816000001`; `nil` means untriaged. Pass 1 kept a TodoMe-owne
 sidecar table because the SQLite port had dropped the column; that table is
 gone, and TodoMe owns no tables at all. The vocabulary lives in
 `TodoMe.Core.Status`, sourced from `Memelex.TidBit.todo_statuses/0`.
+
+A subtask is a link child → parent with `kind: "subtask_of"`, written in the
+child's own create; `TodoMe.Core.Subtasks` reads it (the oldest such link
+wins). `meta["parent_uuid"]`, the older spelling, is read only by the
+add-only migration `TodoStore` runs once per boot before its first read.
+
+A description links another tidbit as `[Title](memex://<uuid>)`, the memex's
+own form; `TodoMe.Core.Links` reads and writes it with memelex's pattern.
+Every description write ends with `Memelex.My.Wiki.sync_links/1`, so the
+`mentions` links always match the text, and the `subtask_of` links are left
+alone.
 
 ## Embedding
 

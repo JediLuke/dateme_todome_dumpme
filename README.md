@@ -32,6 +32,7 @@ the sibling constellation checkouts instead.
 |---|---|
 | `j` `k` / arrows | move the cursor |
 | `h` `l` | change column (Kanban) |
+| `←` `→` / `h` `l` | hide or show a parent's subtasks; `←` on a subtask goes to its parent (List) |
 | `Home` `End` `PgUp` `PgDn` | jump and page |
 | `Enter` | open the TODO under the cursor |
 | `Space` | complete it, or reopen it |
@@ -41,8 +42,11 @@ the sibling constellation checkouts instead.
 | `n` | new TODO |
 | `/` | search titles and descriptions |
 | `Tab` | switch list ↔ Kanban |
+| `c` | switch list ↔ month calendar |
 | `Esc` | close the overlay, the editor, or the details pane |
-| `?` | every shortcut, from the same table that binds them |
+
+Every shortcut is listed under the menubar's Help (`?` icon) → Keyboard
+shortcuts, from the same table that binds them. No key opens it.
 
 Status, priority and dates save the moment they change. Title and description
 are edited together and saved with `Ctrl+S` or the Save button.

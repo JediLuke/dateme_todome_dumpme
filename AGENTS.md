@@ -87,3 +87,13 @@ checkouts instead of the pinned revisions.
   working cannot run before a test of the UI.
 - Tests must never fall back to the programmatic API to paper over a failed
   gesture.
+
+## QA loop
+
+`qa/` holds an autonomous QA programme: cron starts a headless shift every
+~10 minutes that follows `qa/PROMPT.md`, drives a test-mode instance on a
+private Xvfb display through `qa/bin/qa`, and records its state in
+`qa/STATE.md`, `qa/BUGS.md`, `qa/CHARTERS.md` and `qa/QUESTIONS.md`. Unless
+`qa/PAUSE` exists, a shift may be editing this tree. See `qa/README.md`.
+`qa/bin/qa` is also the quickest way to drive the app by hand in a session:
+`qa/bin/qa up`, `type`, `key`, `click`, `shot`, `todos`.
