@@ -1,0 +1,28 @@
+--- a/lib/components/text_field/wrapping.ex
++++ b/lib/components/text_field/wrapping.ex
+@@ -19,13 +19,23 @@
+         [line]
+ 
+       true ->
+-        line
+-        |> String.split(" ")
++        # A paragraph's leading spaces are its indent, not a boundary to
++        # consume: keep them on its first row, where the renderer's
++        # segment_source_starts/2 counts them (its first row starts at 0).
++        {indent, body} = split_indent(line)
++        [first | words] = String.split(body, " ")
++
++        [indent <> first | words]
+         |> Enum.reduce({[], ""}, &place_word(&1, &2, max_width, measure))
+         |> finish()
+     end
+   end
+ 
++  defp split_indent(line) do
++    body = String.trim_leading(line, " ")
++    {String.duplicate(" ", String.length(line) - String.length(body)), body}
++  end
++
+   @spec character(String.t(), number(), measure()) :: [String.t()]
+   def character(line, max_width, measure) when is_binary(line) and is_function(measure, 1) do
+     cond do

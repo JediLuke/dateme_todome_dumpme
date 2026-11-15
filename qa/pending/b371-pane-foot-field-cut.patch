@@ -1,0 +1,21 @@
+--- a/lib/gui/components/todo_details_pane.ex	2026-10-17 22:24:16.047408076 +0800
++++ b/lib/gui/components/todo_details_pane.ex	2026-10-17 22:24:16.057078505 +0800
+@@ -1165,8 +1165,17 @@
+     do: {:halt, put_draft(scene, :description, text)}
+ 
+   # A cut reports only the text it took: keep what the field kept (QA B-114).
++  # The foot fields too: a query cut to nothing kept its candidates for
++  # Enter, and a cut subtask draft still held the pane (QA B-371).
+   def handle_event({:clipboard_cut, id, _cut}, from, scene)
+-      when id in [:title_editor, :description_editor, :tag_editor] do
++      when id in [
++             :title_editor,
++             :description_editor,
++             :tag_editor,
++             :subtask_field,
++             :parent_pick_field,
++             :blocker_pick_field
++           ] do
+     case FieldText.of(scene, id) do
+       nil -> {:halt, scene}
+       text -> handle_event({:text_changed, id, text}, from, scene)

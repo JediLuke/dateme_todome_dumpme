@@ -1,0 +1,14 @@
+--- a/lib/components/text_field/state.ex
++++ b/lib/components/text_field/state.ex
+@@ def click_to_cursor(%__MODULE__{scroll: scroll} = state, {click_x, click_y}) do
+-    # Calculate DISPLAY row from Y coordinate
+-    display_line = max(1, div(max(trunc(content_y), 0), line_height) + 1)
++    # Calculate DISPLAY row from Y coordinate. A click below the last row
++    # measures its X against the last row, so a click under the end of the
++    # text lands at the end, as in any text box; unclamped, the row read as
++    # "" and every such click put the caret at column 1 of the last row.
++    display_line =
++      div(max(trunc(content_y), 0), line_height)
++      |> Kernel.+(1)
++      |> max(1)
++      |> min(ScenicWidgets.TextField.Renderer.display_row_count(state))

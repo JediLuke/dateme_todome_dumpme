@@ -1,0 +1,149 @@
+--- lib/gui/components/todo_details_pane.ex
++++ lib/gui/components/todo_details_pane.ex
+@@ -118,7 +118,7 @@
+     graph = render(state)
+ 
+     scene = scene |> assign(state: state, graph: graph) |> push_graph(graph)
+-    if view.editing?, do: request_input(scene, [:key])
++    if view.editing?, do: request_input(scene, [:key, :cursor_scroll])
+     Scenic.PubSub.subscribe(Sources.todos())
+     Scenic.PubSub.subscribe(Sources.view())
+     {:ok, scene}
+@@ -155,9 +155,10 @@
+       # So does a half-typed subtask: kept, Enter on the next TODO filed it
+       # under the wrong parent (QA B-044).
+       if changed_todo?, do: Scenic.Scene.put_child(scene, :subtask_field, "")
+-      # The editor's Tab ring needs the keyboard only while the editor is up.
+-      if entered_edit?, do: request_input(scene, [:key])
+-      if left_edit?, do: unrequest_input(scene, [:key])
++      # The editor's Tab ring needs the keyboard only while the editor is up,
++      # and its label band the wheel (QA B-074).
++      if entered_edit?, do: request_input(scene, [:key, :cursor_scroll])
++      if left_edit?, do: unrequest_input(scene, [:key, :cursor_scroll])
+ 
+       state = %{
+         state
+@@ -451,6 +452,22 @@
+       else: {:noreply, page_subtasks(scene, wheel_rows(dy))}
+   end
+ 
++  # The wheel over the editor's label band scrolls it, as in the New TODO
++  # dialog (QA B-074). Requested input arrives in this pane's coordinates.
++  def handle_input(
++        {:cursor_scroll, {{_dx, dy}, coords}},
++        _context,
++        %{assigns: %{state: %{view: %{editing?: true}, draft: %{tags: tags}} = state}} = scene
++      ) do
++    geometry = editor_tag_geometry(state)
++    origin = {Theme.space(:lg), editor_tags_y(state.frame)}
++
++    case TagEditor.band_scroll(state, tags, geometry, origin, coords, dy) do
++      nil -> {:noreply, scene}
++      offset -> {:noreply, rerender(scene, %{state | tag_scroll: offset})}
++    end
++  end
++
+   def handle_input(_input, _context, scene), do: {:noreply, scene}
+ 
+   defp wheel_rows(dy) do
+@@ -1818,6 +1835,11 @@
+     )
+   end
+ 
++  # The tag row and its label band sit under the description, which gives
++  # up their height (QA B-068).
++  defp editor_body_height(frame), do: max(frame.size.height - 240 - @editor_tags_h, 80)
++  defp editor_tags_y(frame), do: 96 + editor_body_height(frame) + 28
++
+   # The editor's tag field: chips beside it, the band under it.
+   defp editor_tag_geometry(%{frame: frame}) do
+     %{
+@@ -1834,10 +1856,8 @@
+     width = frame.size.width - pad * 2
+     control_h = Theme.height(:control)
+     seed = state.field_seed || draft
+-    # The tag row and its label band sit under the description, which gives
+-    # up their height (QA B-068).
+-    body_height = max(frame.size.height - 240 - @editor_tags_h, 80)
+-    tags_y = 96 + body_height + 28
++    body_height = editor_body_height(frame)
++    tags_y = editor_tags_y(frame)
+ 
+     Graph.build()
+     # Pressable, so a press on empty editor space can keep a field typing
+--- test/spex/todo_me/58_editor_tags_spex.exs
++++ test/spex/todo_me/58_editor_tags_spex.exs
+@@ -134,6 +134,57 @@
+         {:ok, context}
+       end
+     end
++
++    scenario "the wheel scrolls the editor's label band (QA B-074)" do
++      given_ "more labels than the band shows at once", context do
++        # From a fresh fixture: labels the earlier scenarios left would join
++        # the band and move its first bubble off the point computed below.
++        AppReset.reset!()
++        Process.sleep(1_500)
++        labels = for n <- 1..30, do: "wheel-label-" <> String.pad_leading("#{n}", 2, "0")
++        AppReset.plant_todo!(%{title: "Many labels fixture", description: "", tags: labels})
++
++        {:ok, Map.put(context, :labels, labels)}
++      end
++
++      when_ "the band is opened, the wheel turned one notch over it, and its first bubble clicked",
++            context do
++        todo = AppReset.todo!(@title)
++        open_editor!(@title)
++        AppReset.focus_field!(:tag_editor)
++        {fx, fy} = AppReset.click_element_at!(:tag_editor)
++        Process.sleep(400)
++
++        # The band's first bubble, from the field's centre. One notch moves
++        # the band exactly one row, so the same point then holds row two.
++        first = {fx - 85 + 6 + div(chip_width("wheel-label-01"), 2), fy - 16 + 38 + 6 + 11}
++        {x, y} = first
++        Probes.send_mouse_move(x, y)
++        Process.sleep(80)
++        Probes.send_scroll(0, -1, x, y)
++        Process.sleep(500)
++        Probes.click(x, y)
++        Process.sleep(400)
++        Probes.click_element("save_todo")
++        {:ok, Map.put(context, :uuid, todo.uuid)}
++      end
++
++      then_ "the label saved is from the band's second row, not its first", context do
++        assert AppReset.wait_for_view(fn view -> not view.editing? end)
++
++        assert AppReset.wait_for_todos(fn todos ->
++                 Enum.any?(labels(todos, context.uuid), &(&1 in context.labels))
++               end),
++               "no band label was added: #{inspect(labels(AppReset.todos(), context.uuid))}"
++
++        added = Enum.filter(labels(AppReset.todos(), context.uuid), &(&1 in context.labels))
++
++        refute added == ["wheel-label-01"],
++               "the click hit the first row's bubble: the wheel did not scroll the band"
++
++        {:ok, context}
++      end
++    end
+   end
+ 
+   defp open_editor!(title) do
+
+
+# AppReset helper the spex needs (add above `def todo!/1` in
+# test/support/test_helpers/app_reset.ex):
+#   @doc """
+#   Plants a fixture TODO through the store, for a `given_` that needs data
+#   the seed lacks (a TODO with more labels than a band shows, QA B-074).
+#   Setup only: never a stand-in for a gesture under test.
+#   """
+#   def plant_todo!(attrs) do
+#     TodoStore.create_todo(attrs)
+# 
+#     wait_for_todos(fn todos -> Enum.any?(todos.all, &(&1.title == attrs.title)) end) ||
+#       raise "the planted TODO #{inspect(attrs.title)} never reached the store"
+#   end
+# 

@@ -1,0 +1,16 @@
+--- a/lib/gui/components/new_todo_dialog.ex
++++ b/lib/gui/components/new_todo_dialog.ex
+@@ -966,5 +966,13 @@
+     {:noreply, scene}
+   end
+ 
++  # "+N more" is part of the panel, as in the details editor (QA B-218): its
++  # press blurred Tags and nothing gave it back, so the next label vanished
++  # (QA B-373).
++  def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, :tag_more, scene) do
++    Process.send_after(self(), :keep_typing, @keep_typing_ms)
++    {:noreply, scene}
++  end
++
+   def handle_input({:cursor_button, _button}, :dialog_panel, scene), do: {:noreply, scene}
+   def handle_input(_input, _context, scene), do: {:noreply, scene}

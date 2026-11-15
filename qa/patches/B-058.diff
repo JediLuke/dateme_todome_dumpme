@@ -1,0 +1,195 @@
+diff --git a/lib/gui/commands.ex b/lib/gui/commands.ex
+index 3f05671..34a50ef 100644
+--- a/lib/gui/commands.ex
++++ b/lib/gui/commands.ex
+@@ -205,9 +205,9 @@ defmodule TodoMe.GUI.Commands do
+     },
+     %{
+       id: :escape,
+-      label: "Back",
++      label: "Back, or clear the search",
+       shortcut: "esc",
+-      description: "Close the overlay, the editor, or the details pane.",
++      description: "Close the overlay, the editor or the details pane, or clear the search.",
+       keys: [{:key_esc, []}],
+       scope: [:global, :typing]
+     }
+@@ -300,6 +300,13 @@ defmodule TodoMe.GUI.Commands do
+   def actions(:escape, %{selected_uuid: uuid}) when is_binary(uuid),
+     do: [{ViewStore, :close_details, []}]
+ 
++  # Last, on the list: an active search. Esc from the bar only returns to the
++  # list, so j/k over the results still works; the next Esc clears it (QA
++  # B-058, Q-016). The board and calendar don't show the search, so there it
++  # would clear something unseen.
++  def actions(:escape, %{mode: :list, search: search}) when is_binary(search) and search != "",
++    do: [{TodoStore, :set_search, [""]}]
++
+   def actions(:escape, _ctx), do: []
+ 
+   defp move(context, direction), do: [{TodoStore, :move_cursor, [direction, context.mode]}]
+diff --git a/lib/gui/keymap.ex b/lib/gui/keymap.ex
+index f6dbc7d..cae0a64 100644
+--- a/lib/gui/keymap.ex
++++ b/lib/gui/keymap.ex
+@@ -44,6 +44,7 @@ defmodule TodoMe.GUI.Keymap do
+       selected_uuid: Map.get(view, :selected_uuid),
+       editing?: Map.get(view, :editing?, false),
+       dialog: Map.get(view, :dialog),
++      search: Map.get(todos, :search, ""),
+       page_rows: page_rows
+     }
+   end
+diff --git a/test/gui/keymap_test.exs b/test/gui/keymap_test.exs
+index 7aa43bb..cdf1e85 100644
+--- a/test/gui/keymap_test.exs
++++ b/test/gui/keymap_test.exs
+@@ -16,6 +16,7 @@ defmodule TodoMe.GUI.KeymapTest do
+       selected_uuid: nil,
+       editing?: false,
+       dialog: nil,
++      search: "",
+       page_rows: 10
+     }
+ 
+@@ -126,6 +127,21 @@ defmodule TodoMe.GUI.KeymapTest do
+ 
+       assert Keymap.translate(press(:key_esc), ctx()) == []
+     end
++
++    # QA B-058, Q-016's answer: "On the list, with nothing open and a search
++    # active, Esc clears the search."
++    test "then, on the list, an active search" do
++      searching = ctx(%{search: "cobalt"})
++      assert Keymap.translate(press(:key_esc), searching) == [{TodoStore, :set_search, [""]}]
++
++      assert Keymap.translate(press(:key_esc), %{searching | focus: :search}) ==
++               [{ViewStore, :set_focus, [:list]}]
++
++      assert Keymap.translate(press(:key_esc), %{searching | selected_uuid: "todo-9"}) ==
++               [{ViewStore, :close_details, []}]
++
++      assert Keymap.translate(press(:key_esc), %{searching | mode: :kanban}) == []
++    end
+   end
+ 
+   describe "scope" do
+diff --git a/test/spex/todo_me/60_esc_clears_search_spex.exs b/test/spex/todo_me/60_esc_clears_search_spex.exs
+new file mode 100644
+index 0000000..bfaece8
+--- /dev/null
++++ b/test/spex/todo_me/60_esc_clears_search_spex.exs
+@@ -0,0 +1,113 @@
++defmodule TodoMe.EscClearsSearchSpex do
++  @moduledoc """
++  QA B-058, Q-016's answer: "Esc from the bar returns to the list. On the
++  list, with nothing open and a search active, Esc clears the search."
++
++  The empty-search hint had long said "esc or the x button clears the
++  search" while Esc never did.
++  """
++  use SexySpex
++
++  alias ScenicMcp.Probes
++  alias TodoMe.TestHelpers.{AppReset, Keyboard, MemexSeeder}
++
++  setup_all do
++    {:ok, _apps} = Application.ensure_all_started(:todo_me)
++    Process.sleep(1_500)
++    MemexSeeder.reset!()
++    :ok
++  end
++
++  defp search_for!(text) do
++    Probes.send_keys("slash", [])
++    assert AppReset.wait_for_view(fn view -> view.focus == :search end), "/ did not focus search"
++    Process.sleep(300)
++    Keyboard.type(text)
++
++    assert AppReset.wait_for_todos(fn todos -> todos.search == text end),
++           "the bar never ran #{inspect(text)}: #{inspect(AppReset.todos().search)}"
++  end
++
++  spex "Esc clears the search",
++    description: "the empty-search hint tells the truth",
++    tags: [:search] do
++    scenario "the first Esc leaves the bar, the second clears the search" do
++      given_ "a search that matches nothing, typed into the bar", context do
++        AppReset.reset_view!()
++        search_for!("zzqx")
++        assert AppReset.todos().visible == [], "zzqx should match nothing"
++        {:ok, context}
++      end
++
++      when_ "Esc is pressed once", context do
++        Keyboard.chord(:key_esc)
++        {:ok, context}
++      end
++
++      then_ "focus is back on the list and the search is kept", context do
++        assert AppReset.wait_for_view(fn view -> view.focus == :list end),
++               "the first Esc did not return to the list"
++
++        assert AppReset.todos().search == "zzqx", "the first Esc already cleared the search"
++        {:ok, context}
++      end
++
++      when_ "Esc is pressed again", context do
++        Keyboard.chord(:key_esc)
++        {:ok, context}
++      end
++
++      then_ "the search is cleared and the whole list is back", context do
++        assert AppReset.wait_for_todos(fn todos ->
++                 todos.search == "" and length(todos.visible) == length(MemexSeeder.titles())
++               end),
++               "the second Esc did not clear the search: #{inspect(AppReset.todos().search)}"
++
++        {:ok, context}
++      end
++    end
++
++    scenario "with a TODO open, Esc closes it before touching the search" do
++      given_ "a search, then a result opened with Enter", context do
++        AppReset.reset_view!()
++        search_for!("cobalt")
++        Keyboard.chord(:key_esc)
++        assert AppReset.wait_for_view(fn view -> view.focus == :list end)
++        Keyboard.type("j")
++        assert AppReset.wait_for_todos(fn todos -> todos.cursor != nil end), "j set no cursor"
++        Keyboard.chord(:key_enter)
++
++        assert AppReset.wait_for_view(fn view -> view.selected_uuid != nil end),
++               "Enter did not open the result"
++
++        {:ok, context}
++      end
++
++      when_ "Esc is pressed", context do
++        Keyboard.chord(:key_esc)
++        {:ok, context}
++      end
++
++      then_ "the details pane closes and the search stays", context do
++        assert AppReset.wait_for_view(fn view -> view.selected_uuid == nil end),
++               "Esc did not close the details pane"
++
++        assert AppReset.todos().search == "cobalt", "Esc cleared the search before the pane"
++        {:ok, context}
++      end
++
++      when_ "Esc is pressed once more", context do
++        Keyboard.chord(:key_esc)
++        {:ok, context}
++      end
++
++      then_ "now the search is cleared", context do
++        assert AppReset.wait_for_todos(fn todos -> todos.search == "" end),
++               "the last Esc did not clear the search: #{inspect(AppReset.todos().search)}"
++
++        AppReset.reset_view!()
++        {:ok, context}
++      end
++    end
++  end
++end

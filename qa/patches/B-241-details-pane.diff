@@ -1,0 +1,54 @@
+--- a/lib/gui/components/todo_details_pane.ex	2026-10-15 19:27:26.875998105 +0800
++++ b/lib/gui/components/todo_details_pane.ex	2026-10-15 19:27:36.063068310 +0800
+@@ -1874,9 +1874,14 @@
+     )
+   end
+ 
++  # `FontMetrics.shorten/5` cuts at a character, so a cut just after a
++  # space read "Pay …", a gap before the "…" (QA B-241, as `TodoCard`).
++  defp close_gap(title, title), do: title
++  defp close_gap(shortened, _title), do: String.replace(shortened, ~r/\s+…$/u, "…")
++
+   defp shortened(title, width, size, metrics) do
+     case FontMetrics.shorten(title, width, size, metrics, terminator: "…") do
+-      shortened when is_binary(shortened) -> shortened
++      shortened when is_binary(shortened) -> close_gap(shortened, title)
+       _unmeasurable -> String.slice(title, 0, 30)
+     end
+   end
+@@ -1898,7 +1903,7 @@
+ 
+         label =
+           case FontMetrics.shorten(title, width / 2, size, metrics, terminator: "…") do
+-            shortened when is_binary(shortened) -> "\u21b3 " <> shortened
++            shortened when is_binary(shortened) -> "\u21b3 " <> close_gap(shortened, title)
+             _unmeasurable -> "\u21b3 " <> String.slice(title, 0, 30)
+           end
+ 
+@@ -1984,7 +1989,7 @@
+     %{metrics: metrics} = Theme.font(size)
+ 
+     case available > 0 and FontMetrics.shorten(title, available, size, metrics, terminator: "…") do
+-      shortened when is_binary(shortened) -> shortened
++      shortened when is_binary(shortened) -> close_gap(shortened, title)
+       _unmeasurable -> title
+     end
+   end
+@@ -2578,7 +2583,7 @@
+     %{metrics: metrics} = Theme.font(size)
+ 
+     case FontMetrics.shorten(title, 232, size, metrics, terminator: "…") do
+-      shortened when is_binary(shortened) -> shortened
++      shortened when is_binary(shortened) -> close_gap(shortened, title)
+       _unmeasurable -> String.slice(title, 0, 30)
+     end
+   end
+@@ -2699,7 +2704,7 @@
+     %{metrics: metrics} = Theme.font(size)
+ 
+     case width > 0 and FontMetrics.shorten(label, width, size, metrics, terminator: "…") do
+-      shortened when is_binary(shortened) -> shortened
++      shortened when is_binary(shortened) -> close_gap(shortened, label)
+       _unmeasurable -> String.slice(label, 0, 60)
+     end
+   end

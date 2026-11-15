@@ -1,0 +1,170 @@
+--- a/lib/gui/components/todo_details_pane.ex
++++ b/lib/gui/components/todo_details_pane.ex
+@@ -117,9 +117,11 @@
+       # re-inits a TextField in place, dropping its focus (QA B-069), and the
+       # tag band rerenders on every tag keystroke.
+       field_seed: nil,
+-      # What a resize rebuilds the editor fields with: their own text, caret
+-      # and keyboard, not `field_seed`'s opening texts (QA B-203).
+-      field_text: %{},
++      # The editor fields' sizes: `editor_born` is in their params, fixed
++      # for the edit session; `editor_sent` is what `size_editor_fields/1`
++      # last gave them in place (QA B-203, B-340).
++      editor_born: nil,
++      editor_sent: nil,
+       open_dropdown: nil,
+       hover: nil,
+       editor_field: :title_editor,
+@@ -158,7 +160,13 @@
+     state = sync_draft(state)
+     graph = render(state)
+ 
+-    scene = scene |> assign(state: state, graph: graph) |> push_graph(graph) |> size_pickers()
++    scene =
++      scene
++      |> assign(state: state, graph: graph)
++      |> push_graph(graph)
++      |> size_pickers()
++      |> size_editor_fields()
++
+     if wants_keys?(view), do: request_input(scene, [:key])
+     Scenic.PubSub.subscribe(Sources.todos())
+     Scenic.PubSub.subscribe(Sources.view())
+@@ -264,7 +272,8 @@
+     end
+   end
+ 
+-  def handle_info(:render_now, scene), do: {:noreply, scene |> render_now() |> size_pickers()}
++  def handle_info(:render_now, scene),
++    do: {:noreply, scene |> render_now() |> size_pickers() |> size_editor_fields()}
+ 
+   def handle_info({:end_pick_hold, ref}, scene),
+     do: {:noreply, Dropdown.end_pick_hold(scene, ref)}
+@@ -399,7 +408,7 @@
+ 
+     if frame.size == scene.assigns.state.frame.size,
+       do: {:noreply, assign(scene, state: state)},
+-      else: {:noreply, rerender(scene, reseed_fields(scene, state))}
++      else: {:noreply, rerender(scene, state)}
+   end
+ 
+   # A layout change (a view switch) also reaches this pane as Scenic's update
+@@ -1676,7 +1685,7 @@
+   defp sync_draft(state) do
+     case current_todo(state) do
+       nil ->
+-        %{state | draft: nil, field_seed: nil, field_text: %{}}
++        %{state | draft: nil, field_seed: nil, editor_born: nil, editor_sent: nil}
+ 
+       todo ->
+         draft = %{
+@@ -1685,20 +1694,41 @@
+           tags: Tags.editor_tags(todo.tags)
+         }
+ 
+-        %{state | draft: draft, field_seed: draft, field_text: %{}}
++        sizes = editor_sizes(state.frame)
++        %{state | draft: draft, field_seed: draft, editor_born: sizes, editor_sent: sizes}
+     end
+   end
+ 
+-  # A new size is a new param for every editor field, which re-inits it
+-  # from `field_seed`: the typing vanished from the screen while the draft
+-  # kept it, the keyboard went nowhere, and the next keystroke made the
+-  # draft the old text plus that key (QA B-203).
+-  defp reseed_fields(scene, %{view: %{editing?: true}} = state) do
+-    live = Map.new(@editor_fields, &{&1, FieldText.live(scene, &1)})
+-    %{state | field_text: live}
++  # The editor's title and description follow the pane's size in place.
++  # A new size in their params re-inited them from `field_seed`, dropping
++  # the typing and the keyboard (QA B-203); rebuilt from their live text
++  # instead, each re-init still started another caret-blink timer that
++  # nothing stopped (QA B-340). So their params keep the size they were
++  # born with, and the size goes by `{:update_settings, _}`.
++  defp size_editor_fields(%{assigns: %{state: %{view: %{editing?: true}}}} = scene) do
++    %{frame: frame, editor_sent: sent} = state = scene.assigns.state
++    sizes = editor_sizes(frame)
++
++    for {id, size} <- sizes, sent != nil and Map.fetch!(sent, id) != size do
++      frame = Widgex.Frame.new(%{pin: {0, 0}, size: size})
++      Scenic.Scene.put_child(scene, id, {:update_settings, %{frame: frame}})
++    end
++
++    assign(scene, state: %{state | editor_sent: sizes})
+   end
+ 
+-  defp reseed_fields(_scene, state), do: state
++  defp size_editor_fields(scene), do: scene
++
++  # The title's and description's sizes for a pane frame (the tag field's is
++  # fixed). Never under a minimum, so a pane still opening is no zero frame.
++  defp editor_sizes(%{size: %{width: width, height: height}}) do
++    width = max(width - Theme.space(:lg) * 2, 120)
++
++    %{
++      title_editor: {width, Theme.height(:control)},
++      description_editor: {width, max(height - 240 - @editor_tags_h, 80)}
++    }
++  end
+ 
+   # "make subtask of…" and "+ blocked by…" are built with one fixed param
+   # and sized here, in place. Contrib's TextField has no `handle_update/3`,
+@@ -3380,10 +3410,10 @@
+     width = frame.size.width - pad * 2
+     control_h = Theme.height(:control)
+     seed = state.field_seed || draft
+-    live = &Map.get(state.field_text, &1, %{})
+     # The tag row and its label band sit under the description, which gives
+-    # up their height (QA B-068).
+-    body_height = max(frame.size.height - 240 - @editor_tags_h, 80)
++    # up their height (QA B-068). Born at the session's first size, so a
++    # resize leaves the params alone (`size_editor_fields/1`).
++    born = state.editor_born || editor_sizes(frame)
+     tags_y = editor_tags_y(frame)
+ 
+     Graph.build()
+@@ -3403,7 +3433,7 @@
+     |> NamedComponent.add(
+       TextField,
+       %{
+-        frame: Widgex.Frame.new(%{pin: {0, 0}, size: {width, control_h}}),
++        frame: Widgex.Frame.new(%{pin: {0, 0}, size: born.title_editor}),
+         id: :title_editor,
+         mode: :single_line,
+         input_mode: :direct,
+@@ -3413,22 +3443,20 @@
+         initial_cursor: {1, String.length(seed.title) + 1},
+         font: Theme.font(Theme.font_size(:body)),
+         colors: Theme.field_colors(:sunken)
+-      }
+-      |> Map.merge(live.(:title_editor)),
++      },
+       id: :title_editor,
+       translate: {pad, 44}
+     )
+     |> NamedComponent.add(
+       TextField,
+       %{
+-        frame: Widgex.Frame.new(%{pin: {0, 0}, size: {width, body_height}}),
++        frame: Widgex.Frame.new(%{pin: {0, 0}, size: born.description_editor}),
+         id: :description_editor,
+         input_mode: :direct,
+         initial_text: seed.description,
+         font: Theme.font(Theme.font_size(:body)),
+         colors: Theme.field_colors(:sunken)
+-      }
+-      |> Map.merge(live.(:description_editor)),
++      },
+       id: :description_editor,
+       translate: {pad, 96}
+     )
+@@ -3448,8 +3476,7 @@
+         initial_text: "",
+         font: Theme.font(Theme.font_size(:body)),
+         colors: Theme.field_colors(:sunken)
+-      }
+-      |> Map.merge(live.(:tag_editor)),
++      },
+       id: :tag_editor,
+       translate: {pad, tags_y}
+     )

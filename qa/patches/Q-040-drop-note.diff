@@ -1,0 +1,16 @@
+Q-040 (answered: option 2). Not applied; for the next feature turn
+(shift 20261015-204001 wrote it, untested). Add a spex (extend 106 or a new
+short one): drag "Water the plants" over "Shipped it" (Done), assert the
+note reads "drop: its parent is done" with the accent outline, release,
+assert it moved (no confirm). Same over "Cancelled thing".
+
+--- a/lib/gui/components/todo_list_pane.ex
++++ b/lib/gui/components/todo_list_pane.ex
+@@ drop_mark/2
+     case drop_verdict(state, uuid, target) do
++      # Allowed, but said before the release (QA Q-040); the outline keeps
++      # its colour, since amber is a refusal.
++      {:ok, _todo, %Memelex.TidBit{status: status}} when status in ["done", "cancelled"] ->
++        {:accent, "drop: its parent is #{status}"}
++
+       {:ok, _todo, _parent} -> {:accent, "drop to make it a subtask"}

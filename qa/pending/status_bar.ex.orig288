@@ -1,0 +1,278 @@
+defmodule TodoMe.GUI.Components.StatusBar do
+  @moduledoc """
+  The bottom line: how many TODOs are showing, the current key hints, and any
+  transient message.
+
+  It exists mostly so that two things stop being invisible. `last_error` was
+  published by the store and rendered nowhere, so a failed write looked
+  exactly like a successful one (`DEEP_DIVE.md` D17). And a keyboard-driven
+  app that never says which keys exist is only usable by whoever wrote it.
+
+  Counts and hints are cheap text, so this component re-renders its own graph
+  on a snapshot rather than modifying primitives — it owns no input widget and
+  no focus, which is precisely why it is allowed to.
+  """
+
+  use Scenic.Component
+
+  alias Scenic.Graph
+  alias TodoMe.GUI.Theme
+  alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
+
+  @impl Scenic.Component
+  def validate(%{frame: %Widgex.Frame{}} = data), do: {:ok, data}
+  def validate(other), do: {:error, "StatusBar needs a :frame, got #{inspect(other)}"}
+
+  @impl Scenic.Scene
+  def init(scene, %{frame: frame}, _opts) do
+    state = %{
+      frame: frame,
+      todos: Scenic.PubSub.get(Sources.todos()) || TodoStore.initial(),
+      view: Scenic.PubSub.get(Sources.view()) || %{mode: :list, focus: :list, status_message: nil}
+    }
+
+    graph = render(state)
+    scene = scene |> assign(state: state, graph: graph) |> push_graph(graph)
+    Scenic.PubSub.subscribe(Sources.todos())
+    Scenic.PubSub.subscribe(Sources.view())
+    {:ok, scene}
+  end
+
+  @impl GenServer
+  def handle_info({{Scenic.PubSub, :data}, {:radix_todos, todos, _ts}}, scene) do
+    rerender(scene, %{scene.assigns.state | todos: todos})
+  end
+
+  def handle_info({{Scenic.PubSub, :data}, {:radix_todo_view, view, _ts}}, scene) do
+    rerender(scene, %{scene.assigns.state | view: view})
+  end
+
+  def handle_info({{Scenic.PubSub, :registered}, _source}, scene), do: {:noreply, scene}
+  def handle_info({{Scenic.PubSub, :unregistered}, _source}, scene), do: {:noreply, scene}
+
+  # A reframe that only moves the component is handled by the parent's
+  # translate; rebuilding here would recreate every child widget (and kill any
+  # focus one holds) for nothing. Only a size change needs new geometry.
+  @impl Scenic.Scene
+  def handle_put({:update_frame, frame}, scene) do
+    state = %{scene.assigns.state | frame: frame}
+
+    if frame.size == scene.assigns.state.frame.size,
+      do: {:noreply, assign(scene, state: state)},
+      else: rerender(scene, state)
+  end
+
+  def handle_put(_other, scene), do: {:noreply, scene}
+
+  # A press here opens nothing, but blurred the field being typed in, and
+  # nothing else heard it to give the keyboard back (QA B-185).
+  @impl Scenic.Scene
+  def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, :status_background, scene) do
+    ViewStore.keep_typing()
+    {:noreply, scene}
+  end
+
+  def handle_input(_input, _context, scene), do: {:noreply, scene}
+
+  defp rerender(scene, state) do
+    graph = render(state)
+    {:noreply, scene |> assign(state: state, graph: graph) |> push_graph(graph)}
+  end
+
+  # Coordinates here are local to the component: the renderizer translates it
+  # to its frame's pin, so this graph starts at {0, 0}.
+  defp render(%{frame: frame, todos: todos, view: view}) do
+    pad = Theme.space(:md)
+    baseline = frame.size.height / 2 + 4
+
+    Graph.build()
+    |> Scenic.Primitives.rect(frame.size.box,
+      id: :status_background,
+      fill: Theme.color(:bar),
+      input: [:cursor_button]
+    )
+    |> Scenic.Primitives.line({{0, 0}, {frame.size.width, 0}}, stroke: {1, Theme.color(:border)})
+    |> Scenic.Primitives.text(count_label(todos, frame),
+      font: Theme.font_name(),
+      font_size: Theme.font_size(:small),
+      fill: Theme.color(:text_muted),
+      translate: {pad, baseline}
+    )
+    |> message_or_hints(todos, view, frame, baseline)
+  end
+
+  # A write error outranks a transient message, which outranks the hints: the
+  # least dismissable thing wins the line. A message newer than the error
+  # shows until it clears, then the error, still true, comes back: a refused
+  # click under an old refusal looked dead (QA B-294).
+  defp message_or_hints(graph, %{last_error: error} = todos, view, frame, baseline)
+       when is_binary(error) do
+    if newer_than_error?(view, todos),
+      do: message_or_hints(graph, %{todos | last_error: nil}, view, frame, baseline),
+      else: centred(graph, fit("! " <> error, frame, todos), Theme.color(:error), frame, baseline)
+  end
+
+  defp message_or_hints(
+         graph,
+         todos,
+         %{status_message: %{text: text, severity: severity}},
+         frame,
+         baseline
+       ) do
+    centred(graph, fit(text, frame, todos), severity_color(severity), frame, baseline)
+  end
+
+  defp message_or_hints(graph, todos, view, frame, baseline) do
+    Scenic.Primitives.text(graph, fit(hints(view, todos), frame, todos),
+      font: Theme.font_name(),
+      font_size: Theme.font_size(:small),
+      fill: Theme.color(:text_muted),
+      text_align: :right,
+      translate: {frame.size.width - Theme.space(:md), baseline}
+    )
+  end
+
+  defp newer_than_error?(%{status_message: %{at: at}}, %{last_error_at: error_at})
+       when is_integer(at) and is_integer(error_at),
+       do: at > error_at
+
+  defp newer_than_error?(_view, _todos), do: false
+
+  defp centred(graph, text, fill, frame, baseline) do
+    Scenic.Primitives.text(graph, text,
+      font: Theme.font_name(),
+      font_size: Theme.font_size(:small),
+      fill: fill,
+      text_align: :right,
+      translate: {frame.size.width - Theme.space(:md), baseline}
+    )
+  end
+
+  # The right-hand text gets what the count leaves it, shortened with "…"
+  # rather than run back over the count (QA B-104: a long title's "Created"
+  # message overprinted it in an 800px window).
+  defp fit(text, frame, todos) do
+    size = Theme.font_size(:small)
+    %{metrics: metrics} = Theme.font(size)
+    count_width = FontMetrics.width(count_label(todos, frame), size, metrics)
+    room = frame.size.width - Theme.space(:md) * 3 - count_width
+
+    # `shorten/5` keeps room for its "…" even when the text would fit whole,
+    # so a line exactly as wide as its room lost its last letter (QA B-384).
+    fits? = FontMetrics.width(text, size, metrics) <= room
+
+    squeezed =
+      if room > 0 and not fits?,
+        do: squeeze_titles(text, room - FontMetrics.width("…", size, metrics), size, metrics),
+        else: text
+
+    case room > 0 and not fits? and
+           FontMetrics.shorten(squeezed, room, size, metrics, terminator: "…") do
+      false when fits? -> text
+      ^text -> text
+      shortened when is_binary(shortened) -> close_gap(shortened)
+      _no_room -> ""
+    end
+  end
+
+  # A line too long for the room shortens its longest quoted title first,
+  # down to a recognisable start, so `Moved "…" under "Plan the cobalt
+  # expedition"` keeps naming both TODOs; cutting the end lost the parent
+  # (QA B-298). Whatever still overflows is cut at the end, as before.
+  @title_floor 16
+
+  defp squeeze_titles(text, room, size, metrics) do
+    excess = FontMetrics.width(text, size, metrics) - room
+
+    longest =
+      ~r/"([^"]+)"/u
+      |> Regex.scan(text, capture: :all_but_first)
+      |> List.flatten()
+      |> Enum.max_by(&String.length/1, fn -> nil end)
+
+    with true <- excess > 0 and is_binary(longest),
+         true <- String.length(longest) > @title_floor,
+         floor = FontMetrics.width(String.slice(longest, 0, @title_floor) <> "…", size, metrics),
+         target = max(FontMetrics.width(longest, size, metrics) - excess, floor),
+         short when is_binary(short) and short != longest <-
+           FontMetrics.shorten(longest, target, size, metrics, terminator: "…") do
+      text
+      |> String.replace(~s("#{longest}"), ~s("#{close_gap(short)}"), global: false)
+      |> squeeze_titles(room, size, metrics)
+    else
+      _fits_or_floor -> text
+    end
+  end
+
+  # `FontMetrics.shorten/5` cuts at a character, so a cut just after a space
+  # read "enter …", a gap before the "…" (QA B-255, as B-241).
+  defp close_gap(shortened), do: String.replace(shortened, ~r/\s+…$/u, "…")
+
+  defp severity_color(:error), do: Theme.color(:error)
+  defp severity_color(:warning), do: Theme.color(:warning)
+  defp severity_color(_info), do: Theme.color(:accent)
+
+  # The query's matches, not the drawn rows: a dimmed parent drawn for its
+  # subtask is no match, and a subtask behind a caret still is (QA B-165).
+  # A long search is cut with "…" inside its quotes at half the bar, so the
+  # hint keeps the other half (QA B-222).
+  defp count_label(%{match_count: count, all: all, search: search}, frame) do
+    cond do
+      search != "" ->
+        quoted("#{count} matching ", search, frame.size.width / 2 - Theme.space(:md))
+
+      all == [] ->
+        "no TODOs yet"
+
+      true ->
+        "#{count} of #{length(all)} TODOs"
+    end
+  end
+
+  defp quoted(prefix, text, width) do
+    size = Theme.font_size(:small)
+    %{metrics: metrics} = Theme.font(size)
+    room = width - FontMetrics.width(prefix <> "\"\"", size, metrics)
+    # A query exactly as wide as its room kept whole (QA B-384), as in fit/3.
+    fits? = FontMetrics.width(text, size, metrics) <= room
+
+    case room > 0 and not fits? and
+           FontMetrics.shorten(text, room, size, metrics, terminator: "…") do
+      false when fits? -> prefix <> "\"" <> text <> "\""
+      ^text -> prefix <> "\"" <> text <> "\""
+      shortened when is_binary(shortened) -> prefix <> "\"" <> close_gap(shortened) <> "\""
+      _no_room -> prefix <> "\"…\""
+    end
+  end
+
+  defp hints(view, _todos), do: hints(view)
+
+  # Enter presses the ringed button, whichever Tab left it on (QA Q-022). The
+  # ring starts on Delete, or Just this one with subtasks (B-076 piece 3b).
+  defp hints(%{dialog: :confirm_delete}), do: "tab choose    enter press    esc keep"
+  defp hints(%{dialog: :confirm_complete}), do: "tab choose    enter press    esc cancel"
+  defp hints(%{dialog: :new_todo}), do: "ctrl+enter create    esc cancel"
+  defp hints(%{dialog: dialog}) when not is_nil(dialog), do: "esc cancel"
+  # Tab is offered by the suggestion popup, the only thing that knows
+  # whether Tab would complete anything (QA B-162). Enter and Esc hand the
+  # keyboard back to whichever view is showing (QA B-280).
+  defp hints(%{focus: :search, mode: :kanban}), do: "enter/esc back to board"
+  defp hints(%{focus: :search, mode: :calendar}), do: "enter/esc back to calendar"
+  defp hints(%{focus: :search}), do: "enter/esc back to list"
+  # A field taking text keeps every letter (QA B-002), so offer only the keys
+  # that still act there (QA B-009).
+  defp hints(%{editing?: true}), do: "ctrl+s save    esc cancel"
+  defp hints(%{focus: :subtask}), do: "enter add    esc back"
+  # Enter takes the first TODO listed; Esc empties the field (QA B-196).
+  defp hints(%{focus: :parent_pick}), do: "enter move under first    esc clear"
+  defp hints(%{focus: :blocker_pick}), do: "enter blocked by first    esc clear"
+  defp hints(%{focus: :details}), do: "e edit    esc close"
+
+  defp hints(%{mode: :kanban}),
+    do: "j/k move   h/l column   <> status   space done   enter open"
+
+  # The calendar takes no list keys (QA B-296); a day or a TODO is a click.
+  defp hints(%{mode: :calendar}), do: "c back to list   n new   / search"
+
+  defp hints(_view), do: "j/k move   enter open   space done   n new   / search"
+end

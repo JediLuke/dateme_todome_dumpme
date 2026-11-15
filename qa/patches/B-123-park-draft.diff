@@ -1,0 +1,60 @@
+--- a/lib/gui/components/todo_details_pane.ex
++++ b/lib/gui/components/todo_details_pane.ex
+@@ -106,7 +106,10 @@
+       tag_scroll: 0,
+       tag_highlight: nil,
+       subtask_offset: 0,
+-      subtask_reveal: nil
++      subtask_reveal: nil,
++      # Unsaved edits left behind when another TODO was opened mid-edit, by
++      # uuid: `e` on that TODO picks its draft up again (QA B-123).
++      parked: %{}
+     }
+ 
+     state = sync_draft(state)
+@@ -169,7 +172,10 @@
+       state =
+         if changed_todo?, do: %{state | subtask_offset: 0, subtask_reveal: nil}, else: state
+ 
+-      scene = rerender(scene, sync_draft(state))
++      state = if changed_todo? and old.editing?, do: park(scene.assigns.state, state), else: state
++      state = sync_draft(state)
++      state = if entered_edit?, do: unpark(state), else: state
++      scene = rerender(scene, state)
+       # The fields exist only once the queued `:render_now` has built them;
+       # a message sent now is served after it (QA B-117).
+       if entered_edit?, do: send(self(), :focus_title)
+@@ -768,6 +774,33 @@
+     assign(scene, state: %{scene.assigns.state | draft: draft})
+   end
+ 
++  # Another TODO opened while editing: keep what was typed, if anything was,
++  # under the TODO it was typed for, and say so (QA B-123). `before` is the
++  # state the edit was made in.
++  defp park(%{draft: %{} = draft, field_seed: seed, view: %{selected_uuid: uuid}} = before, state)
++       when is_binary(uuid) do
++    draft = %{draft | tags: TagEditor.with_pending(draft.tags, before.tag_text)}
++
++    if draft == seed do
++      state
++    else
++      title = Map.get(seed || %{}, :title) || "Untitled"
++      ViewStore.show_status("Unsaved edit to \"#{title}\" kept: press e on it to go on")
++      %{state | parked: Map.put(state.parked, uuid, draft)}
++    end
++  end
++
++  defp park(_before, state), do: state
++
++  # The editor opened on a TODO with a parked edit: the fields start from it.
++  # Save writes it and Cancel drops it, as for any edit.
++  defp unpark(%{view: %{selected_uuid: uuid}, parked: parked} = state) do
++    case Map.pop(parked, uuid) do
++      {nil, _} -> state
++      {draft, parked} -> %{state | draft: draft, field_seed: draft, parked: parked}
++    end
++  end
++
+   defp sync_draft(state) do
+     case current_todo(state) do
+       nil ->

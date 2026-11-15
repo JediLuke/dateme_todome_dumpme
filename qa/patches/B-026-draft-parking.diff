@@ -1,0 +1,95 @@
+diff --git a/lib/gui/components/new_todo_dialog.ex b/lib/gui/components/new_todo_dialog.ex
+index 096c06d..073c86e 100644
+--- a/lib/gui/components/new_todo_dialog.ex
++++ b/lib/gui/components/new_todo_dialog.ex
+@@ -140,23 +140,23 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
+ 
+     cond do
+       open? and not was_open? ->
+-        # A fresh draft every time it opens: a dialog that remembers the last
+-        # abandoned attempt is a dialog that creates the wrong TODO.
+         if scene.assigns.state.open_dropdown != nil, do: release_input(scene)
+ 
+-        # A fresh draft, plus whatever the opener asked for — the calendar
+-        # opens this with the clicked day as the due date.
++        # The parked draft (empty after Cancel or Create, QA Q-006), plus
++        # whatever the opener asked for — the calendar opens this with the
++        # clicked day as the due date.
++        parked = scene.assigns.state
+         defaults = view |> Map.get(:new_todo_defaults, %{}) |> Map.take(Map.keys(@empty_draft))
+ 
+         state = %{
+           scene.assigns.state
+           | open?: true,
+-            draft: Map.merge(@empty_draft, defaults),
++            draft: Map.merge(parked.draft, defaults),
+             error: nil,
+             open_dropdown: nil,
+             hover: nil,
+             tag_query: nil,
+-            tag_text: "",
++            tag_text: parked.tag_text,
+             tag_scroll: 0,
+             tag_highlight: nil,
+             focused_field: :title_field
+@@ -166,14 +166,14 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
+         request_input(updated, [:key, :cursor_scroll])
+ 
+         # The fields keep their own text across close/open — they are live
+-        # components now, not re-inited ones — so the abandoned draft must be
+-        # cleared explicitly, the documented way. (It used to be cleared by
+-        # accident: Scenic's `{:_update_, ...}` re-ran TextField's init, which
+-        # reset the text AND leaked a blink timer per open. Fixing the leak
+-        # kept the text too.)
+-        Scenic.Scene.put_child(updated, :title_field, "")
+-        Scenic.Scene.put_child(updated, :description_field, "")
+-        Scenic.Scene.put_child(updated, :tag_field, "")
++        # components now, not re-inited ones — so they are set to the draft
++        # explicitly, the documented way. (It used to be cleared by accident:
++        # Scenic's `{:_update_, ...}` re-ran TextField's init, which reset the
++        # text AND leaked a blink timer per open. Fixing the leak kept the
++        # text too.)
++        Scenic.Scene.put_child(updated, :title_field, state.draft.title)
++        Scenic.Scene.put_child(updated, :description_field, state.draft.description)
++        Scenic.Scene.put_child(updated, :tag_field, state.tag_text)
+         Scenic.Scene.put_child(updated, :title_field, :focus)
+         {:noreply, updated}
+ 
+@@ -198,7 +198,6 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
+             open_dropdown: nil,
+             hover: nil,
+             tag_query: nil,
+-            tag_text: "",
+             tag_scroll: 0,
+             tag_highlight: nil,
+             focused_field: nil
+@@ -437,7 +436,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
+ 
+   def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, :cancel_todo, scene) do
+     ViewStore.close_dialog()
+-    {:noreply, scene}
++    {:noreply, discard_draft(scene)}
+   end
+ 
+   def handle_input(
+@@ -663,6 +662,11 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
+ 
+   # ── submit ────────────────────────────────────────────────────────────────
+ 
++  # Every other way out (Esc, a click outside, a view switch) parks the
++  # draft for the next open; only Cancel and Create throw it away (QA Q-006).
++  defp discard_draft(scene),
++    do: assign(scene, state: %{scene.assigns.state | draft: @empty_draft, tag_text: ""})
++
+   defp submit(scene) do
+     draft = with_pending_tag(scene.assigns.state)
+ 
+@@ -671,7 +675,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
+         TodoStore.create_todo(draft)
+         ViewStore.show_status("Created \"#{String.trim(draft.title)}\"")
+         ViewStore.close_dialog()
+-        scene
++        discard_draft(scene)
+ 
+       {:error, message} ->
+         {:noreply, updated} = rerender(scene, %{scene.assigns.state | error: message})

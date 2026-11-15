@@ -1,0 +1,76 @@
+--- a/lib/gui/radix_cache/view_store.ex
++++ b/lib/gui/radix_cache/view_store.ex
+@@ -348,7 +348,9 @@
+   defp put_status(state, view \\ nil, text, severity) do
+     ref = make_ref()
+     Process.send_after(self(), {:clear_status, ref}, @status_clear_after_ms)
+-    message = %{text: text, severity: severity}
++    # `at` lets the status bar tell it from an older `TodoStore` error, which
++    # it must not hide (QA B-294), and makes a repeat of the same line news.
++    message = %{text: text, severity: severity, at: System.monotonic_time(:millisecond)}
+     %{publish(state, %{(view || state.view) | status_message: message}) | status_ref: ref}
+   end
+ 
+--- a/lib/gui/radix_cache/todo_store.ex
++++ b/lib/gui/radix_cache/todo_store.ex
+@@ -52,6 +52,9 @@
+     cursor: nil,
+     revision: 0,
+     last_error: nil,
++    # When `last_error` last changed (monotonic ms), so the status bar can
++    # let a newer `ViewStore` line show over an older error (QA B-294).
++    last_error_at: nil,
+     # The uuid of the TODO the last `create_todo/1` wrote, so the frontend
+     # can say where it went once it has landed: the filter or a search may
+     # hide it (QA B-023).
+@@ -845,12 +848,14 @@
+   defp error_at(_state, _old, _new), do: System.monotonic_time(:millisecond)
+ 
+   defp publish(%{snap: old} = state, new_snap) do
+-    if Map.drop(new_snap, [:revision]) == Map.drop(old, [:revision]) do
++    if Map.drop(new_snap, [:revision, :last_error_at]) ==
++         Map.drop(old, [:revision, :last_error_at]) do
+       state
+     else
+-      new_snap = %{new_snap | revision: old.revision + 1}
++      error_at = error_at(state, old, new_snap)
++      new_snap = %{new_snap | revision: old.revision + 1, last_error_at: error_at}
+       Scenic.PubSub.publish(Sources.todos(), new_snap)
+-      %{state | snap: new_snap, error_at: error_at(state, old, new_snap)}
++      %{state | snap: new_snap, error_at: error_at}
+     end
+   end
+ end
+--- a/lib/gui/components/status_bar.ex
++++ b/lib/gui/components/status_bar.ex
+@@ -102,10 +102,14 @@
+   end
+ 
+   # A write error outranks a transient message, which outranks the hints: the
+-  # least dismissable thing wins the line.
+-  defp message_or_hints(graph, %{last_error: error} = todos, _view, frame, baseline)
++  # least dismissable thing wins the line. A message newer than the error
++  # shows until it clears, then the error, still true, comes back: a refused
++  # click under an old refusal looked dead (QA B-294).
++  defp message_or_hints(graph, %{last_error: error} = todos, view, frame, baseline)
+        when is_binary(error) do
+-    centred(graph, fit("! " <> error, frame, todos), Theme.color(:error), frame, baseline)
++    if newer_than_error?(view, todos),
++      do: message_or_hints(graph, %{todos | last_error: nil}, view, frame, baseline),
++      else: centred(graph, fit("! " <> error, frame, todos), Theme.color(:error), frame, baseline)
+   end
+ 
+   defp message_or_hints(
+@@ -128,6 +132,12 @@
+     )
+   end
+ 
++  defp newer_than_error?(%{status_message: %{at: at}}, %{last_error_at: error_at})
++       when is_integer(at) and is_integer(error_at),
++       do: at > error_at
++
++  defp newer_than_error?(_view, _todos), do: false
++
+   defp centred(graph, text, fill, frame, baseline) do
+     Scenic.Primitives.text(graph, text,
+       font: Theme.font_name(),

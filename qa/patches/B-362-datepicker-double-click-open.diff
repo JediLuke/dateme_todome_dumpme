@@ -1,0 +1,64 @@
+--- a/lib/components/date_picker/date_picker.ex	2026-10-17 19:53:32.960542936 +0800
++++ b/lib/components/date_picker/date_picker.ex	2026-10-17 19:56:24.486952804 +0800
+@@ -36,6 +36,10 @@
+   alias Scenic.Graph
+   alias Widgex.Frame
+ 
++  # A press on the button this soon after it opened the calendar is a
++  # double-click's second press, not a request to close.
++  @double_click_ms 500
++
+   # Colors
+   @bg {50, 50, 60}
+   @bg_hover {60, 60, 75}
+@@ -103,6 +107,9 @@
+       selected: selected,
+       placeholder: placeholder,
+       open: false,
++      # When the calendar last opened: the second press of a double-click on
++      # the button would close it again at once (TodoMe QA B-362).
++      opened_at: nil,
+       hover: nil,  # :button, :prev, :next, :clear, or {:day, date}
+       today: today,
+       display_month: Date.beginning_of_month(selected || today(%{today: today}))
+@@ -157,10 +164,14 @@
+       # Click on main button - toggle dropdown
+       not state.open and in_button?(x, y, state) ->
+         :ok = capture_input(scene, [:cursor_button, :cursor_pos, :key])
+-        new_state = %{state | open: true}
++        new_state = %{state | open: true, opened_at: System.monotonic_time(:millisecond)}
+         graph = render(new_state)
+         {:noreply, scene |> assign(state: new_state) |> push_graph(graph)}
+ 
++      # The second press of a double-click on the button keeps it open.
++      state.open and in_button?(x, y, state) and just_opened?(state) ->
++        {:noreply, scene}
++
+       # Dropdown is open - handle clicks inside
+       state.open ->
+         handle_dropdown_click(scene, state, x, y)
+@@ -303,7 +314,11 @@
+           local_x >= @dropdown_width - 35 and local_x <= @dropdown_width - 10 and local_y >= 8 and local_y <= 28 ->
+             :next
+ 
+-          state.selected != nil and local_x >= @dropdown_width - 60 and local_y >= @dropdown_height - 30 ->
++          # The press's own bounds: unbounded, any point right of and below
++          # the calendar lit Clear, where a press only closes it.
++          state.selected != nil and local_x >= @dropdown_width - 60 and
++            local_x <= @dropdown_width - 10 and local_y >= @dropdown_height - 30 and
++              local_y <= @dropdown_height - 8 ->
+             :clear
+ 
+           local_y >= @header_height + 20 and local_y < @grid_bottom ->
+@@ -321,6 +336,11 @@
+     end
+   end
+ 
++  defp just_opened?(%{opened_at: nil}), do: false
++
++  defp just_opened?(%{opened_at: at}),
++    do: System.monotonic_time(:millisecond) - at < @double_click_ms
++
+   defp in_button?(x, y, state) do
+     x >= 0 and x <= state.width and y >= 0 and y <= state.height
+   end

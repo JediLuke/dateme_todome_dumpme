@@ -1,0 +1,27 @@
+--- lib/gui/widgets/tag_editor.ex	2026-10-17 19:01:53.381088112 +0800
++++ /tmp/tag_editor_b372.ex	2026-10-17 23:14:33.713180669 +0800
+@@ -336,12 +336,23 @@
+       end)
+       |> elem(0)
+ 
+-    case Enum.split_with(placed, fn {_tag, _x, _w, row} -> row < geometry.max_rows end) do
++    rows = max_rows(geometry)
++
++    case Enum.split_with(placed, fn {_tag, _x, _w, row} -> row < rows end) do
+       {visible, []} -> {Enum.reverse(visible), 0}
+       {visible, hidden} -> make_room(visible, length(hidden), width)
+     end
+   end
+ 
++  # The chip rows that still leave the band a whole row of labels (QA
++  # B-372): each row below the first takes `@chip_pitch` from the band, and
++  # a short window has already squeezed it (B-025), so there the third row
++  # goes to "+N more" rather than shrinking the band to a sliver.
++  defp max_rows(geometry) do
++    fits = div(geometry.band_h + 8 - (6 + @chip_h + 6), @chip_pitch) + 1
++    fits |> min(geometry.max_rows) |> max(1)
++  end
++
+   # `visible` is newest first: drop chips off the end until "+N more" fits.
+   defp make_room([], hidden, _width), do: {[], hidden}
+ 

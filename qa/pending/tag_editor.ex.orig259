@@ -1,0 +1,429 @@
+defmodule TodoMe.GUI.Widgets.TagEditor do
+  @moduledoc """
+  The tag field's chips and label band, shared by every host that edits a
+  TODO's labels (QA B-068).
+
+  A pure module, like the cards' `draw/2`, not a component: a component
+  would be a second capture layer under a host that already requests `:key`
+  and `:cursor_scroll`. The host keeps the `:tag_field` TextField, its focus
+  and Tab ring, and the clicks on `{:tag_remove, tag}` and
+  `{:tag_suggestion, tag}`; this module does the layout, the drawing and the
+  arithmetic.
+
+  The host's state carries the editor's UI keys: `tag_query` (nil while the
+  band is closed, the typed filter while it is open), `tag_scroll` and
+  `tag_highlight`. The chosen labels are passed in as `tags`.
+
+  The geometry map places it inside the host:
+
+    * `chips_x` — where the first chip row starts, beside the field;
+    * `width` — the row and band width, from the field's left edge;
+    * `band_dy` — the band's top below the field's top, with one chip row;
+    * `band_h` — the band's height with one chip row;
+    * `max_rows` — chip rows before the rest become "+N more".
+
+  Every `origin` is the tag field's top-left corner.
+  """
+
+  alias Scenic.Graph
+  alias TodoMe.Core.{Tags, Validate}
+  alias TodoMe.GUI.Theme
+  alias TodoMe.RadixCache.Sources
+
+  # A label bubble, and the row pitch of the flow they wrap in.
+  @chip_h 22
+  @chip_row 26
+
+  # Chosen-tag chips: the first row sits beside the field and further rows
+  # wrap under it, pushing the label band down (B-019).
+  @chip_pitch 28
+
+  @type geometry :: %{
+          chips_x: number(),
+          width: number(),
+          band_dy: number(),
+          band_h: number(),
+          max_rows: pos_integer()
+        }
+
+  # Every label on any TODO (`Core.Tags`: not the `#TODO` marker, not an ISO
+  # date tag). Read lazily from the retained snapshot, so a host needs no
+  # subscription of its own.
+  @spec vocabulary() :: [String.t()]
+  def vocabulary do
+    case Scenic.PubSub.get(Sources.todos()) do
+      %{all: todos} ->
+        Tags.vocabulary(todos)
+
+      _no_snapshot ->
+        []
+    end
+  end
+
+  @doc "The labels on offer: none while the band is closed."
+  def suggestions(%{tag_query: nil}, _tags), do: []
+
+  def suggestions(%{tag_query: query}, tags) do
+    needle = String.downcase(String.trim(query))
+
+    vocabulary()
+    |> Enum.reject(&(&1 in tags))
+    |> Enum.filter(&(needle == "" or String.contains?(String.downcase(&1), needle)))
+  end
+
+  @doc "The label the Down/Up highlight is on, or nil."
+  def highlighted(%{tag_highlight: nil}, _tags), do: nil
+
+  def highlighted(%{tag_highlight: index} = state, tags),
+    do: Enum.at(suggestions(state, tags), index)
+
+  @doc """
+  What a save keeps from the field: the label Down lit, as Enter would take
+  it, else the typed text. Saving the fragment under a lit label made the
+  near-duplicate B-020 was about (QA B-359).
+  """
+  def pending(state, tags), do: highlighted(state, tags) || state.tag_text
+
+  @doc """
+  `{:added, tags}` with `label` trimmed and appended, or `:unchanged` for a
+  blank. Spelling is kept as typed (Q-004), but a pasted newline becomes a
+  space: the field is one line (QA B-113). A label already chosen, or a
+  spelling of the TODO marker, gives `{:added, tags}` with nothing appended.
+  """
+  def add(tags, label) do
+    trimmed = Validate.title(label || "")
+
+    cond do
+      trimmed == "" -> :unchanged
+      # Every TODO already carries the marker, so a typed `todo` is accepted
+      # and dropped: the field clears and no chip appears (the user, QA Q-020).
+      # A repeat clears the field the same way; left there, the next label
+      # typed merged into it, "Home" + "Garden" → "HomeGarden" (QA B-138).
+      trimmed in tags or Tags.marker?(trimmed) -> {:added, tags}
+      true -> {:added, tags ++ [trimmed]}
+    end
+  end
+
+  def remove(tags, label), do: List.delete(tags, label)
+
+  # A tag typed but not yet Entered is in plain view in the field, so saving
+  # keeps it rather than dropping it silently (QA B-018).
+  def with_pending(tags, text) do
+    case add(tags, text) do
+      {:added, tags} -> tags
+      :unchanged -> tags
+    end
+  end
+
+  @doc """
+  The host state with the highlight moved `step` labels (Up from the first
+  returns to the typed text) and the band scrolled to keep it in view.
+  """
+  def move_highlight(state, tags, geometry, step) do
+    count = length(suggestions(state, tags))
+
+    highlight =
+      case state.tag_highlight do
+        _any when count == 0 -> nil
+        nil when step > 0 -> 0
+        nil -> nil
+        0 when step < 0 -> nil
+        index -> min(index + step, count - 1)
+      end
+
+    if highlight == state.tag_highlight do
+      state
+    else
+      scroll = scroll_to_highlight(state, tags, geometry, highlight)
+      %{state | tag_highlight: highlight, tag_scroll: scroll}
+    end
+  end
+
+  # The band scrolls so the highlighted bubble's row is in view.
+  defp scroll_to_highlight(state, _tags, _geometry, nil), do: state.tag_scroll
+
+  defp scroll_to_highlight(state, tags, geometry, index) do
+    labels = suggestions(state, tags)
+    {_tag, _x, _w, row} = labels |> chip_rows(geometry.width - 12) |> Enum.at(index)
+    top = row * @chip_row
+    bottom = top + @chip_h + 12
+    band_h = band_h(geometry, tags)
+    max_offset = max(band_content_height(labels, geometry) - band_h, 0)
+
+    cond do
+      top < state.tag_scroll -> top
+      bottom > state.tag_scroll + band_h -> min(bottom - band_h, max_offset)
+      true -> state.tag_scroll
+    end
+  end
+
+  @doc """
+  The new scroll offset for a wheel event over the band, or `nil` when the
+  pointer is elsewhere, the band is closed, or nothing would move.
+  """
+  def band_scroll(state, tags, geometry, {x, y}, {px, py}, dy) do
+    labels = suggestions(state, tags)
+    top = y + band_dy(geometry, tags)
+    band_h = band_h(geometry, tags)
+
+    over? =
+      labels != [] and px >= x and px <= x + geometry.width and py >= top and
+        py <= top + band_h
+
+    if over? do
+      max_offset = max(band_content_height(labels, geometry) - band_h, 0)
+      offset = state.tag_scroll - dy * @chip_row
+      clamped = offset |> max(0) |> min(max_offset)
+      if clamped == state.tag_scroll, do: nil, else: clamped
+    else
+      nil
+    end
+  end
+
+  @doc "Chip rows below the first: what the band gives up to the chips."
+  def extra_rows(geometry, tags) do
+    {chips, _hidden} = chip_layout(tags, geometry)
+    chips |> Enum.map(&elem(&1, 3)) |> Enum.max(fn -> 0 end)
+  end
+
+  # The label band sits under the last row of chips and keeps its bottom
+  # edge, so it gives up height rather than covering the host's controls.
+  def band_dy(geometry, tags), do: geometry.band_dy + extra_rows(geometry, tags) * @chip_pitch
+
+  def band_h(geometry, tags) do
+    case extra_rows(geometry, tags) do
+      0 -> geometry.band_h
+      extra -> geometry.band_h - extra * @chip_pitch + 8
+    end
+  end
+
+  @doc """
+  Chosen tags as chips beside the field, wrapping under it; clicking one
+  removes it. They used to be clipped to the one row beside the field, so a
+  tag that did not fit was saved unseen and could not be removed (QA
+  B-019). What still does not fit after `max_rows` rows is counted on a
+  final "+N more" chip; removing a chip brings the next one into view.
+  """
+  @spec draw_chips(Graph.t(), [String.t()], geometry(), {number(), number()}) :: Graph.t()
+  def draw_chips(graph, tags, geometry, {x, y}) do
+    {chips, hidden} = chip_layout(tags, geometry)
+
+    graph =
+      Enum.reduce(chips, graph, fn {tag, cx, cw, row}, g ->
+        cy = y + 5 + row * @chip_pitch
+
+        g
+        |> Scenic.Primitives.rrect({cw, 22, Theme.radius()},
+          id: {:tag_remove, tag},
+          fill: Theme.color(:surface_raised),
+          stroke: {1, Theme.color(:border)},
+          input: [:cursor_button],
+          translate: {x + cx, cy}
+        )
+        |> Scenic.Primitives.text(fit(tag, cw - 17 - measure(" x"), chips_room(geometry)) <> " x",
+          font: Theme.font_name(),
+          font_size: Theme.font_size(:small),
+          fill: Theme.color(:text),
+          translate: {x + cx + 8, cy + 15}
+        )
+      end)
+
+    case {hidden, List.last(chips)} do
+      {0, _last} ->
+        graph
+
+      {count, {_tag, cx, cw, row}} ->
+        more = more_label(count)
+        mx = x + cx + cw + 6
+        cy = y + 5 + row * @chip_pitch
+
+        # It takes a press, like the band's rect, so the host can treat it as
+        # its own panel and spex can measure it (QA B-218).
+        graph
+        |> Scenic.Primitives.rrect({more_width(more), 22, Theme.radius()},
+          id: :tag_more,
+          stroke: {1, Theme.color(:border)},
+          input: [:cursor_button],
+          translate: {mx, cy}
+        )
+        |> Scenic.Primitives.text(more,
+          font: Theme.font_name(),
+          font_size: Theme.font_size(:small),
+          fill: Theme.color(:text_muted),
+          translate: {mx + 8, cy + 15}
+        )
+    end
+  end
+
+  @doc """
+  The TiddlyWiki vocabulary as bubbles: click into the field and every label
+  is on offer, typing narrows, clicking one adds it. The bubbles wrap across
+  the band's width and the band clips (scissors) what does not fit, which
+  the wheel then scrolls into view.
+
+  Hosts draw it after their own controls, so it is on top of anything it
+  reaches down to. Its own rect takes a press (`:tag_band`, which no host
+  handles), so a press on its empty space can't fall through to a button
+  drawn under it, and bubbles scrolled wholly out of it aren't drawn,
+  since the scissor hides them but hit-testing would still find them
+  (QA B-142).
+  """
+  @spec draw_band(Graph.t(), map(), [String.t()], geometry(), {number(), number()}) ::
+          Graph.t()
+  def draw_band(graph, state, tags, geometry, {x, y}) do
+    case suggestions(state, tags) do
+      [] ->
+        graph
+
+      labels ->
+        rows = chip_rows(labels, geometry.width - 12)
+        top = y + band_dy(geometry, tags)
+        band_h = band_h(geometry, tags)
+
+        graph
+        |> Scenic.Primitives.rect({geometry.width, band_h},
+          id: :tag_band,
+          fill: Theme.color(:panel),
+          stroke: {1, Theme.color(:accent)},
+          input: [:cursor_button],
+          translate: {x, top}
+        )
+        |> Scenic.Primitives.group(
+          fn g ->
+            rows
+            |> Enum.with_index()
+            |> Enum.filter(fn {{_tag, _cx, _cw, row}, _index} ->
+              cy = 6 + row * @chip_row - state.tag_scroll
+              cy + @chip_h > 0 and cy < band_h
+            end)
+            |> Enum.reduce(g, fn {{tag, cx, cw, row}, index}, acc ->
+              cy = 6 + row * @chip_row
+              highlighted? = index == state.tag_highlight
+
+              acc
+              |> Scenic.Primitives.rrect({cw, @chip_h, Theme.radius()},
+                id: {:tag_suggestion, tag},
+                fill: Theme.color(if highlighted?, do: :cursor, else: :surface_raised),
+                stroke: {1, Theme.color(if highlighted?, do: :accent, else: :border)},
+                input: [:cursor_button],
+                translate: {6 + cx, cy - state.tag_scroll}
+              )
+              |> Scenic.Primitives.text(fit(tag, cw - 16, geometry.width - 12),
+                font: Theme.font_name(),
+                font_size: Theme.font_size(:small),
+                fill: Theme.color(:text),
+                translate: {6 + cx + 8, cy - state.tag_scroll + 15}
+              )
+            end)
+          end,
+          translate: {x, top},
+          scissor: {geometry.width, band_h}
+        )
+    end
+  end
+
+  # `{chips, hidden}`: each chip as `{tag, x, width, row}`, x relative to the
+  # field's left edge, and how many tags are left over for "+N more".
+  defp chip_layout(tags, geometry) do
+    width = geometry.width
+
+    placed =
+      tags
+      |> Enum.reduce({[], geometry.chips_x, 0}, fn tag, {acc, cx, row} ->
+        cw = band_chip_width(tag <> " x", chips_room(geometry))
+        {cx, row} = if cx + cw > width, do: {0, row + 1}, else: {cx, row}
+        {[{tag, cx, cw, row} | acc], cx + cw + 6, row}
+      end)
+      |> elem(0)
+
+    rows = max_rows(geometry)
+
+    case Enum.split_with(placed, fn {_tag, _x, _w, row} -> row < rows end) do
+      {visible, []} -> {Enum.reverse(visible), 0}
+      {visible, hidden} -> make_room(visible, length(hidden), width)
+    end
+  end
+
+  # The chip rows that still leave the band a whole row of labels (QA
+  # B-372): each row below the first takes `@chip_pitch` from the band, and
+  # a short window has already squeezed it (B-025), so there the third row
+  # goes to "+N more" rather than shrinking the band to a sliver.
+  defp max_rows(geometry) do
+    fits = div(geometry.band_h + 8 - (6 + @chip_h + 6), @chip_pitch) + 1
+    fits |> min(geometry.max_rows) |> max(1)
+  end
+
+  # `visible` is newest first: drop chips off the end until "+N more" fits.
+  defp make_room([], hidden, _width), do: {[], hidden}
+
+  defp make_room([{_tag, cx, cw, _row} | rest] = visible, hidden, width) do
+    if cx + cw + 6 + more_width(more_label(hidden)) > width,
+      do: make_room(rest, hidden + 1, width),
+      else: {Enum.reverse(visible), hidden}
+  end
+
+  defp more_label(count), do: "+#{count} more"
+
+  # Measured like the chips beside it: the 8px-a-character estimate left
+  # "+N more" with twice the room on its right as on its left (QA B-218).
+  defp more_width(label), do: trunc(measure(label)) + 17
+
+  # Flow layout: `{tag, x, width, row}` for each bubble, wrapping at `max_w`.
+  # A bubble may be as wide as the band: the 150px cap is for the chosen
+  # chips beside the field, and in the band it cut two labels sharing a long
+  # prefix to the same bubble (QA B-216).
+  defp chip_rows(tags, max_w) do
+    tags
+    |> Enum.reduce({[], 0, 0}, fn tag, {acc, cx, row} ->
+      cw = band_chip_width(tag, max_w)
+      {cx, row} = if cx > 0 and cx + cw > max_w, do: {0, row + 1}, else: {cx, row}
+      {[{tag, cx, cw, row} | acc], cx + cw + 6, row}
+    end)
+    |> elem(0)
+    |> Enum.reverse()
+  end
+
+  defp chip_width(tag, cap), do: min(String.length(tag) * 8 + 22, cap)
+
+  # Measured, so a long bubble's padding stays even: the 8px-a-character
+  # estimate runs ≈0.8px a character wide.
+  defp band_chip_width(tag, max_w), do: min(trunc(measure(tag)) + 17, max_w)
+
+  # A chosen chip may fill the first row's room beside the field: at 150px
+  # two chosen labels sharing a long prefix read the same, and a click
+  # removed one you couldn't name (QA B-217).
+  defp chips_room(geometry), do: geometry.width - geometry.chips_x
+
+  defp measure(text) do
+    size = Theme.font_size(:small)
+    %{metrics: metrics} = Theme.font(size)
+    FontMetrics.width(text, size, metrics)
+  end
+
+  # A label too long for its chip's cap, cut to `available` pixels with an
+  # ellipsis. It used to run past its chip, taking the × out of the chip's
+  # hit area (QA B-022). Below the cap the width formula leaves room.
+  defp fit(label, available, cap) do
+    size = Theme.font_size(:small)
+    %{metrics: metrics} = Theme.font(size)
+
+    # `FontMetrics.shorten/5` keeps room for its "…" even when the label
+    # fits, so one exactly as wide as its room lost its last letter (QA B-384).
+    with true <- chip_width(label, cap) >= cap,
+         true <- FontMetrics.width(label, size, metrics) > available,
+         shortened when is_binary(shortened) <-
+           FontMetrics.shorten(label, available, size, metrics, terminator: "…") do
+      # A cut at a space read "a very long …", a gap before the "…" (QA B-256).
+      if shortened == label, do: label, else: String.replace(shortened, ~r/\s+…$/u, "…")
+    else
+      _fits_or_unmeasurable -> label
+    end
+  end
+
+  defp band_content_height(labels, geometry) do
+    case chip_rows(labels, geometry.width - 12) do
+      [] -> 0
+      rows -> (rows |> List.last() |> elem(3)) * @chip_row + @chip_row + 6
+    end
+  end
+end

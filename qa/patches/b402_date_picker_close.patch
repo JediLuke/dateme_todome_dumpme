@@ -1,0 +1,23 @@
+# B-402 (shift 20261018-105001). Not applied: contrib is a sibling repo.
+# 1) scenic-widget-contrib, lib/components/date_picker/date_picker.ex,
+#    beside handle_update/3: a host can close an open calendar.
+--- a/lib/components/date_picker/date_picker.ex
++++ b/lib/components/date_picker/date_picker.ex
+@@
+   def handle_input(_input, _context, scene), do: {:noreply, scene}
+ 
++  # A host that hides the picker (parks it, or its record went) closes the
++  # calendar, or its capture eats the next press anywhere (TodoMe B-402).
++  @impl Scenic.Scene
++  def handle_put(:close, %{assigns: %{state: %{open: true} = state}} = scene),
++    do: {:noreply, close(scene, state)}
++
++  def handle_put(:close, scene), do: {:noreply, scene}
++
+   defp close(scene, state) do
+# 2) TodoMe, after the bump: lib/gui/components/todo_details_pane.ex,
+#    let_go_of_vanished/3, next to the open list's release_input:
++        for picker <- [:due_date, :planned_date],
++            do: Scenic.Scene.put_child(scene, picker, :close)
+# 3) Spex 290: a third scenario, Due date open (click_element_at!(:due_date)),
+#    another client deletes, one row press opens the row.

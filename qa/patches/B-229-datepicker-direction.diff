@@ -1,0 +1,76 @@
+--- a/lib/components/date_picker/date_picker.ex
++++ b/lib/components/date_picker/date_picker.ex
+@@ -95,6 +95,9 @@
+     # so an open picker rolls over at midnight. UTC is wrong for every user
+     # east or west of Greenwich for part of each day.
+     today = Map.get(data, :today, &Date.utc_today/0)
++    # `:up` hangs the calendar above the button, for a host whose button sits
++    # too near the window's foot for the 286 px calendar to fit below it.
++    direction = Map.get(data, :direction, :down)
+ 
+     state = %{
+       id: data.id,
+@@ -105,6 +108,7 @@
+       open: false,
+       hover: nil,  # :button, :prev, :next, :clear, or {:day, date}
+       today: today,
++      direction: direction,
+       display_month: Date.beginning_of_month(selected || today(%{today: today}))
+     }
+ 
+@@ -126,6 +130,7 @@
+     state = scene.assigns.state
+     new_selected = Map.get(data, :selected)
+     today = Map.get(data, :today, state.today)
++    state = %{state | direction: Map.get(data, :direction, state.direction)}
+ 
+     cond do
+       # A cleared selection shows today's month, not the one last browsed to:
+@@ -144,6 +149,10 @@
+         new_state = %{state | today: today}
+         {:noreply, scene |> assign(state: new_state) |> push_graph(render(new_state))}
+ 
++      # The host moved (a resize): an open calendar flips with it.
++      state.direction != scene.assigns.state.direction ->
++        {:noreply, scene |> assign(state: state) |> push_graph(render(state))}
++
+       true ->
+         {:noreply, scene}
+     end
+@@ -211,7 +220,7 @@
+ 
+   defp handle_dropdown_click(scene, state, x, y) do
+     dropdown_x = 0
+-    dropdown_y = state.height + 2
++    dropdown_y = dropdown_y(state)
+ 
+     local_x = x - dropdown_x
+     local_y = y - dropdown_y
+@@ -292,7 +301,7 @@
+ 
+       state.open ->
+         dropdown_x = 0
+-        dropdown_y = state.height + 2
++        dropdown_y = dropdown_y(state)
+         local_x = x - dropdown_x
+         local_y = y - dropdown_y
+ 
+@@ -370,13 +379,17 @@
+     )
+   end
+ 
++  # The calendar's top edge, relative to the button's.
++  defp dropdown_y(%{direction: :up}), do: -(@dropdown_height + 2)
++  defp dropdown_y(state), do: state.height + 2
++
+   defp today(%{today: %Date{} = date}), do: date
+   defp today(%{today: fun}) when is_function(fun, 0), do: fun.()
+   defp today(_state), do: Date.utc_today()
+ 
+   defp maybe_render_dropdown(graph, %{open: false}), do: graph
+   defp maybe_render_dropdown(graph, state) do
+-    dropdown_y = state.height + 2
++    dropdown_y = dropdown_y(state)
+     today = today(state)
+     month_name = Calendar.strftime(state.display_month, "%B %Y")
+ 

@@ -1,0 +1,330 @@
+#!/usr/bin/env bash
+# qa — drive a TodoMe *test* instance on a private virtual display.
+#
+# The instance runs MIX_ENV=test against /tmp/todome_test_memex, on an Xvfb
+# display nobody is looking at, with its own X clipboard. It never touches the
+# real memex, the real clipboard, the user's desktop, or the TodoMe they have
+# running in dev (port 9995).
+#
+#   lifecycle   up | down | restart | status | time
+#   input       type TEXT | key CHORD... | click X Y [right|middle] | dclick X Y
+#               move X Y | drag X1 Y1 X2 Y2 [STEPS] | scroll DX DY X Y
+#               close    (the window's ×: WM_DELETE_WINDOW, as a window manager sends)
+#   observe     shot [LABEL] | todos | view | text | clickables | errors [--all] | log [N]
+#   state       reset | bulk N | untriaged N | resize W H
+#   clipboard   clip-set TEXT | clip-get          (the QA display's, never the user's)
+#   escape      eval 'ELIXIR'                     (QaDriver is loaded; output comes back)
+#   verify      compile | test [ARGS] | spex [FILES]
+#   changes     checkpoint LABEL | changes [REF]
+#
+# Coordinates are window pixels — the same space as `qa shot` images.
+# Chords: esc enter tab shift+tab ctrl+v ctrl+shift+z ? n f1 page_down home …
+set -euo pipefail
+
+QA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROJECT="$(dirname "$QA_DIR")"
+RT="$QA_DIR/.runtime"
+mkdir -p "$RT/shots" "$RT/tools"
+
+QA_DISPLAY="${QA_DISPLAY:-:77}"
+QA_PORT=9985          # scenic_mcp in MIX_ENV=test (config/test.exs)
+REAL_PORT=9995        # scenic_mcp in dev — the user's real TodoMe
+REAL_MEMEX="/home/jedi/Telamon/telamon-home-backup/memex/JediLuke"
+TEST_MEMEX="/tmp/todome_test_memex"
+NODE="todome_qa@127.0.0.1"  # long name on loopback: this host's name resolves to IPv6 link-local
+APP_PID="$RT/app.pid"
+XVFB_PID="$RT/xvfb.pid"
+APP_LOG="$RT/app.log"
+DRIVER="$QA_DIR/lib/qa_driver.exs"
+ERL_LOCAL='-kernel inet_dist_use_interface {127,0,0,1}'
+
+export PATH="$RT/tools/usr/bin:$HOME/.asdf/shims:$HOME/.asdf/bin:$PATH"
+export ERL_EPMD_ADDRESS=127.0.0.1
+cd "$PROJECT"
+
+die() { echo "qa: $*" >&2; exit 1; }
+
+cookie() {
+  if [ ! -s "$RT/cookie" ]; then
+    (umask 077 && head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' > "$RT/cookie")
+  fi
+  cat "$RT/cookie"
+}
+
+# A pid file is only trusted while the process it names still looks like ours,
+# so a recycled pid can never get a stranger killed.
+alive() { # pidfile needle
+  local pid
+  [ -s "$1" ] || return 1
+  pid="$(cat "$1")"
+  [ -r "/proc/$pid/cmdline" ] && tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q -- "$2"
+}
+
+port_open() { (echo > "/dev/tcp/127.0.0.1/$1") > /dev/null 2>&1; }
+
+# ── tools ───────────────────────────────────────────────────────────────────
+# Xvfb and xclip are not installed system-wide and there is no sudo here, so
+# their Ubuntu packages are unpacked into .runtime/tools. Every library they
+# link against is already present.
+ensure_tools() {
+  local pkg bin
+  for pair in xvfb:Xvfb xclip:xclip; do
+    pkg="${pair%%:*}"; bin="${pair##*:}"
+    command -v "$bin" > /dev/null 2>&1 && continue
+    echo "qa: fetching $pkg into $RT/tools" >&2
+    local tmp; tmp="$(mktemp -d)"
+    (cd "$tmp" && apt-get download "$pkg" > /dev/null 2>&1) || die "apt-get download $pkg failed"
+    dpkg -x "$tmp"/"$pkg"_*.deb "$RT/tools"
+    rm -rf "$tmp"
+    command -v "$bin" > /dev/null 2>&1 || die "$bin still missing after unpacking $pkg"
+  done
+}
+
+# ── lifecycle ───────────────────────────────────────────────────────────────
+xvfb_up() {
+  ensure_tools
+  alive "$XVFB_PID" "Xvfb $QA_DISPLAY" && return 0
+  local sock="/tmp/.X11-unix/X${QA_DISPLAY#:}"
+  [ -e "$sock" ] && die "display $QA_DISPLAY is already taken by something else — set QA_DISPLAY"
+  nohup Xvfb "$QA_DISPLAY" -screen 0 1920x1080x24 -nolisten tcp +extension GLX \
+    > "$RT/xvfb.log" 2>&1 < /dev/null &
+  echo $! > "$XVFB_PID"
+  for _ in $(seq 1 50); do [ -e "$sock" ] && return 0; sleep 0.1; done
+  die "Xvfb did not come up; see $RT/xvfb.log"
+}
+
+app_running() { alive "$APP_PID" "todome_qa"; }
+
+guard_memex() {
+  app_running || return 0
+  local pid fds
+  pid="$(cat "$APP_PID")"
+  fds="$(ls -l "/proc/$pid/fd" 2> /dev/null || true)"
+  if grep -q -- "$REAL_MEMEX" <<< "$fds"; then
+    kill -KILL "$pid" 2> /dev/null || true
+    die "SAFETY: the QA app opened the REAL memex ($REAL_MEMEX). Killed it. Stop and investigate config."
+  fi
+  grep -q -- "$TEST_MEMEX" <<< "$fds"
+}
+
+cmd_up() {
+  xvfb_up
+  if app_running; then
+    guard_memex || true
+    echo "qa: app already up (pid $(cat "$APP_PID")) on $QA_DISPLAY"
+    return 0
+  fi
+  port_open "$QA_PORT" && die "port $QA_PORT is held by something else (a spex run?) — not starting a second instance"
+  [ -f "$APP_LOG" ] && mv -f "$APP_LOG" "$RT/app.prev.log"
+  rm -f "$RT/errors.offset"
+  # No WAYLAND_DISPLAY: wl-copy/wl-paste would reach the user's real clipboard.
+  # Every link in this chain execs, so $! ends up naming the BEAM itself.
+  env -u WAYLAND_DISPLAY DISPLAY="$QA_DISPLAY" MIX_ENV=test SCENIC_LOCAL_TARGET=glfw \
+    nohup elixir --name "$NODE" --cookie "$(cookie)" --erl "$ERL_LOCAL" \
+    -S mix run --no-halt > "$APP_LOG" 2>&1 < /dev/null &
+  local pid=$!
+  echo "$pid" > "$APP_PID"
+  local waited=0
+  # kill -0, not app_running: until the exec chain lands, /proc/$pid/cmdline
+  # still shows this script.
+  until port_open "$QA_PORT"; do
+    kill -0 "$pid" 2> /dev/null || { tail -40 "$APP_LOG" >&2 || true; die "app exited during boot (log: $APP_LOG)"; }
+    [ "$waited" -ge 600 ] && die "app not listening after 300s (log: $APP_LOG)"
+    sleep 0.5; waited=$((waited + 1))
+  done
+  rpc 'Enum.find_value(1..100, fn _ -> Scenic.PubSub.get(:radix_todos) || (Process.sleep(100); nil) end) && :ok' > /dev/null ||
+    die "app is listening but its TodoStore never published"
+  guard_memex || die "app is up but does not have $TEST_MEMEX open — check config/test.exs"
+  echo "qa: app up (pid $(cat "$APP_PID")) on $QA_DISPLAY, memex $TEST_MEMEX"
+}
+
+stop_pid() { # pidfile needle
+  alive "$1" "$2" || { rm -f "$1"; return 0; }
+  local pid; pid="$(cat "$1")"
+  kill -TERM "$pid" 2> /dev/null || true
+  for _ in $(seq 1 50); do kill -0 "$pid" 2> /dev/null || break; sleep 0.2; done
+  kill -0 "$pid" 2> /dev/null && kill -KILL "$pid" 2> /dev/null || true
+  rm -f "$1"
+}
+
+app_down() { stop_pid "$APP_PID" "todome_qa"; }
+cmd_down() { app_down; stop_pid "$XVFB_PID" "Xvfb $QA_DISPLAY"; echo "qa: down"; }
+cmd_restart() { app_down; cmd_up; }
+
+cmd_time() {
+  if [ -n "${QA_DEADLINE:-}" ]; then
+    echo "qa: $(((QA_DEADLINE - $(date +%s)) / 60)) min left in this shift"
+  else
+    echo "qa: no QA_DEADLINE (interactive session)"
+  fi
+}
+
+cmd_status() {
+  alive "$XVFB_PID" "Xvfb $QA_DISPLAY" && echo "xvfb    up on $QA_DISPLAY (pid $(cat "$XVFB_PID"))" || echo "xvfb    down"
+  if app_running; then
+    echo "app     up (pid $(cat "$APP_PID")), port $QA_PORT $(port_open $QA_PORT && echo open || echo closed)"
+    guard_memex && echo "memex   $TEST_MEMEX (verified from open files)" || echo "memex   not yet open"
+  else
+    echo "app     down"
+  fi
+  port_open "$REAL_PORT" && echo "real    user's TodoMe is running on $REAL_PORT — never touch it" || echo "real    not running"
+  cmd_time
+}
+
+# ── rpc into the QA node ────────────────────────────────────────────────────
+rpc() {
+  app_running || die "app is not up — run: qa up"
+  local mtime; mtime="$(stat -c %Y "$DRIVER")"
+  # The expression is evaluated only after QaDriver exists, so it can import
+  # it; compiling it in the same string as the load would fail.
+  local expr; expr="$(b64 "import QaDriver
+$1")"
+  local code="
+    if :persistent_term.get(:qa_driver_mtime, nil) != $mtime do
+      Code.put_compiler_option(:ignore_module_conflict, true)
+      Code.compile_file(\"$DRIVER\")
+      :persistent_term.put(:qa_driver_mtime, $mtime)
+    end
+    case Code.eval_string(Base.decode64!(\"$expr\")) do
+      {r, _} when r in [:ok, nil] -> :ok
+      {r, _} -> IO.inspect(r, pretty: true, limit: 80, printable_limit: 400)
+    end"
+  elixir --name "qa_ctl_$$_$RANDOM@127.0.0.1" --cookie "$(cookie)" --erl "$ERL_LOCAL -hidden" \
+    --rpc-eval "$NODE" "$code"
+}
+
+b64() { printf '%s' "$1" | base64 -w0; }
+
+# ── observation ─────────────────────────────────────────────────────────────
+cmd_shot() {
+  app_running || die "app is not up — run: qa up"
+  local label="${1:-shot}"
+  local out
+  out="$RT/shots/$(date +%Y%m%d-%H%M%S)-${label//[^A-Za-z0-9_-]/_}.png"
+  sleep 0.25 # let the frame that follows the last input land
+  python3 "$QA_DIR/lib/xgrab.py" "$QA_DISPLAY" "$out" "TodoMe (test)" > /dev/null
+  echo "$out"
+  ls -1t "$RT"/shots/*.png 2> /dev/null | tail -n +601 | xargs -r rm -f
+}
+
+ERR_RE='\[error\]|\*\* \(|terminating|\(EXIT\)|Last message|FunctionClauseError|MatchError|CaseClauseError|UndefinedFunctionError|KeyError|ArgumentError|BadMapError|no function clause|exited:'
+
+cmd_errors() {
+  [ -f "$APP_LOG" ] || { echo "qa: no app log"; return 0; }
+  local size from=0
+  size="$(stat -c %s "$APP_LOG")"
+  if [ "${1:-}" != "--all" ] && [ -s "$RT/errors.offset" ]; then
+    from="$(cat "$RT/errors.offset")"
+    [ "$from" -gt "$size" ] && from=0
+  fi
+  echo "$size" > "$RT/errors.offset"
+  local hits
+  hits="$(tail -c +"$((from + 1))" "$APP_LOG" | grep -v 'forbidden reference' | grep -nE -A6 "$ERR_RE" | head -120 || true)"
+  if [ -z "$hits" ]; then echo "qa: no new errors in the app log"; else echo "$hits"; fi
+}
+
+# ── changes: snapshots of the whole tree that never touch the real index ────
+cmd_checkpoint() {
+  local label="${1:?checkpoint needs a label}"
+  local idx; idx="$(mktemp)"
+  local parent
+  parent="$(git rev-parse -q --verify refs/qa/latest || git rev-parse HEAD)"
+  GIT_INDEX_FILE="$idx" git read-tree HEAD
+  GIT_INDEX_FILE="$idx" git add -A . > /dev/null 2>&1
+  local tree; tree="$(GIT_INDEX_FILE="$idx" git write-tree)"
+  rm -f "$idx"
+  if [ "$tree" = "$(git rev-parse "$parent^{tree}")" ]; then
+    echo "qa: no changes since $(git rev-parse --short "$parent")"
+    return 0
+  fi
+  local commit
+  commit="$(GIT_AUTHOR_NAME='TodoMe QA loop' GIT_AUTHOR_EMAIL='qa@localhost' \
+    GIT_COMMITTER_NAME='TodoMe QA loop' GIT_COMMITTER_EMAIL='qa@localhost' \
+    git commit-tree "$tree" -p "$parent" -m "qa: $label")"
+  git update-ref -m "qa checkpoint: $label" refs/qa/latest "$commit"
+  git rev-parse -q --verify refs/qa/baseline > /dev/null || git update-ref refs/qa/baseline "$commit"
+  echo "qa: checkpoint $(git rev-parse --short "$commit") — $label"
+  git diff --stat "$parent" "$commit" | tail -15
+}
+
+cmd_changes() {
+  local base="${1:-refs/qa/baseline}"
+  git rev-parse -q --verify "$base" > /dev/null || die "no ref $base"
+  local idx; idx="$(mktemp)"
+  GIT_INDEX_FILE="$idx" git read-tree HEAD
+  GIT_INDEX_FILE="$idx" git add -A . > /dev/null 2>&1
+  local tree; tree="$(GIT_INDEX_FILE="$idx" git write-tree)"
+  rm -f "$idx"
+  git diff --stat "$base" "$tree"
+}
+
+# ── dispatch ────────────────────────────────────────────────────────────────
+[ $# -ge 1 ] || { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
+cmd="$1"; shift
+
+case "$cmd" in
+  up) cmd_up ;;
+  down) cmd_down ;;
+  restart) cmd_restart ;;
+  status) cmd_status ;;
+  time) cmd_time ;;
+  xvfb-up) xvfb_up && echo "qa: xvfb up on $QA_DISPLAY" ;;
+
+  type) rpc "type(Base.decode64!(\"$(b64 "${1:?type needs text}")\"))" ;;
+  key)
+    [ $# -ge 1 ] || die "key needs at least one chord"
+    calls=""
+    for k in "$@"; do calls+="key(Base.decode64!(\"$(b64 "$k")\")); Process.sleep(40); "; done
+    rpc "$calls :ok" ;;
+  click) rpc "click(${1:?x}, ${2:?y}, \"${3:-left}\")" ;;
+  dclick) rpc "double_click(${1:?x}, ${2:?y})" ;;
+  move) rpc "move(${1:?x}, ${2:?y})" ;;
+  drag) rpc "drag(${1:?x1}, ${2:?y1}, ${3:?x2}, ${4:?y2}, ${5:-12})" ;;
+  scroll) rpc "scroll(${1:?dx}, ${2:?dy}, ${3:?x}, ${4:?y})" ;;
+  close) python3 -I "$QA_DIR/lib/xclose.py" "$QA_DISPLAY" "TodoMe (test)" ;;
+
+  shot) cmd_shot "${1:-}" ;;
+  todos) rpc "todos()" ;;
+  view) rpc "view()" ;;
+  text) rpc "text()" ;;
+  clickables) rpc "clickables()" ;;
+  errors) cmd_errors "${1:-}" ;;
+  log) tail -n "${1:-60}" "$APP_LOG" ;;
+
+  reset) rpc "reset()" && echo "qa: fixture re-seeded, overlays dismissed" ;;
+  bulk) rpc "bulk(${1:?count})" ;;
+  untriaged) rpc "untriaged(${1:?count})" ;;
+  resize) rpc "resize(${1:?w}, ${2:?h})" ;;
+
+  clip-set)
+    xvfb_up
+    printf '%s' "${1?clip-set needs text}" | DISPLAY="$QA_DISPLAY" xclip -selection clipboard -i
+    echo "qa: QA clipboard set (${#1} chars)" ;;
+  clip-get) DISPLAY="$QA_DISPLAY" xclip -selection clipboard -o 2> /dev/null; echo ;;
+
+  eval) rpc "${1:?eval needs Elixir code}" ;;
+
+  compile)
+    out="$(MIX_ENV=test mix compile 2>&1)" && rc=0 || rc=$?
+    grep -E '^\*\* |error:' <<< "$out" || true
+    echo "qa: compile exit $rc; boundary warnings: $(grep -c 'forbidden reference' <<< "$out" || true);" \
+      "other warnings: $(grep '^warning' <<< "$out" | grep -vc 'forbidden reference' || true)"
+    grep -A3 '^warning' <<< "$out" | grep -v 'forbidden reference' | head -40 || true
+    exit "$rc" ;;
+  test) MIX_ENV=test mix test --no-start "$@" 2>&1 | grep -vE '^\s*$' | tail -40 ;;
+  spex)
+    app_down # the spex boot their own instance on the same port
+    xvfb_up
+    log="$RT/spex-$(date +%Y%m%d-%H%M%S).log"
+    rc=0
+    env -u WAYLAND_DISPLAY DISPLAY="$QA_DISPLAY" SPEX_LOG="$log" \
+      "$PROJECT/scripts/run_spex_quiet.sh" "$@" || rc=$?
+    sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -E '^(Result|Failed):' || true
+    exit "$rc" ;;
+
+  checkpoint) cmd_checkpoint "${1:-}" ;;
+  changes) cmd_changes "${1:-}" ;;
+
+  -h | --help | help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command '$cmd' — try: qa help" ;;
+esac

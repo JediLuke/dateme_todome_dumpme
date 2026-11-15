@@ -1,0 +1,70 @@
+--- a/test/spex/todo_me/194_refusal_clears_on_move_spex.exs
++++ b/test/spex/todo_me/194_refusal_clears_on_move_spex.exs
+@@ -7,7 +7,9 @@
+ 
+   From QA B-283: the red line stayed over another TODO's pane, and over its
+   delete confirm, until the next successful write. B-293: the same for a
+-  refused blank title once Esc or Cancel had thrown the edit away.
++  refused blank title once Esc or Cancel had thrown the edit away. B-294:
++  a refusal still up must not hide a newer line, or the click it refuses
++  looks dead.
+   """
+   use SexySpex
+ 
+@@ -18,6 +20,7 @@
+   @blocker "Plan the cobalt expedition"
+   @other "Water the plants"
+   @editing "Pay the electricity bill"
++  @refused "Unable to switch TODO: editing in progress"
+ 
+   setup_all do
+     {:ok, _apps} = Application.ensure_all_started(:todo_me)
+@@ -96,6 +99,11 @@
+     assert AppReset.view().editing?, "the refused Save closed the editor"
+   end
+ 
++  # The status bar's right-hand line, for a failure message.
++  defp bar_line do
++    Enum.filter(ScenicMcp.Query.rendered_text_list(), &(&1 =~ ~r/^(! |Unable)/))
++  end
++
+   spex "A refusal clears when you move on",
+     description: "a refused pick's red line goes once another TODO opens or the pane shuts",
+     tags: [:links, :details, :status_bar] do
+@@ -180,5 +188,36 @@
+         {:ok, context}
+       end
+     end
++
++    scenario "a refused switch says so over a refused Save (B-294)" do
++      given_ "a blank-title Save was refused, a second ago", context do
++        refuse_a_blank_title!()
++        assert AppReset.wait_for_text_matching?(~r/^! Title can't be blank/)
++        Process.sleep(1_200)
++        {:ok, Map.put(context, :editing, AppReset.todo!(@editing))}
++      end
++
++      when_ "\"#{@other}\"'s row is pressed", context do
++        AppReset.click_todo!(@other)
++        {:ok, context}
++      end
++
++      then_ "the switch is refused, and the line says why", context do
++        assert AppReset.wait_for_text_matching?(~r/^#{@refused}/),
++               "the line still says #{inspect(bar_line())}"
++
++        view = AppReset.view()
++        assert view.selected_uuid == context.editing.uuid and view.editing?
++        {:ok, context}
++      end
++
++      and_ "the refused Save's line comes back when that one goes", context do
++        assert AppReset.wait_for_text_matching?(~r/^! Title can't be blank/, 6_000),
++               "the line says #{inspect(bar_line())}"
++
++        assert AppReset.todos().last_error =~ "blank"
++        {:ok, context}
++      end
++    end
+   end
+ end

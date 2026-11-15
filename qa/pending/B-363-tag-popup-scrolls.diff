@@ -1,0 +1,202 @@
+diff --git a/lib/gui/components/tools_bar.ex b/lib/gui/components/tools_bar.ex
+index 5d420a9..3463e2e 100644
+--- a/lib/gui/components/tools_bar.ex
++++ b/lib/gui/components/tools_bar.ex
+@@ -89,6 +89,8 @@ defmodule TodoMe.GUI.Components.ToolsBar do
+   @dropdowns [:filter_select, :sort_select, :view_select]
+ 
+   @search_width 260
++  # The search popup's rows at a time; a longer `tag:` list scrolls (QA B-363).
++  @popup_rows 8
+   @dropdown_width 220
+   @view_width 130
+   @button_width 120
+@@ -150,6 +152,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
+       # The popup row Down/Up has highlighted, or nil for the typed text.
+       # Tab and Enter complete it (QA B-060).
+       suggest_index: nil,
++      # The first popup row drawn: the popup shows `@popup_rows` at a time
++      # and the wheel or Down/Up past its edge moves it (QA B-363).
++      suggest_top: 0,
+       # True when the bar's text came from typing, false after a picked
+       # suggestion or a text the store sent: a typed space offers no facets,
+       # a picked value reopens them for the next token (QA B-136).
+@@ -274,7 +279,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
+ 
+         true ->
+           :ok = unrequest_input(scene, [:key])
+-          assign(scene, state: %{state | suggest_index: nil})
++          assign(scene, state: %{state | suggest_index: nil, suggest_top: 0})
+       end
+ 
+     state = scene.assigns.state
+@@ -455,6 +460,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
+       state
+       | bar_text: text,
+         suggest_index: nil,
++        suggest_top: 0,
+         typed?: state.typed? or text != state.bar_text,
+         facets?: state.facets? and text == state.bar_text
+     }
+@@ -762,20 +768,28 @@ defmodule TodoMe.GUI.Components.ToolsBar do
+         row_h = 26
+         width = 380
+         footer_h = 18
+-        rows_h = length(suggestions) * row_h
++        count = length(suggestions)
++        first = suggest_top(state.suggest_top, count)
++        shown = Enum.slice(suggestions, first, @popup_rows)
++        rows_h = length(shown) * row_h
+         height = rows_h + 4 + footer_h
+ 
++        # The wheel over the popup is its own: it scrolls a long `tag:` list
++        # and never the TODO list underneath, which requests the wheel for
++        # the whole window (QA B-363, as B-278 for the toolbar's lists).
+         graph
+         |> Scenic.Primitives.rect({width, height},
++          id: :bar_suggest_wheel,
+           fill: Theme.color(:panel),
+           stroke: {1, Theme.color(:accent)},
++          input: [:cursor_scroll],
+           translate: {x, top}
+         )
+         |> then(fn g ->
+-          suggestions
+-          |> Enum.with_index()
++          shown
++          |> Enum.with_index(first)
+           |> Enum.reduce(g, fn {{insert, label, hint}, index}, acc ->
+-            row_y = top + 2 + index * row_h
++            row_y = top + 2 + (index - first) * row_h
+             highlighted? = index == state.suggest_index
+ 
+             acc
+@@ -800,7 +814,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
+         # The popup says what Tab does, because only it knows Tab would do
+         # anything: the status bar can't tell an empty popup from a full one
+         # (QA B-162).
+-        |> Scenic.Primitives.text("tab complete    up/down choose",
++        |> Scenic.Primitives.text("tab complete    up/down choose" <> window_note(first, count),
+           font: Theme.font_name(),
+           font_size: Theme.font_size(:small),
+           fill: Theme.color(:text_muted),
+@@ -811,6 +825,15 @@ defmodule TodoMe.GUI.Components.ToolsBar do
+ 
+   defp bar_suggestions(graph, _state, _x, _top), do: graph
+ 
++  # The first row shown, kept so that a long list always fills the popup.
++  defp suggest_top(top, count), do: top |> min(count - @popup_rows) |> max(0)
++
++  # Which rows of how many, once the popup can't show them all.
++  defp window_note(_first, count) when count <= @popup_rows, do: ""
++
++  defp window_note(first, count),
++    do: "    #{first + 1}-#{first + @popup_rows} of #{count}"
++
+   # From the label's x (10 px in) to the hint's (110 px in), or to 10 px
+   # short of the popup's right edge.
+   defp label_room("", width), do: width - 20
+@@ -830,7 +853,8 @@ defmodule TodoMe.GUI.Components.ToolsBar do
+   # A keyboard completion, Tab or Enter: the field keeps the focus, so there
+   # is no blur to undo, unlike a click on a row.
+   defp complete_suggestion(scene, {:add_filter, _label, _hint}),
+-    do: rerender(scene, %{scene.assigns.state | facets?: true, suggest_index: nil})
++    do:
++      rerender(scene, %{scene.assigns.state | facets?: true, suggest_index: nil, suggest_top: 0})
+ 
+   defp complete_suggestion(scene, {insert, _label, _hint}) do
+     state = scene.assigns.state
+@@ -841,6 +865,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
+       state
+       | bar_text: completed,
+         suggest_index: nil,
++        suggest_top: 0,
+         typed?: false,
+         facets?: false
+     })
+@@ -863,9 +888,18 @@ defmodule TodoMe.GUI.Components.ToolsBar do
+ 
+     if index == state.suggest_index,
+       do: scene,
+-      else: rerender(scene, %{state | suggest_index: index})
++      else: rerender(scene, %{state | suggest_index: index, suggest_top: follow(state, index)})
+   end
+ 
++  # The window moves just enough to keep the highlighted row in it.
++  defp follow(%{suggest_top: top}, nil), do: top
++  defp follow(%{suggest_top: top}, index) when index < top, do: index
++
++  defp follow(%{suggest_top: top}, index) when index >= top + @popup_rows,
++    do: index - @popup_rows + 1
++
++  defp follow(%{suggest_top: top}, _index), do: top
++
+   defp suggestion_hint(graph, "", _x, _y), do: graph
+ 
+   defp suggestion_hint(graph, hint, x, y) do
+@@ -975,7 +1009,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
+ 
+     {:noreply,
+      scene
+-     |> rerender(%{state | facets?: true, suggest_index: nil})
++     |> rerender(%{state | facets?: true, suggest_index: nil, suggest_top: 0})
+      |> Dropdown.hold_after_pick(coords)}
+   end
+ 
+@@ -1000,6 +1034,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
+        state
+        | bar_text: completed,
+          suggest_index: nil,
++         suggest_top: 0,
+          typed?: false,
+          facets?: false
+      })
+@@ -1138,6 +1173,23 @@ defmodule TodoMe.GUI.Components.ToolsBar do
+     {:noreply, scene}
+   end
+ 
++  # Scenic's wheel is positive-up: up shows earlier rows, a row a notch.
++  def handle_input(
++        {:cursor_scroll, {{_dx, dy}, _coords}},
++        :bar_suggest_wheel,
++        %{assigns: %{state: %{open_dropdown: nil, menu_open?: false} = state}} = scene
++      )
++      when dy != 0 do
++    count = length(suggestions(state))
++    first = suggest_top(state.suggest_top, count)
++    rows = if dy > 0, do: -max(round(dy), 1), else: max(round(-dy), 1)
++    top = suggest_top(first + rows, count)
++
++    if top == first,
++      do: {:noreply, scene},
++      else: {:noreply, rerender(scene, %{state | suggest_top: top})}
++  end
++
+   def handle_input(_input, _context, scene), do: {:noreply, scene}
+ 
+   # The wheel is captured with the pointer and dropped by the catch-all: no
+--- a/lib/core/query_lang.ex
++++ b/lib/core/query_lang.ex
+@@ -103,6 +103,8 @@
+   Two stages, like the tags field: a bare fragment offers facets; a
+   `facet:partial` fragment offers that facet's values, narrowed. `vocab` is
+   `%{tags: [...]}` — the live tag vocabulary is the only dynamic part.
++  Facets stop at eight rows; `tag:` offers every label it matches, which
++  the popup scrolls through (QA B-363).
+ 
+   `typed?: true` says the text was typed rather than completed: a typed
+   space ends a term, and the facets would only cover the results it found
+@@ -128,12 +130,11 @@
+ 
+     case String.split(fragment, ":", parts: 2) do
+       [facet, partial] -> value_suggestions(String.downcase(facet), partial, vocab)
+-      [bare] -> facet_suggestions(bare)
++      [bare] -> bare |> facet_suggestions() |> Enum.take(8)
+     end
+     # A token typed in full has nothing left to complete (QA B-079), in
+     # whatever case or quoting the parser reads it (QA B-358).
+     |> Enum.reject(fn {insert, _label, _hint} -> insert in [fragment, typed_value(fragment)] end)
+-    |> Enum.take(8)
+   end
+ 
+   # A `facet:value` fragment as its suggestion would read: the parser

@@ -1,0 +1,60 @@
+Q-072 (shift 20261018-130001), proposed, NOT applied: a legacy week plan
+counts for `today` and an exact day on every day of its Sunday-to-Saturday
+span, as This week / This month already do (QA B-365). Today it matches
+`date:today` / `planned:today` only on its Sunday, and `planned:<day>`
+only for the Sunday.
+Verified in a /tmp copy (shift 20261018-130001): the test red on today's code
+(planned:<Tuesday> -> []), then test/core 269/269 with the fix.
+Apply from the repo root: patch -p1 < qa/patches/q072_week_plan_day_match.patch
+
+--- a/lib/core/query_lang.ex
++++ b/lib/core/query_lang.ex
+@@ -388,9 +388,11 @@
+   end
+ 
+   # A plan's range is its whole span, so a week plan that began last month
+-  # is in This month (QA B-365).
++  # is in This month (QA B-365), and one for this week is planned today on
++  # each of its days, not only its Sunday (QA Q-072).
+   defp matches?({:date, :planned, range}, tidbit, _parents)
+-       when range in [:this_week, :this_month] do
++       when range in [:this_week, :this_month, :today] or
++              (is_tuple(range) and tuple_size(range) == 2 and elem(range, 0) == :on) do
+     case Dates.planned_span(tidbit) do
+       nil -> false
+       span -> Dates.overlaps?(span, range_of(range))
+@@ -485,6 +487,8 @@
+ 
+   defp range_of(:this_week), do: Dates.week_range()
+   defp range_of(:this_month), do: Dates.month_range()
++  defp range_of(:today), do: %{start: TodoMe.Core.Clock.today(), end: TodoMe.Core.Clock.today()}
++  defp range_of({:on, day}), do: %{start: day, end: day}
+ 
+   # `Dates` ranges are `%{start:, end:}` maps.
+   defp in_range?(date, %{start: first, end: last}) do
+--- a/test/core/query_lang_test.exs
++++ b/test/core/query_lang_test.exs
+@@ -293,6 +293,23 @@
+     assert titles(TodoMe.Core.Query.apply(todos, :this_month)) == ["week of the 1st"]
+   end
+ 
++  # A week plan is planned on each of its days (QA Q-072).
++  test "a week plan is planned today, and on each day of its week" do
++    today = TodoMe.Core.Clock.today()
++    sunday = Date.beginning_of_week(today, :sunday)
++    week = &%{"the_week_beginning_on" => Date.to_iso8601(&1)}
++
++    todos = [
++      todo("this week", %{planned: week.(sunday)}),
++      todo("last week", %{planned: week.(Date.add(sunday, -7))})
++    ]
++
++    assert titles(run(todos, "date:today")) == ["this week"]
++    assert titles(run(todos, "planned:today")) == ["this week"]
++    tuesday = Date.to_iso8601(Date.add(sunday, 2))
++    assert titles(run(todos, "planned:" <> tuesday)) == ["this week"]
++  end
++
+   # This month holds today's plan, and the day-10 due date when the month
+   # reaches that far; the day-40 one never fits.
+   defp month_titles(today, past) do

@@ -1,0 +1,28 @@
+--- a/lib/core/validate.ex
++++ b/lib/core/validate.ex
+@@ -2,15 +2,23 @@
+   @moduledoc "Validation at GUI choreography boundaries."
+ 
+   def new_todo_form(%{title: title}) when is_binary(title) do
+-    if String.trim(title) == "", do: {:error, "Title is required"}, else: :ok
++    if blank?(title), do: {:error, "Title is required"}, else: :ok
+   end
+ 
+   @doc """
++  Nothing a reader could see: whitespace, or only format characters such as
++  a zero-width space, a direction mark or a BOM, which `String.trim/1` keeps
++  (QA B-226).
++  """
++  def blank?(text) when is_binary(text), do: Regex.match?(~r/^[\s\p{Cf}]*$/u, text)
++
++  @doc """
+   A title as stored: one line, trimmed. A newline pasted into the one-line
+   title field becomes a space, with the whitespace around it (QA B-071).
+   """
+   def title(title) when is_binary(title) do
+-    title |> one_line() |> String.trim()
++    trimmed = title |> one_line() |> String.trim()
++    if blank?(trimmed), do: "", else: trimmed
+   end
+ 
+   @doc """

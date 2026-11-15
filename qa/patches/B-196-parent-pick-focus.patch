@@ -1,0 +1,140 @@
+--- a/lib/gui/radix_cache/view_store.ex
++++ b/lib/gui/radix_cache/view_store.ex
+@@ -59,7 +59,7 @@
+   }
+ 
+   @dialogs [:new_todo, :help, :confirm_delete]
+-  @focuses [:list, :search, :details, :dialog, :subtask]
++  @focuses [:list, :search, :details, :dialog, :subtask, :parent_pick]
+ 
+   def start_link(_opts), do: GenServer.start_link(__MODULE__, :ok, name: __MODULE__)
+ 
+@@ -234,7 +234,12 @@
+ 
+   def handle_cast(:close_details, state) do
+     view = %{state.view | selected_uuid: nil, editing?: false, pane_unsaved?: false}
+-    view = if state.view.focus in [:details, :subtask], do: %{view | focus: :list}, else: view
++
++    view =
++      if state.view.focus in [:details, :subtask, :parent_pick],
++        do: %{view | focus: :list},
++        else: view
++
+     {:noreply, publish(state, view)}
+   end
+ 
+--- a/lib/gui/keymap.ex
++++ b/lib/gui/keymap.ex
+@@ -121,9 +121,10 @@
+     end
+   end
+ 
+-  # The search bar, the subtask field, the details editor and the New TODO
+-  # dialog are where text is typed.
++  # The search bar, the pane's two fields (New subtask…, make subtask of…),
++  # the details editor and the New TODO dialog are where text is typed.
+   defp typing?(context) do
+-    context.focus in [:search, :subtask] or context.editing? or context.dialog == :new_todo
++    context.focus in [:search, :subtask, :parent_pick] or context.editing? or
++      context.dialog == :new_todo
+   end
+ end
+--- a/lib/gui/commands.ex
++++ b/lib/gui/commands.ex
+@@ -349,6 +349,7 @@
+   def actions(:escape, %{editing?: true}), do: []
+   def actions(:escape, %{focus: :search}), do: [{ViewStore, :set_focus, [:list]}]
+   def actions(:escape, %{focus: :subtask}), do: [{ViewStore, :set_focus, [:list]}]
++  def actions(:escape, %{focus: :parent_pick}), do: [{ViewStore, :set_focus, [:list]}]
+ 
+   def actions(:escape, %{selected_uuid: uuid}) when is_binary(uuid),
+     do: [{ViewStore, :close_details, []}]
+--- a/lib/gui/scenes/root/root_scene.ex
++++ b/lib/gui/scenes/root/root_scene.ex
+@@ -204,6 +204,10 @@
+   defp blur(scene, :search), do: Scenic.Scene.put_child(scene, :tools_bar, :blur_search)
+   defp blur(scene, :details), do: Scenic.Scene.put_child(scene, :details_pane, :blur)
+   defp blur(scene, :subtask), do: Scenic.Scene.put_child(scene, :details_pane, :blur_subtask)
++
++  defp blur(scene, :parent_pick),
++    do: Scenic.Scene.put_child(scene, :details_pane, :blur_parent_pick)
++
+   defp blur(_scene, _other), do: :ok
+ 
+   defp render_snapshot(scene, new_state) do
+--- a/lib/gui/components/status_bar.ex
++++ b/lib/gui/components/status_bar.ex
+@@ -182,6 +182,8 @@
+   # that still act there (QA B-009).
+   defp hints(%{editing?: true}), do: "ctrl+s save    esc cancel"
+   defp hints(%{focus: :subtask}), do: "enter add    esc back"
++  # Enter takes the first TODO listed; Esc empties the field (QA B-196).
++  defp hints(%{focus: :parent_pick}), do: "enter move under first    esc clear"
+   defp hints(%{focus: :details}), do: "e edit    esc close"
+ 
+   defp hints(%{mode: :kanban}),
+--- a/lib/gui/components/todo_details_pane.ex
++++ b/lib/gui/components/todo_details_pane.ex
+@@ -272,7 +272,7 @@
+ 
+   def handle_info(:keep_picking_parent, %{assigns: %{state: state}} = scene) do
+     if not state.view.editing? and String.trim(state.parent_query) != "" do
+-      ViewStore.set_focus(:subtask)
++      ViewStore.set_focus(:parent_pick)
+       Scenic.Scene.put_child(scene, :parent_pick_field, :focus)
+     end
+ 
+@@ -406,6 +406,11 @@
+     {:noreply, scene}
+   end
+ 
++  def handle_put(:blur_parent_pick, scene) do
++    Scenic.Scene.put_child(scene, :parent_pick_field, :blur)
++    {:noreply, scene}
++  end
++
+   def handle_put(_other, scene), do: {:noreply, scene}
+ 
+   @impl GenServer
+@@ -764,14 +769,16 @@
+     {:halt, rerender(scene, %{scene.assigns.state | parent_query: flat})}
+   end
+ 
++  # A focus of its own: the status bar's hint is chosen by focus, and this
++  # field's Enter and Esc are not New subtask…'s (QA B-196).
+   def handle_event({:focus_gained, :parent_pick_field}, _from, scene) do
+-    ViewStore.set_focus(:subtask)
++    ViewStore.set_focus(:parent_pick)
+     Scenic.Scene.put_child(scene, :parent_pick_field, :focus)
+     {:halt, scene}
+   end
+ 
+   def handle_event({:focus_lost, :parent_pick_field}, _from, scene) do
+-    ViewStore.release_focus(:subtask)
++    ViewStore.release_focus(:parent_pick)
+     Scenic.Scene.put_child(scene, :parent_pick_field, :blur)
+     {:halt, scene}
+   end
+--- a/test/gui/keymap_test.exs
++++ b/test/gui/keymap_test.exs
+@@ -408,6 +408,7 @@
+       typing = [
+         ctx(%{focus: :search}),
+         ctx(%{focus: :subtask, selected_uuid: "todo-1"}),
++        ctx(%{focus: :parent_pick, selected_uuid: "todo-1"}),
+         ctx(%{focus: :details, selected_uuid: "todo-1", editing?: true}),
+         ctx(%{focus: :dialog, dialog: :new_todo})
+       ]
+@@ -442,6 +443,12 @@
+       assert Keymap.translate(press(:key_esc), ctx(%{focus: :subtask, selected_uuid: "todo-1"})) ==
+                [{ViewStore, :set_focus, [:list]}]
+ 
++      # So does make subtask of…, which has a focus of its own (QA B-196).
++      assert Keymap.translate(
++               press(:key_esc),
++               ctx(%{focus: :parent_pick, selected_uuid: "todo-1"})
++             ) == [{ViewStore, :set_focus, [:list]}]
++
+       # The editor's fields: the pane cancels, after closing the label band (QA B-139).
+       editing = ctx(%{focus: :details, selected_uuid: "todo-1", editing?: true})
+       assert Keymap.translate(press(:key_esc), editing) == []

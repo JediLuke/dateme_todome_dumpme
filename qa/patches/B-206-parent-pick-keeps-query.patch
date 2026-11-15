@@ -1,0 +1,67 @@
+--- lib/gui/components/todo_details_pane.ex	2026-10-15 11:12:45.162418846 +0800
++++ /tmp/qa_pane_b206.ex	2026-10-15 11:14:37.504963356 +0800
+@@ -113,6 +113,10 @@
+       # What a resize rebuilds the editor fields with: their own text, caret
+       # and keyboard, not `field_seed`'s opening texts (QA B-203).
+       field_text: %{},
++      # The same for "make subtask of…", whose width follows the pane's: a
++      # resize re-inits it, and its query vanished while the candidates
++      # stayed up (QA B-206). Kept until another TODO opens.
++      parent_field_text: %{},
+       open_dropdown: nil,
+       hover: nil,
+       editor_field: :title_editor,
+@@ -228,6 +232,7 @@
+               history_offset: 0,
+               subtask_text: "",
+               parent_query: "",
++              parent_field_text: %{},
+               link_query: nil
+           },
+           else: state
+@@ -1325,7 +1330,8 @@
+     %{state | field_text: live}
+   end
+ 
+-  defp reseed_fields(_scene, state), do: state
++  defp reseed_fields(scene, state),
++    do: %{state | parent_field_text: FieldText.live(scene, :parent_pick_field)}
+ 
+   defp add_tag(scene, tag) do
+     state = scene.assigns.state
+@@ -1386,7 +1392,7 @@
+   # Both pickers, in every branch, always — a branch that omitted them would
+   # stop their processes (Scenic diffs children by name) and reintroduce the
+   # init-race crash. Hidden means parked off-screen, never absent.
+-  defp pickers(graph, todo, show_pickers?, frame) do
++  defp pickers(graph, todo, show_pickers?, frame, parent_live \\ %{}) do
+     pad = Theme.space(:lg)
+     control_h = Theme.height(:control)
+     {dx, dy} = if show_pickers?, do: {0, 0}, else: {@parked, @parked}
+@@ -1462,7 +1468,8 @@
+         placeholder: "\u21b3 make subtask of\u2026",
+         font: Theme.font(Theme.font_size(:small)),
+         colors: Theme.field_colors(:sunken)
+-      },
++      }
++      |> Map.merge(parent_live),
+       id: :parent_pick_field,
+       translate: parent_at
+     )
+@@ -1565,7 +1572,7 @@
+     |> close_button(frame)
+     # Near-last so an open calendar draws over the body and the timeline; the
+     # dropdown overlay stays absolutely last per `Dropdown`'s contract.
+-    |> pickers(todo, true, frame)
++    |> pickers(todo, true, frame, state.parent_field_text)
+     |> Dropdown.draw_overlay(open_dropdown_opts(state, todo))
+   end
+ 
+@@ -2705,6 +2712,6 @@
+     # a press on a label drawn under Cancel pressed Cancel (QA B-142).
+     |> TagEditor.draw_band(state, draft.tags, editor_tag_geometry(state), {pad, tags_y})
+     |> link_choices_box(state, todo, pad, tags_y + editor_tag_geometry(state).band_dy, width)
+-    |> pickers(todo, false, frame)
++    |> pickers(todo, false, frame, state.parent_field_text)
+   end
+ end

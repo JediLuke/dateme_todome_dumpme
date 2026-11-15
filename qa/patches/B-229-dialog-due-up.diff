@@ -1,0 +1,27 @@
+--- a/lib/gui/components/new_todo_dialog.ex
++++ b/lib/gui/components/new_todo_dialog.ex
+@@ -1103,6 +1103,14 @@
+       )
+   end
+ 
++  # The calendar (286 px, plus its 2 px gap) opens upward, over the panel's
++  # own description and tags, when it would run past the window's foot: any
++  # window under about 970 px tall, since the panel is centred (QA B-229).
++  defp due_direction(frame, bounds) do
++    {_width, height} = frame.size.box
++    if bounds.y + controls_y(frame) + 34 + 288 > height, do: :up, else: :down
++  end
++
+   # ── submit ────────────────────────────────────────────────────────────────
+ 
+   # Every other way out (Esc, a click outside, a view switch) parks the
+@@ -1386,7 +1394,8 @@
+         selected: draft.due_date,
+         placeholder: "Due date",
+         # The calendar marks the Settings zone's today, not UTC's (QA B-096).
+-        today: &TodoMe.Core.Clock.today/0
++        today: &TodoMe.Core.Clock.today/0,
++        direction: due_direction(frame, bounds)
+       },
+       id: :dialog_due_date,
+       translate: {x + 360, bounds.y + controls_y(frame)}
