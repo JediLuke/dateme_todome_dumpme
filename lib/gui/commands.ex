@@ -468,7 +468,7 @@ defmodule TodoMe.GUI.Commands do
 
   @doc """
   What completing `uuid` does, for every route that completes a TODO: the
-  list's space and checkbox, the board's checkbox, the details pane's Complete
+  list's space and checkbox, the board's checkbox (both through `tick/3`), the details pane's Complete
   and its subtask rows, and the TODO menu.
 
   A TODO that is not done yet and still has open subtasks, at any depth,
@@ -480,6 +480,23 @@ defmodule TodoMe.GUI.Commands do
     if finishes_open_work?(all, uuid),
       do: [{ViewStore, :confirm_complete, [uuid]}],
       else: [{TodoStore, :toggle_complete, [uuid]}]
+  end
+
+  @doc """
+  What a press on a TODO's checkbox does, in the list and on the board: it
+  completes the TODO as `complete/2` does, and, with no TODO open in the
+  pane, first moves the cursor onto it, as a click on the row would (but
+  opens nothing). The cursor stayed where it was, often on a row scrolled
+  out of sight, so the next `space` completed a TODO the user couldn't see
+  (QA F-001, T-52). With a TODO open the cursor is that TODO (Q-027), and
+  the tick leaves it there. The ticked row is under the pointer, so the
+  move scrolls nothing (QA B-164).
+  """
+  def tick(all, view, uuid) when is_binary(uuid) do
+    cursor =
+      if is_nil(Map.get(view, :selected_uuid)), do: [{TodoStore, :set_cursor, [uuid]}], else: []
+
+    cursor ++ complete(all, uuid)
   end
 
   @doc """
