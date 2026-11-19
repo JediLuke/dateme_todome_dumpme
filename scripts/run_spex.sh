@@ -29,4 +29,18 @@ if [ "${TODOME_LOCAL_DEPS:-}" != 1 ] && [ "${TODOME_LOCAL_DEPS:-}" != true ] &&
 fi
 
 JSONL="${SPEX_JSONL:-/tmp/todome_spex_failures_$(date +%Y%m%d_%H%M%S).jsonl}"
-MIX_ENV=test SCENIC_LOCAL_TARGET=glfw mix spex --jsonl="$JSONL" "$@"
+
+# One time limit for every spex, here rather than a tag in each file. Each
+# `spex` block is one ExUnit test, whose default limit is 60 s, and the slowest
+# known (58, nine scenarios in one block) takes about 59 s alone on a quiet
+# machine: the night run, sharing the machine, timed it out (T-65). Three
+# minutes is three times that. A spex that hangs is still stopped, after
+# SPEX_TIMEOUT_MS. The run ends by listing its SPEX_SLOWEST slowest tests with
+# their times, so each log says which are nearest the limit (T-66). That list
+# comes from TodoMe.TestHelpers.SlowestSpex, not `mix spex --slowest`: ExUnit's
+# slowest option turns on trace mode, which lifts every time limit.
+export SPEX_SLOWEST="${SPEX_SLOWEST:-15}"
+SPEX_TIMEOUT_MS="${SPEX_TIMEOUT_MS:-180000}"
+
+MIX_ENV=test SCENIC_LOCAL_TARGET=glfw mix spex --jsonl="$JSONL" --timeout "$SPEX_TIMEOUT_MS" \
+  --formatter ExUnit.CLIFormatter --formatter TodoMe.TestHelpers.SlowestSpex "$@"
