@@ -279,7 +279,8 @@ defmodule TodoMe.GUI.Components.TodoListPane do
   # a row that acts on release never hears about the click. `todo_app`'s root
   # scene matches the press for the same reason. Acting on press is also what
   # a list feels like.
-  # A checkbox completes its row and nothing else; like the caret below, its
+  # A checkbox completes its row and, with the pane shut, takes the cursor
+  # there too (`Commands.tick/3`, QA F-001); like the caret below, its
   # press blurred the field being typed in (QA B-182). A confirm it opens
   # (open subtasks) keeps the keyboard: `:open_held` skips a dialog.
   # A double-click's second press reopened what its first had completed
@@ -291,7 +292,8 @@ defmodule TodoMe.GUI.Components.TodoListPane do
     now = System.monotonic_time(:millisecond)
 
     unless second_press?(scene.assigns[:last_check], uuid, coords, now),
-      do: Commands.run(Commands.complete(scene.assigns.state.todos.all, uuid))
+      do:
+        Commands.run(Commands.tick(scene.assigns.state.todos.all, scene.assigns.state.view, uuid))
 
     ViewStore.keep_typing()
     {:noreply, assign(scene, last_check: {uuid, coords, now})}

@@ -315,6 +315,37 @@ defmodule TodoMe.GUI.KeymapTest do
                [{ViewStore, :confirm_complete, [parent.uuid]}]
     end
 
+    # QA F-001 (T-52): the tick left the cursor on a row out of sight, and
+    # the next space completed that one.
+    test "a checkbox tick with the pane shut takes the cursor to the ticked TODO" do
+      todo = TidBitFactory.build(%{title: "ticked"})
+
+      assert Commands.tick([todo], %{selected_uuid: nil}, todo.uuid) ==
+               [{TodoStore, :set_cursor, [todo.uuid]}, {TodoStore, :toggle_complete, [todo.uuid]}]
+
+      # A view snapshot that hasn't arrived yet is a shut pane.
+      assert Commands.tick([todo], %{}, todo.uuid) ==
+               [{TodoStore, :set_cursor, [todo.uuid]}, {TodoStore, :toggle_complete, [todo.uuid]}]
+    end
+
+    test "a checkbox tick with a TODO open leaves the cursor on the open TODO" do
+      todo = TidBitFactory.build(%{title: "ticked"})
+
+      assert Commands.tick([todo], %{selected_uuid: "todo-1"}, todo.uuid) ==
+               [{TodoStore, :toggle_complete, [todo.uuid]}]
+    end
+
+    test "a tick that asks first still takes the cursor to the TODO it asks about" do
+      parent = TidBitFactory.build(%{title: "parent"})
+      open = subtask(parent, "open child", nil)
+
+      assert Commands.tick([parent, open], %{selected_uuid: nil}, parent.uuid) ==
+               [
+                 {TodoStore, :set_cursor, [parent.uuid]},
+                 {ViewStore, :confirm_complete, [parent.uuid]}
+               ]
+    end
+
     test "with every subtask done or cancelled, or when reopening, nothing asks" do
       parent = TidBitFactory.build(%{title: "parent"})
       finished = [subtask(parent, "a", "done"), subtask(parent, "b", "cancelled")]

@@ -130,6 +130,9 @@ defmodule TodoMe.GUI.Components.KanbanPane do
 
   @impl Scenic.Scene
   # The checkbox is still an immediate action: nobody drags by the checkbox.
+  # With the pane shut it takes the cursor to its card (`Commands.tick/3`):
+  # it went to row 1 of the store's order, a card in another column, and the
+  # next `space` changed that card's status (QA F-001).
   # Its press blurred the field being typed in, which gets the keyboard back
   # (QA B-182). A double-click's second press is held off for
   # `@double_click_ms`, as the list's is: it reopened the TODO, or, once the
@@ -139,7 +142,8 @@ defmodule TodoMe.GUI.Components.KanbanPane do
     now = System.monotonic_time(:millisecond)
 
     unless second_press?(scene.assigns[:last_check], uuid, coords, now),
-      do: Commands.run(Commands.complete(scene.assigns.state.todos.all, uuid))
+      do:
+        Commands.run(Commands.tick(scene.assigns.state.todos.all, scene.assigns.state.view, uuid))
 
     ViewStore.keep_typing()
     {:noreply, assign(scene, last_check: {uuid, coords, now})}
