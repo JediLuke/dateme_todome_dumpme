@@ -118,20 +118,28 @@ defmodule TodoMe.WrittenOutCursorStepsOnSpex do
             context do
         write = complete_and_close!("Write TodoMe spex")
         old_idea = AppReset.todo!("Old idea").uuid
+        place = Enum.find_index(AppReset.todos().visible, &(&1.uuid == old_idea))
         AppReset.click_checkbox!("Old idea")
 
         assert AppReset.wait_for_todos(fn todos ->
                  not Enum.any?(todos.visible, &(&1.uuid == old_idea))
                end)
 
-        {:ok, Map.put(context, :write, write)}
+        {:ok, Map.merge(context, %{write: write, place: place})}
       end
 
-      then_ "the cursor lands on the row that took its place, not on row 1", context do
-        read = AppReset.todo!("Read Widgex guide").uuid
-        cursor = AppReset.todos().cursor
-        title = Enum.find(AppReset.todos().all, &(&1.uuid == cursor)).title
-        assert cursor == read, "the tick sent the cursor to #{inspect(title)}"
+      # Since T-52 (QA F-001) a tick takes the cursor to the ticked row, so
+      # "Old idea", ticked out of the list, is the hidden cursor that steps
+      # on: to the row that took its place under the pointer. Before T-52
+      # the cursor stayed on "Write TodoMe spex" and stepped on from there.
+      then_ "the cursor lands on the row that took the ticked row's place, not on row 1",
+            context do
+        todos = AppReset.todos()
+        visible = todos.visible
+        expected = Enum.at(visible, min(context.place, length(visible) - 1)).uuid
+        title = Enum.find(todos.all, &(&1.uuid == todos.cursor)).title
+        assert todos.cursor == expected, "the tick sent the cursor to #{inspect(title)}"
+        refute todos.cursor == hd(visible).uuid, "the tick sent the cursor to row 1"
         {:ok, context}
       end
     end
