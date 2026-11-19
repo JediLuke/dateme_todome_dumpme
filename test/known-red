@@ -1,0 +1,5 @@
+# Tests that were already red on the integration branch, so the gate fails
+# only on NEW failures. One per line: a unit test as path:line, or a spex
+# file; then the ticket and the reason. Remove a line in the same branch that
+# makes its test pass (the gate says when one does). Never add a line to get
+# a branch green: a test goes on this list only when it is red on develop.
