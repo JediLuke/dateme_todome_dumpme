@@ -25,7 +25,11 @@ bin/todome -f                      # run it
 ```
 
 Set `TODOME_LOCAL_DEPS=1` to build against the sibling constellation
-checkouts instead of the pinned revisions.
+checkouts instead of the pinned revisions. calendex is pinned by revision
+from its local repository, `/home/jedi/workbench/flx/calendex`;
+`CALENDEX_PATH=<dir>` (or `TODOME_LOCAL_DEPS=1`) builds against a working
+copy instead. Moving its pin is `mix.exs` plus
+`MIX_ENV=test mix deps.update calendex`.
 
 ## State architecture rules
 

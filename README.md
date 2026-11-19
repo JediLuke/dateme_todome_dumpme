@@ -26,6 +26,11 @@ memelex is a path dependency because the required revision is unpublished;
 everything else is a pinned git revision. `TODOME_LOCAL_DEPS=1` builds against
 the sibling constellation checkouts instead.
 
+calendex, the calendar component, lives in `/home/jedi/workbench/flx/calendex`.
+It has no GitHub remote, so its pinned revision is fetched from that local
+repository. `CALENDEX_PATH=<dir>` builds against a working copy instead, and
+`TODOME_LOCAL_DEPS=1` uses `/home/jedi/workbench/flx/calendex` as it stands.
+
 ## Keys
 
 | | |

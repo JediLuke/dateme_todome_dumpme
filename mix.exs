@@ -70,7 +70,7 @@ defmodule TodoMe.MixProject do
       # It is booted explicitly by TodoMe after embedding configuration is set.
       {:memelex, path: memelex_path(), runtime: false, override: true},
       # The embeddable calendar, developed alongside TodoMe — its first host.
-      {:calendex, path: calendex_path()},
+      calendex_dep("4ea4945d0c291da4959c774dcd452989216e9cb0"),
       {:event_bus, "~> 1.7.0"},
       {:elixir_uuid, "~> 1.2"},
       {:font_metrics, "~> 0.5"},
@@ -108,10 +108,24 @@ defmodule TodoMe.MixProject do
 
   defp memelex_path, do: Path.join(@deps_base, "memelex")
 
-  # calendex lives beside the workbench, not in the constellation backup —
-  # it is new, actively developed, and has no pinned revision yet.
-  defp calendex_path do
-    System.get_env("CALENDEX_PATH", Path.expand("../../calendex", __DIR__))
+  # calendex lives in its own repository, not in the constellation backup, and
+  # has no GitHub remote, so its pinned revision is fetched from that local
+  # repository. CALENDEX_PATH (or TODOME_LOCAL_DEPS=1) builds against a working
+  # copy instead. calendex pins its own scenic-widget-contrib; TodoMe's
+  # `override: true` above decides.
+  @calendex_repo "/home/jedi/workbench/flx/calendex"
+
+  defp calendex_dep(ref) do
+    path =
+      case System.get_env("CALENDEX_PATH") do
+        path when path in [nil, ""] ->
+          if System.get_env("TODOME_LOCAL_DEPS") in ["1", "true"], do: @calendex_repo
+
+        path ->
+          path
+      end
+
+    if path, do: {:calendex, path: path}, else: {:calendex, git: @calendex_repo, ref: ref}
   end
 
   defp constellation_dep(name, dir, git, ref, opts) do
