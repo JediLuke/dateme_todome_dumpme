@@ -1,10 +1,17 @@
-# The TodoMe QA loop
+# The TodoMe QA loop (retired)
 
-A cron job starts a headless Claude Code session (a *shift*) about every ten
-minutes. Each shift reads where the last one stopped and exercises the app
-like a human QA tester. It records what it finds and fixes it, each fix with
-a spex that drives the real gesture. Shifts never overlap, and nothing in
-this loop touches your real memex, your desktop or your clipboard.
+**This loop is retired.** Nothing runs it any more; these files are its
+archive. The work on TodoMe now comes from `~/workbench/todome-loop` (see
+its `README.md`), whose shifts work in their own clones and land reviewed
+work on `develop`.
+
+In October 2026, a cron job started a headless Claude Code
+session (a *shift*) about every ten minutes. Each shift read where the last
+one stopped and exercised the app like a human QA tester. It recorded what
+it found and fixed it, each fix with a spex that drove the real gesture.
+Shifts never overlapped, and nothing in the loop touched the real memex, the
+desktop or the clipboard. The driver, `bin/qa`, still works for driving a
+test build by hand.
 
 | File | What it is |
 |------|------------|
@@ -21,7 +28,7 @@ this loop touches your real memex, your desktop or your clipboard.
 | `lib/` | The QaDriver module (runs inside the test app), the X screen grabber, and `xclose.py` (the window's ×) |
 | `.runtime/` | Ignored by git: pids, app log, screenshots, shift transcripts, unpacked Xvfb/xclip |
 
-## Running it
+## How it was run
 
 ```sh
 crontab -e
@@ -37,8 +44,8 @@ Optional settings go on the cron line, before the command:
 
 Controlling it:
 
-- **Pause:** `echo "working on X myself" > qa/PAUSE`. Do this whenever you
-  are editing the repo yourself, because shifts edit the same tree.
+- **Pause:** `echo "working on X myself" > qa/PAUSE`. This was for whenever
+  you were editing the repo yourself, because its shifts edited the same tree.
 - **Resume:** `rm qa/PAUSE`.
 - **Watch:** `tail -f qa/.runtime/cron.log`. Each shift's closing summary is
   in `qa/.runtime/shifts/`. Full transcripts are in Claude Code's usual
