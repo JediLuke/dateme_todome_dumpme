@@ -87,6 +87,8 @@ checkouts instead of the pinned revisions.
   working cannot run before a test of the UI.
 - Tests must never fall back to the programmatic API to paper over a failed
   gesture.
+- `test/known-red` lists the tests already red on `develop`, so the gate fails
+  only on new failures. A fix removes its line; no branch adds one to go green.
 
 ## QA loop
 
