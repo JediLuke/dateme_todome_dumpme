@@ -92,10 +92,18 @@ checkouts instead of the pinned revisions.
 
 ## QA loop
 
-`qa/` holds an autonomous QA programme: cron starts a headless shift every
-~10 minutes that follows `qa/PROMPT.md`, drives a test-mode instance on a
-private Xvfb display through `qa/bin/qa`, and records its state in
-`qa/STATE.md`, `qa/BUGS.md`, `qa/CHARTERS.md` and `qa/QUESTIONS.md`. Unless
-`qa/PAUSE` exists, a shift may be editing this tree. See `qa/README.md`.
-`qa/bin/qa` is also the quickest way to drive the app by hand in a session:
-`qa/bin/qa up`, `type`, `key`, `click`, `shot`, `todos`.
+The work on TodoMe now comes from a loop that lives outside this repository,
+in `~/workbench/todome-loop` (its `README.md` says how it works). Its shifts
+work in their own clones and land reviewed work on `develop`; nothing edits
+this tree behind your back.
+
+`qa/` is the archive of the QA programme that came before it: `STATE.md` (its
+last baton and its environment notes), `BUGS.md` (every finding, with
+repros), `CHARTERS.md` (what was explored), `INVENTORY.md` (every control,
+key and rule, with file:line references), `QUESTIONS.md` (the owner's answers
+about behaviour), `INBOX.md` (the owner's requests), `LOG.md` (one entry per
+shift), `PROMPT.md` (the contract it ran under) and `patches/` (fixes
+proposed for the siblings). `qa/README.md` describes how it ran.
+
+The driver, `qa/bin/qa`, is still the quickest way to drive a test build by
+hand: `qa/bin/qa up`, `type`, `key`, `click`, `shot`, `todos`.
