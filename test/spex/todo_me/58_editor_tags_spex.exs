@@ -11,12 +11,10 @@ defmodule TodoMe.EditorTagsSpex do
   """
   use SexySpex
 
-  # The eight scenarios below are one `spex`, so ExUnit runs them as one test
-  # under its 60 s per-test limit, and alone they take about 59.6 s: any load
-  # on the machine timed the night run out (T-65). They are not split because
-  # they build on each other (the seventh needs the label the first stored)
-  # and ExUnit shuffles the tests inside a module.
-  @moduletag timeout: 180_000
+  # The nine scenarios below are one `spex`, so ExUnit runs them as one test
+  # (about 59.6 s alone). They are not split because they build on each other
+  # (the eighth needs the label the first stored) and ExUnit shuffles the tests
+  # inside a module. Its time limit is every spex's: scripts/run_spex.sh (T-66).
 
   alias ScenicMcp.Probes
   alias TodoMe.RadixCache.TodoStore
