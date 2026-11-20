@@ -141,17 +141,17 @@ defmodule TodoMe.TestHelpers.AppReset do
     ViewStore.sync()
   end
 
-  # Layout constants, mirroring TodoMe.GUI.Theme. Spex cannot read the theme —
-  # the boundary keeps `TodoMe.Core` and `TodoMe.GUI` private — and Scenic's
-  # semantic table reports a card's own translate rather than where it ended up
-  # on screen, so row positions are computed here. If the theme's row height
-  # changes, these clicks land on the wrong row and the spex say so loudly,
-  # which is the intended failure mode.
+  # Layout constants, mirroring TodoMe.GUI.Theme, for `row_point/1` and the
+  # sweeps below. Spex cannot read the theme — the boundary keeps
+  # `TodoMe.Core` and `TodoMe.GUI` private. `click_todo!/1` and
+  # `click_checkbox!/1` no longer use them: they press the row's own shapes
+  # through `element_rect!/1` (T-4), which carries the semantic bounds through
+  # the scene's transform. A spex still on `row_point/1` breaks when the
+  # theme's row height changes; prefer `element_point!/2`.
   @title_bar_height 56
   @tools_bar_height 52
   @row_height 56
   @row_gap 4
-  @checkbox_x 16
   @row_text_x 220
 
   # The list pane runs from below the tools bar to above the status bar.
@@ -191,20 +191,120 @@ defmodule TodoMe.TestHelpers.AppReset do
     {@row_text_x, y}
   end
 
-  @doc "Clicks the row showing `title`, by its position in the visible list."
+  @doc """
+  Clicks the row showing `title`: its card, found by the card's semantic id
+  (`{:todo_card, uuid}`), not by the row's place in the list (T-4).
+  """
   def click_todo!(title) do
-    {x, y} = row_point(visible_index!(title))
-    Probes.click(x, y)
+    press_element!({:todo_card, visible_todo!(title).uuid})
     Process.sleep(@settle_ms)
     :ok
   end
 
-  @doc "Ticks the completion checkbox on the row showing `title`."
+  @doc "Ticks the completion checkbox on the row showing `title`, by its id."
   def click_checkbox!(title) do
-    {_x, y} = row_point(visible_index!(title))
-    Probes.click(@checkbox_x, y)
+    press_element!({:todo_check, visible_todo!(title).uuid})
     Process.sleep(@settle_ms)
     :ok
+  end
+
+  @doc """
+  Presses a drawn element by its semantic id, at a fraction of its size
+  (`{0.5, 0.5}` is its centre). Returns the window point pressed.
+
+  For a shape that carries `id:`, wherever the layout has put it (T-4): the
+  spex says *what* it presses, and a redesign that moves the thing does not
+  break it.
+  """
+  def press_element!(id, fraction \\ {0.5, 0.5}) do
+    {x, y} = element_point!(id, fraction)
+    Probes.click(x, y)
+    {x, y}
+  end
+
+  @doc """
+  The window point at `{fx, fy}` of an element's own size, without pressing.
+  Fails if the element is not drawn, is drawn twice, or the point is outside
+  the window (a row scrolled out of its pane is a test's mistake, not a miss to
+  shrug off).
+  """
+  def element_point!(id, {fx, fy} \\ {0.5, 0.5}) do
+    {left, top, width, height} = element_rect!(id)
+    {x, y} = {left + width * fx, top + height * fy}
+    {:ok, %Scenic.ViewPort{size: {vw, vh}}} = Scenic.ViewPort.info(:main_viewport)
+
+    if x < 0 or y < 0 or x >= vw or y >= vh do
+      raise "#{inspect(id)} is at #{inspect({x, y})}, outside the #{vw}×#{vh} window"
+    end
+
+    {x, y}
+  end
+
+  @doc """
+  An element's rectangle in window coordinates, `{left, top, width, height}`,
+  from the semantic table: its own bounds carried through its scene's
+  transform. Only primitives with `id:` register; a component's bounds carry no
+  size, so this is for shapes.
+  """
+  def element_rect!(id, tries \\ 10) do
+    {:ok, viewport} = Scenic.ViewPort.info(:main_viewport)
+
+    rects =
+      viewport.semantic_table
+      |> :ets.tab2list()
+      |> Enum.filter(fn
+        # The table also holds a summary per scene (`elements`, `by_type`).
+        {_key, %{id: ^id, screen_bounds: %{}} = entry} -> not Map.get(entry, :hidden, false)
+        _other -> false
+      end)
+      |> Enum.map(fn {{scene, _entry_id}, entry} -> window_rect(viewport, scene, entry) end)
+      |> drop_detached()
+      |> Enum.filter(fn {left, top, _w, _h} -> left > -10_000 and top > -10_000 end)
+
+    case rects do
+      [rect] ->
+        rect
+
+      [] when tries > 0 ->
+        Process.sleep(100)
+        element_rect!(id, tries - 1)
+
+      [] ->
+        raise "#{inspect(id)} is not drawn"
+
+      several ->
+        raise "#{inspect(id)} is drawn #{length(several)} times: #{inspect(several)}"
+    end
+  end
+
+  # What `Scenic.ViewPort.Semantic.click_element/3` does to find its point:
+  # the semantic bounds are in the scene's frame. A scene with no transform is
+  # the root, or one no longer attached, whose entries outlive it.
+  defp window_rect(viewport, scene, %{screen_bounds: b}) do
+    case GenServer.call(viewport.pid, {:fetch_scene_tx, scene}) do
+      {:ok, tx} ->
+        {left, top} = Scenic.Math.Matrix.project_vector(tx, {b.left, b.top})
+
+        {right, bottom} =
+          Scenic.Math.Matrix.project_vector(tx, {b.left + b.width, b.top + b.height})
+
+        {:attached, {left, top, right - left, bottom - top}}
+
+      {:error, :not_found} ->
+        {:untransformed, {b.left, b.top, b.width, b.height}}
+    end
+  end
+
+  # The board's cards stay in the table while the list is shown (same ids,
+  # `{:todo_card, uuid}`), under a scene that has no transform any more. When
+  # any candidate's scene is attached, only those count.
+  defp drop_detached(candidates) do
+    attached = for {:attached, rect} <- candidates, do: rect
+    if attached == [], do: Enum.map(candidates, &elem(&1, 1)), else: attached
+  end
+
+  defp visible_todo!(title) do
+    Enum.at(TodoStore.sync().visible, visible_index!(title))
   end
 
   @doc """
