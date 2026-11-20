@@ -892,6 +892,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # keyboard. The field keeps an undo stack in `:direct` mode but binds the
   # keys only when `:store_backed`; `{:action, _}` is its own host API (QA
   # B-160). Not behind a confirm, which owns the keyboard (QA B-106).
+  # This clause stays, and the pane's fields are opened without contrib's
+  # `undo_keys`: it is what keeps undo off behind a confirm, after a blur
+  # and outside the editor (T-75). With both, one press would undo twice.
   def handle_input(
         {:key, {:key_z, 1, mods}},
         _context,
@@ -909,6 +912,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
 
   # Likewise in the subtask and make-subtask-of fields, whose
   # `text_changed` then updates the draft as typing does (QA B-228).
+  # Stays for the same reason as the clause above (T-75).
   def handle_input(
         {:key, {:key_z, 1, mods}},
         _context,

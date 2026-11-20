@@ -1149,11 +1149,18 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
 
   # Every other way out (Esc, a click outside, a view switch) parks the
   # draft for the next open; only Cancel and Create throw it away (QA Q-006).
-  defp discard_draft(scene),
-    do:
-      assign(scene,
-        state: %{scene.assigns.state | draft: @empty_draft, tag_text: "", parent_query: ""}
-      )
+  #
+  # The fields answer Ctrl+Z themselves (`undo_keys: true`), and they outlive
+  # a draft, so a thrown-away draft takes their history with it: otherwise
+  # Ctrl+Z in the next draft brought back the last TODO's title (T-75, old
+  # B-160). A parked draft keeps its history; it is the same draft.
+  defp discard_draft(scene) do
+    Enum.each(@text_fields, &Scenic.Scene.put_child(scene, &1, {:action, :clear_history}))
+
+    assign(scene,
+      state: %{scene.assigns.state | draft: @empty_draft, tag_text: "", parent_query: ""}
+    )
+  end
 
   # `ViewStore.discard_new_todo_draft/0` bumps the epoch: the reset path's
   # way to reach a draft that lives only here.
@@ -1349,6 +1356,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
         id: :title_field,
         mode: :single_line,
         input_mode: :direct,
+        undo_keys: true,
         initial_text: state.field_seed.title,
         font: Theme.font(Theme.font_size(:body)),
         colors: Theme.field_colors(:sunken)
@@ -1363,6 +1371,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
         frame: Widgex.Frame.new(%{pin: {0, 0}, size: {width, 96}}),
         id: :description_field,
         input_mode: :direct,
+        undo_keys: true,
         initial_text: state.field_seed.description,
         font: Theme.font(Theme.font_size(:body)),
         colors: Theme.field_colors(:sunken)
@@ -1378,6 +1387,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
         id: :tag_field,
         mode: :single_line,
         input_mode: :direct,
+        undo_keys: true,
         initial_text: "",
         font: Theme.font(Theme.font_size(:body)),
         colors: Theme.field_colors(:sunken)
@@ -1399,6 +1409,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
         id: :parent_field,
         mode: :single_line,
         input_mode: :direct,
+        undo_keys: true,
         initial_text: "",
         font: Theme.font(Theme.font_size(:body)),
         colors: Theme.field_colors(:sunken)
