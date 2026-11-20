@@ -311,13 +311,10 @@ defmodule TodoMe.DesignDisciplineTest do
     {:text_muted, :surface} => 4.39,
     {:text_muted, :surface_raised} => 3.94,
     {:text_muted, :card} => 3.02,
-    {:link, :card} => 4.03,
     {:overdue, :surface} => 3.67,
     {:overdue, :card} => 2.52,
-    {:warning, :card} => 3.92,
     {:success, :card} => 3.51,
-    {:error, :surface} => 4.2,
-    {:error, :card} => 2.89,
+    {:error, :panel} => 4.41,
     {:chip_text, {:priority, nil}} => 3.63
   }
   @mark_pinned %{

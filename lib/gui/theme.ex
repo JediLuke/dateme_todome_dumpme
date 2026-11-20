@@ -224,6 +224,7 @@ defmodule TodoMe.GUI.Theme do
   `{:status, status}`, `{:priority, priority}` or `:chip_text`.
   """
   def text_pairs do
+    # Body text and muted text go on every surface.
     for(
       fg <- [:text],
       bg <- [:chrome, :bar, :surface, :surface_raised, :panel, :card, :card_hover, :cursor],
@@ -234,10 +235,23 @@ defmodule TodoMe.GUI.Theme do
         bg <- [:chrome, :bar, :surface, :surface_raised, :panel, :card],
         do: {fg, bg}
       ) ++
-      for(bg <- [:surface, :panel, :card], do: {:link, bg}) ++
-      for(fg <- [:overdue, :warning, :success, :error], bg <- [:surface, :card], do: {fg, bg}) ++
-      for(p <- [nil, 1, 5, 13], do: {:chip_text, {:priority, p}}) ++
-      [{:text_inverse, :accent}]
+      [
+        # A description's links, in the details pane.
+        {:link, :surface},
+        # A due date: on a list row or card, and in the details pane.
+        {:overdue, :card},
+        {:overdue, :surface},
+        # The status bar's messages; New TODO's error line.
+        {:warning, :bar},
+        {:error, :bar},
+        {:error, :panel},
+        # A card's "n/m" subtasks count when all are done.
+        {:success, :card},
+        # A primary and a danger button's label.
+        {:text_inverse, :accent},
+        {:text_inverse, :error}
+      ] ++
+      for(p <- [nil, 1, 5, 13], do: {:chip_text, {:priority, p}})
   end
 
   @doc """
