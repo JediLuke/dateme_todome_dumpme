@@ -20,6 +20,7 @@ defmodule TodoMe.GUI.Keymap do
   """
 
   alias TodoMe.GUI.Commands
+  require Commands
 
   @press 1
   @repeat 2
@@ -121,8 +122,9 @@ defmodule TodoMe.GUI.Keymap do
       # The calendar draws no list, but the keyboard's focus stays `:list`
       # behind it: the list's keys acted on its hidden cursor, so `space`
       # completed a TODO the calendar doesn't show (QA B-296). Only commands
-      # that name the calendar apply there.
-      context.mode == :calendar and context.focus == :list -> :calendar in scope
+      # that name the calendar apply there; the TODO menu meets the same rule
+      # inside `Commands.actions/2` (QA F-009).
+      Commands.list_hidden?(context) -> :calendar in scope
       context.focus in scope -> true
       context.focus in [:list, :details] and context.mode in scope -> true
       true -> false

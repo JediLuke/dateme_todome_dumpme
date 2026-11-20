@@ -774,5 +774,36 @@ defmodule TodoMe.GUI.KeymapTest do
                {ViewStore, :open_dialog, [:confirm_delete]}
              ]
     end
+
+    # QA F-009 (T-74): the TODO menu runs `Commands.actions/2` by mouse, so
+    # the guard is in the command, not only in the keymap's scope.
+    test "the TODO menu's cursor commands do nothing either, with or without a TODO open" do
+      cancelled = TidBitFactory.build(%{uuid: "todo-1", status: "cancelled"})
+      shut = ctx(%{mode: :calendar, cursor: "todo-1", all: [cancelled]})
+      open = %{shut | selected_uuid: "todo-1"}
+
+      for context <- [shut, open],
+          id <-
+            [:open_details, :edit_todo, :toggle_complete, :delete_todo] ++
+              [:status_left, :status_right] do
+        assert Commands.actions(id, context) == [],
+               "#{id} acted in the calendar (open: #{inspect(context.selected_uuid)})"
+      end
+    end
+
+    test "the menu's commands still act on the list and the board, and on the calendar's pane" do
+      for mode <- [:list, :kanban] do
+        assert Commands.actions(:toggle_complete, ctx(%{mode: mode})) != [], inspect(mode)
+        assert Commands.actions(:delete_todo, ctx(%{mode: mode})) != [], inspect(mode)
+      end
+
+      pane = ctx(%{mode: :calendar, focus: :details, selected_uuid: "todo-1"})
+
+      assert Commands.actions(:delete_todo, pane) == [
+               {ViewStore, :open_dialog, [:confirm_delete]}
+             ]
+
+      assert Commands.actions(:edit_todo, pane) == [{ViewStore, :set_editing, [true]}]
+    end
   end
 end
