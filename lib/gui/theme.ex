@@ -248,7 +248,8 @@ defmodule TodoMe.GUI.Theme do
         # New TODO's similar-titles list: a done or cancelled match's word.
         {:success, :panel},
         {:warning, :panel},
-        # The status bar's messages; New TODO's error line.
+        # The status bar's messages (info in accent); New TODO's error line.
+        {:accent, :bar},
         {:warning, :bar},
         {:error, :bar},
         {:error, :panel},
