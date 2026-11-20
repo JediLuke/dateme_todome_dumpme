@@ -66,6 +66,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # The Subtasks section shows a window of this many children; "+ N more" and
   # "N earlier" page it (QA B-053).
   @subtask_rows 4
+  # What an empty Subtasks section lends the description: its heading then
+  # sits 34 px above the subtask field, at `top + 134`.
+  @lent_subtask_room 100
 
   # Where the viewer's Description section starts.
   @body_top 264
@@ -2505,7 +2508,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   end
 
   defp body(graph, state, todo, x, y, width, frame) do
-    available = body_height(frame.size.height, y)
+    {available, _lent} = description_room(state, todo, y, width, frame.size.height)
     lines = max(trunc((available - 20) / 20), 1)
 
     # The box's last lines go to "Blocked by", "Blocks" and "Linked from", at
@@ -2515,14 +2518,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     # 20 px pitch dropped it, and the link with its × (QA B-347). The lines
     # that still don't fit are named at the end of the last one drawn, with
     # their counts, rather than dropped without a word (QA B-348).
-    {foot, dropped} =
-      [
-        {"Blocked by", blocker_names(state, todo)},
-        {"Blocks", blocks_names(state, todo)},
-        {"Linked from", linked_from_names(state, todo)}
-      ]
-      |> Enum.reject(fn {_label, names} -> names == [] end)
-      |> Enum.split(lines)
+    {foot, dropped} = state |> foot_lines(todo) |> Enum.split(lines)
 
     # Longest first: `name_line/7` takes the first that fits.
     trailers =
@@ -2577,6 +2573,15 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         )
       end)
     end)
+  end
+
+  defp foot_lines(state, todo) do
+    [
+      {"Blocked by", blocker_names(state, todo)},
+      {"Blocks", blocks_names(state, todo)},
+      {"Linked from", linked_from_names(state, todo)}
+    ]
+    |> Enum.reject(fn {_label, names} -> names == [] end)
   end
 
   # Each name on a foot line as `{open_id, text, remove_id}`: `open_id` nil
@@ -2913,16 +2918,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # it, and each piece of a link on a line gets its own pressable rect (a
   # *shape*: a group is never hit-tested) under its text (QA B-075).
   defp wrapped_text(graph, runs, x, y, width, height) do
-    inner = width - Theme.space(:sm) * 2
-    chars_per_line = max(trunc(inner / (Theme.font_size(:body) * 0.6)), 10)
+    chars_per_line = chars_per_line(width)
     max_lines = max(trunc((height - 20) / 20), 1)
-
-    lines =
-      runs
-      |> Enum.flat_map(fn {text, style} -> Enum.map(String.graphemes(text), &{&1, style}) end)
-      |> Enum.chunk_by(fn {char, _style} -> char in ["\n", "\r\n"] end)
-      |> paragraphs()
-      |> Enum.flat_map(&wrap_line(&1, chars_per_line))
+    lines = wrapped_lines(runs, chars_per_line)
 
     shown = if length(lines) > max_lines, do: max_lines - 1, else: max_lines
 
@@ -2947,6 +2945,19 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       _none ->
         graph
     end
+  end
+
+  defp chars_per_line(width) do
+    inner = width - Theme.space(:sm) * 2
+    max(trunc(inner / (Theme.font_size(:body) * 0.6)), 10)
+  end
+
+  defp wrapped_lines(runs, chars_per_line) do
+    runs
+    |> Enum.flat_map(fn {text, style} -> Enum.map(String.graphemes(text), &{&1, style}) end)
+    |> Enum.chunk_by(fn {char, _style} -> char in ["\n", "\r\n"] end)
+    |> paragraphs()
+    |> Enum.flat_map(&wrap_line(&1, chars_per_line))
   end
 
   # With room for one line only, the counted marker took that line and the
@@ -3108,6 +3119,29 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
 
   defp min_body_height(height, y), do: max(height - y - 350, 40)
 
+  # An empty Subtasks section (no subtasks, no "make subtask of…" choices
+  # open) lends the box the room its rows would take, down to just above the
+  # subtask field, and its heading moves down by what the box took. From
+  # 788 px tall History is drawn and the box kept its reserve: at 1280×800 a
+  # two-line description showed one line, "… +1 more line", over 130 px of
+  # empty pane (QA F-002, T-62). The box grows only as far as its text and
+  # foot lines need, so a short description moves nothing.
+  # Returns `{box room, px lent}`.
+  defp description_room(state, todo, y, width, height) do
+    base = body_height(height, y)
+
+    with {_sections, _top} <- lower_layout(height),
+         [] <- children_of(state, todo),
+         nil <- parent_choices(state, todo) do
+      text_lines = length(wrapped_lines(description_runs(state, todo), chars_per_line(width)))
+      needed = 20 * (text_lines + 1 + length(foot_lines(state, todo)))
+      available = max(base, min(needed, base + @lent_subtask_room))
+      {available, available - base}
+    else
+      _no_room -> {base, 0}
+    end
+  end
+
   # Subtasks and History are anchored to the pane's bottom and everything
   # else to its top, so in a short window they were drawn over Status and the
   # subtask field took its clicks (QA B-035). They are now left out when they
@@ -3125,17 +3159,19 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
 
   defp lower_sections(graph, todo, state, x, frame) do
     children = children_of(state, todo)
+    width = frame.size.width - x * 2
+    {_room, lent} = description_room(state, todo, @body_top, width, frame.size.height)
 
     case lower_layout(frame.size.height) do
       {:subtasks_and_history, top} ->
         graph
-        |> subtasks_section(todo, children, state, x, top)
+        |> subtasks_section(todo, children, state, x, top, lent)
         |> timeline(todo, state, x, frame)
 
       # History went without a word, while dropped subtasks were named (QA
       # B-159).
       {:subtasks, top} ->
-        graph = subtasks_section(graph, todo, children, state, x, top)
+        graph = subtasks_section(graph, todo, children, state, x, top, lent)
 
         case unseen_blocker_choices(state, todo) do
           [_ | _] = choices ->
@@ -3216,7 +3252,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # tile for four years. Children are ordinary TODOs read through
   # `Core.Subtasks` (the meta spelling); the checkbox completes one, the
   # title opens it, and the persistent field underneath creates one.
-  defp subtasks_section(graph, todo, children, state, x, top) do
+  # `lent` is what the description took from an empty section: only the
+  # heading moves down by it; the field and its button stay put (T-62).
+  defp subtasks_section(graph, todo, children, state, x, top, lent) do
     offset = subtask_offset(length(children), state.subtask_offset)
 
     header =
@@ -3230,7 +3268,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       font: Theme.font_name(),
       font_size: Theme.font_size(:small),
       fill: Theme.color(:text_muted),
-      translate: {x, top}
+      translate: {x, top + lent}
     )
     |> subtask_wheel(length(children), x, top + 10)
     |> subtask_rows(children |> Enum.drop(offset) |> Enum.take(@subtask_rows), x, top + 10)
