@@ -20,6 +20,7 @@ defmodule TodoMe.TestHelpers.MemexSeeder do
   """
 
   alias TodoMe.RadixCache.{TodoStore, ViewStore}
+  alias TodoMe.TestHelpers.StoreDrain
 
   @seeds [
     %{
@@ -540,7 +541,7 @@ defmodule TodoMe.TestHelpers.MemexSeeder do
     TodoStore.set_sort(:title_asc)
     TodoStore.set_cursor(nil)
     ViewStore.sync()
-    TodoStore.sync()
+    settle()
     :ok
   end
 
@@ -548,8 +549,9 @@ defmodule TodoMe.TestHelpers.MemexSeeder do
   # store that has produced a snapshot with no error is a store that can write.
   # A store still working through a burst of casts (a bulk seed's creates,
   # or the last spex's) answers `sync` late: GenServer's 5 s default failed
-  # whole files in `setup_all` (QA B-141).
-  defp settle, do: GenServer.call(TodoStore, :sync, 60_000)
+  # whole files in `setup_all` (QA B-141), and a fixed 60 s is no better a
+  # guess. It is waited out for as long as the store keeps moving (T-68).
+  defp settle, do: StoreDrain.await!(TodoStore, "the store's queued writes")
 
   defp await_store!(timeout_ms \\ 30_000) do
     deadline = System.monotonic_time(:millisecond) + timeout_ms
@@ -591,13 +593,16 @@ defmodule TodoMe.TestHelpers.MemexSeeder do
     end
   end
 
+  # One delete per TODO, each reloading the collection: after a long list
+  # that is tens of seconds, past `sync/0`'s 5 s (T-68). Wait them out; when
+  # this returns the deleting is over.
   defp delete_all do
-    Enum.each(TodoStore.sync().all, &TodoStore.delete_todo(&1.uuid))
-    TodoStore.sync()
+    Enum.each(settle().all, &TodoStore.delete_todo(&1.uuid))
+    StoreDrain.await!(TodoStore, "the reset's deletes")
   end
 
   defp seed do
-    existing = MapSet.new(TodoStore.sync().all, & &1.title)
+    existing = MapSet.new(settle().all, & &1.title)
 
     Enum.each(@seeds, fn seed ->
       unless MapSet.member?(existing, seed.title) do
@@ -605,7 +610,7 @@ defmodule TodoMe.TestHelpers.MemexSeeder do
       end
     end)
 
-    TodoStore.sync()
+    StoreDrain.await!(TodoStore, "the fixture's creates")
   end
 
   defp attrs_for(seed) do
