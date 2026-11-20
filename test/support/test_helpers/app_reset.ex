@@ -220,6 +220,26 @@ defmodule TodoMe.TestHelpers.AppReset do
   end
 
   @doc """
+  The window point at `x` on the row showing `title`, its y from the row's card
+  like `row_y!/1`, after the viewport's own hit test has put that row under the
+  exact point: its card, checkbox, caret or accent (any `{kind, uuid}` id of
+  the row). For a spex that presses at an x of its own, so a row scrolled under
+  the tools bar or into the status bar is refused, not pressed blind (T-4).
+  """
+  def row_point!(title, x) do
+    uuid = visible_todo!(title).uuid
+    {_x, y} = element_point!({:todo_card, uuid})
+    point = {x, y}
+
+    assert_hit_by!(point, "the row #{inspect(title)}", fn
+      {_kind, ^uuid} -> true
+      _other -> false
+    end)
+
+    point
+  end
+
+  @doc """
   Presses a drawn element by its semantic id, at a fraction of its size
   (`{0.5, 0.5}` is its centre). Returns the window point pressed.
 
@@ -247,25 +267,34 @@ defmodule TodoMe.TestHelpers.AppReset do
   # overlaps a row today (the `[:cursor_scroll]` shapes are in `tools_bar.ex`,
   # `calendar_pane.ex` and `todo_details_pane.ex`); if a refusal looks wrong,
   # look there first. Scenic offers no `find_point` by input type.
-  defp assert_hit!(id, point, tries \\ 5) do
+  defp assert_hit!(id, point), do: assert_hit_by!(point, inspect(id), &(&1 == id))
+
+  defp assert_hit_by!(point, meant_for, hit?, tries \\ 5) do
     {:ok, viewport} = Scenic.ViewPort.info(:main_viewport)
+    found = Scenic.ViewPort.find_point(viewport, point)
 
-    case Scenic.ViewPort.find_point(viewport, point) do
-      {:ok, _pid, ^id} ->
-        :ok
+    case found do
+      {:ok, _pid, id} ->
+        if hit?.(id), do: :ok, else: retry_hit!(point, meant_for, hit?, tries, found)
 
-      _miss when tries > 0 ->
-        Process.sleep(100)
-        assert_hit!(id, point, tries - 1)
-
-      {:ok, _pid, other} ->
-        raise "a press at #{inspect(point)} meant for #{inspect(id)} would land on " <>
-                "#{inspect(other)}: the element is covered or clipped there"
-
-      {:error, :not_found} ->
-        raise "a press at #{inspect(point)} meant for #{inspect(id)} would land on " <>
-                "nothing that takes input"
+      _miss ->
+        retry_hit!(point, meant_for, hit?, tries, found)
     end
+  end
+
+  defp retry_hit!(point, meant_for, hit?, tries, _found) when tries > 0 do
+    Process.sleep(100)
+    assert_hit_by!(point, meant_for, hit?, tries - 1)
+  end
+
+  defp retry_hit!(point, meant_for, _hit?, _tries, {:ok, _pid, other}) do
+    raise "a press at #{inspect(point)} meant for #{meant_for} would land on " <>
+            "#{inspect(other)}: the element is covered or clipped there"
+  end
+
+  defp retry_hit!(point, meant_for, _hit?, _tries, _not_found) do
+    raise "a press at #{inspect(point)} meant for #{meant_for} would land on " <>
+            "nothing that takes input"
   end
 
   @doc """

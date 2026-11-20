@@ -35,15 +35,8 @@ defmodule TodoMe.DragRowIntoRowSpex do
     Process.sleep(300)
   end
 
-  # The screen y of the row drawing `title`, from the tree's rows (a subtask
-  # under an open parent is a row that `visible` does not order the same way).
-  defp row_y(title) do
-    uuid = AppReset.todo!(title).uuid
-    index = Enum.find_index(AppReset.todos().rows, &(&1.uuid == uuid and not &1.loop?))
-    assert index, "#{inspect(title)} is not drawn as a row"
-    {_x, y} = AppReset.row_point(index)
-    y
-  end
+  # The screen y of the row drawing `title`, from its card (T-4).
+  defp row_y(title), do: AppReset.row_y!(title)
 
   # Press on one row and move, in steps as a hand does, until over `to_y`.
   defp hold_and_move!(from_y, to_y) do

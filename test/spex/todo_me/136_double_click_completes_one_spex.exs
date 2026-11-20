@@ -78,8 +78,8 @@ defmodule TodoMe.DoubleClickCompletesOneSpex do
       end
 
       when_ "the first row's checkbox is double-clicked", context do
-        {_x, y} = AppReset.row_point(0)
-        double_click!(@check_x, y)
+        {x, y} = AppReset.row_point!(context.first, @check_x)
+        double_click!(x, y)
         {:ok, context}
       end
 

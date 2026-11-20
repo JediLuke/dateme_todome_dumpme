@@ -233,8 +233,7 @@ defmodule TodoMe.SubtaskTreeSpex do
   end
 
   defp press_caret!(title) do
-    index = Enum.find_index(titles(AppReset.todos()), &(&1 == title))
-    {_x, y} = AppReset.row_point(index)
-    Probes.click(@caret_x, y)
+    {x, y} = AppReset.row_point!(title, @caret_x)
+    Probes.click(x, y)
   end
 end
