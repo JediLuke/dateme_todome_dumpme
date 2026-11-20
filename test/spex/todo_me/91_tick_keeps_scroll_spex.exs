@@ -45,8 +45,9 @@ defmodule TodoMe.TickKeepsScrollSpex do
       end
 
       when_ "the user ticks the third visible row's checkbox", context do
-        {_x, y} = AppReset.row_point(2)
-        Probes.click(@checkbox_x, round(y))
+        meant = AppReset.drawn_row!(2)
+        {x, y} = AppReset.row_point!(meant, @checkbox_x)
+        Probes.click(x, round(y))
 
         assert AppReset.wait_for_todos(fn _ ->
                  MapSet.size(MapSet.difference(done_uuids(), context.done_before)) == 1
@@ -54,6 +55,10 @@ defmodule TodoMe.TickKeepsScrollSpex do
                "the checkbox click completed nothing"
 
         [ticked] = MapSet.to_list(MapSet.difference(done_uuids(), context.done_before))
+
+        title = Enum.find_value(AppReset.todos().all, &(&1.uuid == ticked && &1.title))
+
+        assert title == meant, "the press meant for #{inspect(meant)} ticked #{inspect(title)}"
         {:ok, Map.merge(context, %{ticked: ticked, y: round(y)})}
       end
 

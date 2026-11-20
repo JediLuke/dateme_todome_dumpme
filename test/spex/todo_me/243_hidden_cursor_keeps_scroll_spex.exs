@@ -58,13 +58,18 @@ defmodule TodoMe.HiddenCursorKeepsScrollSpex do
 
       when_ "a row is ticked, then the open TODO deleted from its pane", context do
         done_before = done_uuids()
-        {_x, y} = AppReset.row_point(2)
-        Probes.click(@checkbox_x, round(y))
+        meant = AppReset.drawn_row!(2)
+        {x, y} = AppReset.row_point!(meant, @checkbox_x)
+        Probes.click(x, round(y))
 
         assert AppReset.wait_for_todos(fn _ -> MapSet.size(ticked(done_before)) == 1 end),
                "the checkbox click completed nothing"
 
         [ticked] = MapSet.to_list(ticked(done_before))
+
+        title = Enum.find_value(AppReset.todos().all, &(&1.uuid == ticked && &1.title))
+
+        assert title == meant, "the press meant for #{inspect(meant)} ticked #{inspect(title)}"
         assert_scrolled!(ticked, context.unscrolled)
         AppReset.click_element_at!(:delete_todo)
         assert AppReset.wait_for_view(fn view -> view.dialog == :confirm_delete end)
@@ -125,13 +130,18 @@ defmodule TodoMe.HiddenCursorKeepsScrollSpex do
 
   defp same_spot_twice!(unscrolled) do
     done_before = done_uuids()
-    {_x, y} = AppReset.row_point(2)
-    Probes.click(@checkbox_x, round(y))
+    meant = AppReset.drawn_row!(2)
+    {x, y} = AppReset.row_point!(meant, @checkbox_x)
+    Probes.click(x, round(y))
 
     assert AppReset.wait_for_todos(fn _ -> MapSet.size(ticked(done_before)) == 1 end),
            "the checkbox click completed nothing"
 
     [ticked] = MapSet.to_list(ticked(done_before))
+
+    title = Enum.find_value(AppReset.todos().all, &(&1.uuid == ticked && &1.title))
+
+    assert title == meant, "the press meant for #{inspect(meant)} ticked #{inspect(title)}"
     assert_scrolled!(ticked, unscrolled)
     Process.sleep(800)
     Probes.click(@checkbox_x, round(y))
