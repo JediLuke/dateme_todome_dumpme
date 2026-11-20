@@ -241,6 +241,11 @@ defmodule TodoMe.GUI.Theme do
         {:overdue, :card_hover},
         {:overdue, :cursor},
         {:overdue, :surface},
+        # A date due today, in accent, on a list row or card in any of its
+        # fills (`TodoCard`'s date cue).
+        {:accent, :card},
+        {:accent, :card_hover},
+        {:accent, :cursor},
         # Accent text: the details pane's "Editing" and its pick note, the
         # calendar's pager links, New TODO's parent-pick note.
         {:accent, :surface},
@@ -265,14 +270,23 @@ defmodule TodoMe.GUI.Theme do
   end
 
   @doc """
-  Status hues are marks (a dot, a stripe, a column bar), held to 3:1 rather
-  than text's 4.5, on the surfaces they are drawn on: a card's stripe in its
-  three fills, the board's column bar on its header (`:surface_raised`).
+  Marks (a dot, a stripe, a column bar) are held to 3:1 rather than text's
+  4.5, on the surfaces they are drawn on. The status hues: a card's stripe in
+  its three fills, the board's column bar on its header (`:surface_raised`).
+  A card's left bar takes two more hues (`TodoCard.accent_color/2`): the
+  cursor's accent on the cursor fill, and overdue on the card's other two.
   """
   def mark_pairs do
-    for s <- [nil, "in_progress", "blocked", "done", "cancelled"],
-        bg <- [:surface, :surface_raised, :card, :card_hover, :cursor],
-        do: {{:status, s}, bg}
+    for(
+      s <- [nil, "in_progress", "blocked", "done", "cancelled"],
+      bg <- [:surface, :surface_raised, :card, :card_hover, :cursor],
+      do: {{:status, s}, bg}
+    ) ++
+      [
+        {:accent, :cursor},
+        {:overdue, :card},
+        {:overdue, :card_hover}
+      ]
   end
 
   @doc "The colour behind a token named in `text_pairs/0` or `mark_pairs/0`."

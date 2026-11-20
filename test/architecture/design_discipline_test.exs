@@ -321,9 +321,10 @@ defmodule TodoMe.DesignDisciplineTest do
   # (`Theme.text_pairs/0`). Each pair's WCAG 2 contrast ratio must reach 4.5.
   # Pairs below it today are pinned at their current ratio (rounded down to
   # two places) so they cannot get worse; raising one is the designer's work
-  # and removes its line. The status hues are marks, not text, and are held
-  # to 3:1 (`Theme.mark_pairs/0`), except `cancelled`, which is under 3:1 on
-  # purpose and is always drawn with its word.
+  # and removes its line. The status hues and a card's left bar are marks,
+  # not text, and are held to 3:1 (`Theme.mark_pairs/0`), except
+  # `cancelled`, which is under 3:1 on purpose and is always drawn with its
+  # word.
   @text_floor 4.5
   @mark_floor 3.0
 
@@ -341,6 +342,9 @@ defmodule TodoMe.DesignDisciplineTest do
     {:overdue, :card} => 2.52,
     {:overdue, :card_hover} => 2.06,
     {:overdue, :cursor} => 2.34,
+    {:accent, :card} => 3.13,
+    {:accent, :card_hover} => 2.55,
+    {:accent, :cursor} => 2.91,
     {:success, :card} => 3.51,
     {:success, :card_hover} => 2.86,
     {:success, :cursor} => 3.26,
@@ -365,14 +369,19 @@ defmodule TodoMe.DesignDisciplineTest do
     {{:status, "in_progress"}, :cursor} => 2.91,
     {{:status, "blocked"}, :card_hover} => 2.62,
     {{:status, "blocked"}, :cursor} => 2.99,
-    {{:status, "done"}, :card_hover} => 2.86
+    {{:status, "done"}, :card_hover} => 2.86,
+    # A card's left bar: the cursor's accent, and overdue on a card that is
+    # not the cursor.
+    {:accent, :cursor} => 2.91,
+    {:overdue, :card} => 2.52,
+    {:overdue, :card_hover} => 2.06
   }
 
   test "every text token reaches 4.5:1 on the surfaces Theme puts it on" do
     check_pairs(Theme.text_pairs(), @text_floor, @pinned)
   end
 
-  test "every status mark reaches 3:1 on the surfaces Theme puts it on" do
+  test "every mark reaches 3:1 on the surfaces Theme puts it on" do
     check_pairs(Theme.mark_pairs(), @mark_floor, @mark_pinned)
   end
 
