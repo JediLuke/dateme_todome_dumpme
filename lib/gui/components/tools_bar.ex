@@ -1275,6 +1275,8 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   # Likewise Ctrl+Z and Ctrl+Shift+Z undo and redo in the search field,
   # which binds them only when `:store_backed`; its `text_changed` then
   # carries the search to the store as typing does (QA B-160).
+  # Stays, and the field is opened without contrib's `undo_keys`: this is
+  # what keeps undo off while a dropdown or the menu is open (T-75).
   def handle_input(
         {:key, {:key_z, 1, mods}},
         _context,
