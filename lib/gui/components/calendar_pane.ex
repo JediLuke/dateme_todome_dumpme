@@ -34,7 +34,7 @@ defmodule TodoMe.GUI.Components.CalendarPane do
   alias Calendex.Core.{Entry, Grid}
   alias Calendex.GUI.MonthPane
   alias Scenic.Graph
-  alias TodoMe.GUI.Theme
+  alias TodoMe.GUI.{LatestSnapshot, Theme}
   alias TodoMe.GUI.Widgets.Button
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
 
@@ -84,6 +84,8 @@ defmodule TodoMe.GUI.Components.CalendarPane do
 
   @impl GenServer
   def handle_info({{Scenic.PubSub, :data}, {:radix_todos, todos, _ts}}, scene) do
+    # The month is rebuilt per snapshot, as the list's rows were (QA F-005).
+    todos = LatestSnapshot.latest(todos)
     state = %{scene.assigns.state | todos: todos}
 
     # A new "today" (a zone change, or midnight) recentres the month on it:

@@ -19,7 +19,7 @@ defmodule TodoMe.GUI.Components.KanbanPane do
 
   alias Scenic.Graph
   alias TodoMe.Core.Cursor
-  alias TodoMe.GUI.{Commands, Theme}
+  alias TodoMe.GUI.{Commands, LatestSnapshot, Theme}
   alias TodoMe.GUI.Widgets.TodoCard
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
 
@@ -79,6 +79,8 @@ defmodule TodoMe.GUI.Components.KanbanPane do
   # into the old order (QA B-304). Any other snapshot leaves the columns
   # where the wheel put them (the list's QA B-164 rule).
   def handle_info({{Scenic.PubSub, :data}, {:radix_todos, todos, _ts}}, scene) do
+    # Every card is rebuilt per snapshot, as the list's rows were (QA F-005).
+    todos = LatestSnapshot.latest(todos)
     old = scene.assigns.state.todos
     state = let_go_of_vanished(scene, old, %{scene.assigns.state | todos: todos})
     state = if old.sort != todos.sort, do: %{state | scroll: %{}}, else: state

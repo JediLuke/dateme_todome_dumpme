@@ -30,7 +30,7 @@ defmodule TodoMe.GUI.Components.TodoListPane do
 
   alias Scenic.Graph
   alias TodoMe.Core.Subtasks
-  alias TodoMe.GUI.{Commands, Theme}
+  alias TodoMe.GUI.{Commands, LatestSnapshot, Theme}
   alias TodoMe.GUI.Widgets.TodoCard
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
 
@@ -112,6 +112,8 @@ defmodule TodoMe.GUI.Components.TodoListPane do
 
   @impl GenServer
   def handle_info({{Scenic.PubSub, :data}, {:radix_todos, todos, _ts}}, scene) do
+    # A burst of writes is drawn once, from its newest snapshot (QA F-005).
+    todos = LatestSnapshot.latest(todos)
     old = scene.assigns.state.todos
     state = let_go_of_vanished(scene, old, %{scene.assigns.state | todos: todos})
 
