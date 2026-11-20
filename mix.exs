@@ -62,7 +62,7 @@ defmodule TodoMe.MixProject do
         :scenic_widget_contrib,
         "scenic-widget-contrib",
         "https://github.com/JediLuke/scenic-widget-contrib.git",
-        "28d1e9ca30d10a93321b52845cdc73a13659471b",
+        "0563c51084d2f46530fd457df00a94c58b66c829",
         override: true
       ),
 
