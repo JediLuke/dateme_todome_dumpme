@@ -240,6 +240,60 @@ defmodule TodoMe.TestHelpers.AppReset do
   end
 
   @doc """
+  The titles of the list's rows as drawn, top to bottom, counting only rows a
+  press can reach: every list card (`{:todo_card, uuid}` in an attached scene)
+  whose middle, at the list's text x, the viewport's own hit test puts on that
+  same row (T-4). A row scrolled under the tools bar or into the status bar is
+  clipped from view but still registered, so it is left out.
+
+  For a spex that means "the third row on screen" after a scroll: the row comes
+  from what is drawn, not from the theme's row height, and `row_point!/2` then
+  finds it by its title. With the board shown, its cards are the attached ones.
+  """
+  def drawn_rows do
+    {:ok, viewport} = Scenic.ViewPort.info(:main_viewport)
+    todos = TodoStore.sync()
+
+    viewport.semantic_table
+    |> :ets.tab2list()
+    |> Enum.flat_map(fn
+      {{scene, _entry_id}, %{id: {:todo_card, uuid}, screen_bounds: %{}} = entry} ->
+        if Map.get(entry, :hidden, false),
+          do: [],
+          else: [{uuid, window_rect(viewport, scene, entry)}]
+
+      _other ->
+        []
+    end)
+    # The board's cards outlive its scene while the list is shown, and a
+    # parked pane's at about -20,000: only attached scenes are drawn.
+    |> Enum.flat_map(fn
+      {uuid, {:attached, {_scene, {_left, top, _width, height}}}} -> [{uuid, top + height / 2}]
+      _detached -> []
+    end)
+    |> Enum.filter(fn {uuid, y} ->
+      match?({:ok, _pid, {_kind, ^uuid}}, Scenic.ViewPort.find_point(viewport, {@row_text_x, y}))
+    end)
+    |> Enum.sort_by(fn {_uuid, y} -> y end)
+    |> Enum.map(fn {uuid, _y} ->
+      Enum.find_value(todos.all, &(&1.uuid == uuid && &1.title)) ||
+        raise "a drawn row's TODO #{uuid} is not in the store"
+    end)
+  end
+
+  @doc """
+  The title of the row drawn `index`th (0-based) from the top of the list,
+  as `drawn_rows/0` counts them.
+  """
+  def drawn_row!(index) when is_integer(index) and index >= 0 do
+    rows = drawn_rows()
+
+    Enum.at(rows, index) ||
+      raise "the list draws #{length(rows)} rows a press can reach, not #{index + 1}: " <>
+              inspect(rows)
+  end
+
+  @doc """
   Presses a drawn element by its semantic id, at a fraction of its size
   (`{0.5, 0.5}` is its centre). Returns the window point pressed.
 
