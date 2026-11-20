@@ -33,14 +33,8 @@ defmodule TodoMe.HeldRowRowsSlideSpex do
     :ok
   end
 
-  # As spex 106: the screen y of the row drawing `title`.
-  defp row_y(title) do
-    uuid = AppReset.todo!(title).uuid
-    index = Enum.find_index(AppReset.todos().rows, &(&1.uuid == uuid and not &1.loop?))
-    assert index, "#{inspect(title)} is not drawn as a row"
-    {_x, y} = AppReset.row_point(index)
-    y
-  end
+  # As spex 106: the screen y of the row drawing `title`, from its card (T-4).
+  defp row_y(title), do: AppReset.row_y!(title)
 
   # The TODO whose row is drawn at screen y `y`.
   defp title_at(y) do

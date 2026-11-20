@@ -102,8 +102,7 @@ defmodule TodoMe.SearchCaretKeepsMatchSpex do
   defp uuid_of(title), do: Enum.find(AppReset.todos().all, &(&1.title == title)).uuid
 
   defp press_caret!(title, depth) do
-    index = Enum.find_index(titles(AppReset.todos()), &(&1 == title))
-    {_x, y} = AppReset.row_point(index)
-    Probes.click(@caret_x + depth * @indent, y)
+    {x, y} = AppReset.row_point!(title, @caret_x + depth * @indent)
+    Probes.click(x, y)
   end
 end

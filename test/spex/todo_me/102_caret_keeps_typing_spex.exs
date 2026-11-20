@@ -147,11 +147,8 @@ defmodule TodoMe.CaretKeepsTypingSpex do
       end
 
       when_ "another row's checkbox is pressed", context do
-        index =
-          Enum.find_index(AppReset.todos().visible, &(&1.uuid == context.ticked.uuid))
-
-        {_x, y} = AppReset.row_point(index)
-        Probes.click(@check_x, y)
+        {x, y} = AppReset.row_point!(context.ticked.title, @check_x)
+        Probes.click(x, y)
         {:ok, context}
       end
 
@@ -462,9 +459,8 @@ defmodule TodoMe.CaretKeepsTypingSpex do
   defp caret(snap, uuid), do: Enum.find(snap.rows, &(&1.uuid == uuid)).caret
 
   defp press_caret!(title) do
-    index = Enum.find_index(Enum.map(AppReset.todos().visible, & &1.title), &(&1 == title))
-    {_x, y} = AppReset.row_point(index)
-    Probes.click(@caret_x, y)
+    {x, y} = AppReset.row_point!(title, @caret_x)
+    Probes.click(x, y)
   end
 
   # As spex 45: the field's origin may come back in the pane's coordinates.

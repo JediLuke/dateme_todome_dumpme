@@ -99,9 +99,5 @@ defmodule TodoMe.DoubleClickCaretSpex do
     Enum.find(snap.rows, &(&1.uuid == parent.uuid))
   end
 
-  defp caret_point do
-    titles = Enum.map(AppReset.todos().visible, & &1.title)
-    {_x, y} = AppReset.row_point(Enum.find_index(titles, &(&1 == @parent)))
-    {@caret_x, y}
-  end
+  defp caret_point, do: AppReset.row_point!(@parent, @caret_x)
 end
