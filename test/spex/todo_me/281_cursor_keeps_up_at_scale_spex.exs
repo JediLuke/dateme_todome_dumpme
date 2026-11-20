@@ -156,7 +156,15 @@ defmodule TodoMe.CursorKeepsUpAtScaleSpex do
 
     Enum.reduce_while(1..10, at, fn extra, at ->
       Keyboard.type("j")
-      wait_until(fn -> elem(places(), 1) != at end, 2_000)
+      # Its set_cursor and open_details go to two stores: wait for both.
+      wait_until(
+        fn ->
+          {_snap, now, sel} = places()
+          now != at and sel == now
+        end,
+        2_000
+      )
+
       {_snap, now, selected_now} = places()
 
       cond do
