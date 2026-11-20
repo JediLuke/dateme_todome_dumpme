@@ -31,14 +31,6 @@ defmodule TodoMe.DropUnderFinishedSpex do
     Process.sleep(300)
   end
 
-  defp row_y(title) do
-    uuid = AppReset.todo!(title).uuid
-    index = Enum.find_index(AppReset.todos().rows, &(&1.uuid == uuid and not &1.loop?))
-    assert index, "#{inspect(title)} is not drawn as a row"
-    {_x, y} = AppReset.row_point(index)
-    y
-  end
-
   defp hold_and_move!(from_y, to_y) do
     Probes.send_mouse_move(@x, from_y)
     Process.sleep(80)
@@ -69,8 +61,8 @@ defmodule TodoMe.DropUnderFinishedSpex do
   defp drop_onto!(parent_title, note) do
     fresh!()
     parent = AppReset.todo!(parent_title)
-    to_y = row_y(parent_title)
-    hold_and_move!(row_y(@moved), to_y)
+    to_y = AppReset.row_y!(parent_title)
+    hold_and_move!(AppReset.row_y!(@moved), to_y)
 
     assert AppReset.wait_for_text?(note),
            "no #{inspect(note)} while #{inspect(@moved)} is held over #{inspect(parent_title)}"

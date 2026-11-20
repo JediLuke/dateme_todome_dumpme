@@ -34,14 +34,13 @@ defmodule TodoMe.StatusLineNamesBothSpex do
     :ok
   end
 
-  # The screen y of the row drawing `title`, as spex 106.
+  # The screen y of the row drawing `title`, from its card (T-4).
   defp row_y(title) do
     uuid = AppReset.todo!(title).uuid
     index = Enum.find_index(AppReset.todos().rows, &(&1.uuid == uuid and not &1.loop?))
     assert index, "#{inspect(title)} is not drawn as a row"
     assert index < 6, "#{inspect(title)} is row #{index}, below an 800×500 list"
-    {_x, y} = AppReset.row_point(index)
-    y
+    AppReset.row_y!(title)
   end
 
   defp drag!(from_title, onto_title) do

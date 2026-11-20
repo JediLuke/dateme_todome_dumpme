@@ -37,15 +37,6 @@ defmodule TodoMe.HeldRowVanishedSpex do
     Process.sleep(300)
   end
 
-  # As spex 106: the screen y of the row drawing `title`.
-  defp row_y(title) do
-    uuid = AppReset.todo!(title).uuid
-    index = Enum.find_index(AppReset.todos().rows, &(&1.uuid == uuid and not &1.loop?))
-    assert index, "#{inspect(title)} is not drawn as a row"
-    {_x, y} = AppReset.row_point(index)
-    y
-  end
-
   defp press!(y) do
     Probes.send_mouse_move(@x, y)
     Process.sleep(80)
@@ -100,8 +91,8 @@ defmodule TodoMe.HeldRowVanishedSpex do
       given_ "#{@gone} held over #{@parent}", context do
         fresh!()
         uuid = AppReset.todo!(@gone).uuid
-        from = row_y(@gone)
-        to = row_y(@parent)
+        from = AppReset.row_y!(@gone)
+        to = AppReset.row_y!(@parent)
         press!(from)
         move!(from, to)
 
@@ -126,7 +117,7 @@ defmodule TodoMe.HeldRowVanishedSpex do
       end
 
       when_ "the button is released over #{@parent}", context do
-        release!(row_y(@parent))
+        release!(AppReset.row_y!(@parent))
         {:ok, context}
       end
 
@@ -151,7 +142,7 @@ defmodule TodoMe.HeldRowVanishedSpex do
       given_ "the button down on #{@gone}, not moved", context do
         fresh!()
         uuid = AppReset.todo!(@gone).uuid
-        y = row_y(@gone)
+        y = AppReset.row_y!(@gone)
         press!(y)
         {:ok, Map.merge(context, %{uuid: uuid, y: y})}
       end

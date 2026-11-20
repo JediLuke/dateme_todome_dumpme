@@ -33,15 +33,6 @@ defmodule TodoMe.EscCancelsRowDragSpex do
     Process.sleep(300)
   end
 
-  # As spex 106: the screen y of the row drawing `title`.
-  defp row_y(title) do
-    uuid = AppReset.todo!(title).uuid
-    index = Enum.find_index(AppReset.todos().rows, &(&1.uuid == uuid and not &1.loop?))
-    assert index, "#{inspect(title)} is not drawn as a row"
-    {_x, y} = AppReset.row_point(index)
-    y
-  end
-
   defp hold_and_move!(from_y, to_y) do
     Probes.send_mouse_move(@x, from_y)
     Process.sleep(80)
@@ -86,7 +77,7 @@ defmodule TodoMe.EscCancelsRowDragSpex do
       given_ "a TODO open in the pane, and a row held over another", context do
         fresh!()
         open = open_pane!()
-        hold_and_move!(row_y(@moved), row_y(@parent))
+        hold_and_move!(AppReset.row_y!(@moved), AppReset.row_y!(@parent))
 
         assert AppReset.wait_for_text?("drop to make it a subtask"),
                "no drop-target note while a row is held over another"
@@ -111,7 +102,7 @@ defmodule TodoMe.EscCancelsRowDragSpex do
       end
 
       when_ "the button is released over the other row", context do
-        release!(row_y(@parent))
+        release!(AppReset.row_y!(@parent))
         {:ok, context}
       end
 
@@ -128,11 +119,11 @@ defmodule TodoMe.EscCancelsRowDragSpex do
       given_ "a drag cancelled with Esc and released", context do
         fresh!()
         open_pane!()
-        hold_and_move!(row_y(@moved), row_y(@parent))
+        hold_and_move!(AppReset.row_y!(@moved), AppReset.row_y!(@parent))
         assert AppReset.wait_for_text?("drop to make it a subtask")
         Keyboard.chord(:key_esc)
         Process.sleep(300)
-        release!(row_y(@parent))
+        release!(AppReset.row_y!(@parent))
         {:ok, context}
       end
 
@@ -149,9 +140,9 @@ defmodule TodoMe.EscCancelsRowDragSpex do
       end
 
       when_ "the row is dragged onto the other again and released", context do
-        hold_and_move!(row_y(@moved), row_y(@parent))
+        hold_and_move!(AppReset.row_y!(@moved), AppReset.row_y!(@parent))
         assert AppReset.wait_for_text?("drop to make it a subtask")
-        release!(row_y(@parent))
+        release!(AppReset.row_y!(@parent))
         {:ok, context}
       end
 
