@@ -72,6 +72,34 @@ defmodule TodoMe.CreatedHiddenSpex do
       end
     end
 
+    # QA F-003 (T-63): a preset picked with the mouse writes its query into
+    # the bar (B-103); the message names the preset the Filter box names,
+    # not a search the user never typed.
+    scenario "a Filter preset picked with the mouse hides it" do
+      given_ "Top priority picked from the Filter box", context do
+        AppReset.reset_view!()
+        # Top priority is the Filter box's first option.
+        AppReset.choose_option!(:filter_select, 0)
+
+        assert AppReset.wait_for_todos(&(&1.search == "top:25")),
+               "the preset did not write top:25 into the bar: " <>
+                 inspect(AppReset.todos().search)
+
+        {:ok, context}
+      end
+
+      when_ "a no-priority TODO is created by clicking Create", context do
+        create_through_dialog!("Draft one", :click)
+        {:ok, context}
+      end
+
+      then_ "the status line names the Top priority filter", context do
+        assert_status!(~s(Created "Draft one": hidden by the Top priority filter))
+        refute visible?("Draft one"), "the preset should still hide \"Draft one\""
+        {:ok, context}
+      end
+    end
+
     scenario "a search hides it" do
       given_ "a search that matches no new title", context do
         AppReset.reset_view!()

@@ -381,11 +381,16 @@ defmodule TodoMe.GUI.Components.ToolsBar do
          else: (_top_level -> nil)
   end
 
+  # A preset picked from the Filter box writes its query into the bar, so a
+  # bar holding exactly a preset's query is that filter, named as the box
+  # names it (`shown_filter/1`); only any other search is "the search" (QA
+  # F-003).
   defp hidden_by(uuid, todos) do
     cond do
       Enum.any?(todos.visible, &(&1.uuid == uuid)) -> ""
-      todos.search != "" -> ": hidden by the search"
-      true -> ": hidden by the #{filter_name(todos.filter)} filter"
+      String.trim(todos.search) == "" -> ": hidden by the #{filter_name(todos.filter)} filter"
+      shown_filter(todos) != :all -> ": hidden by the #{filter_name(shown_filter(todos))} filter"
+      true -> ": hidden by the search"
     end
   end
 

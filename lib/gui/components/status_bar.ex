@@ -215,11 +215,15 @@ defmodule TodoMe.GUI.Components.StatusBar do
   # The query's matches, not the drawn rows: a dimmed parent drawn for its
   # subtask is no match, and a subtask behind a caret still is (QA B-165).
   # A long search is cut with "…" inside its quotes at half the bar, so the
-  # hint keeps the other half (QA B-222).
+  # hint keeps the other half (QA B-222). The query is quoted as it reads:
+  # the bar keeps a trailing space for the caret (old Q-052), the quote does
+  # not (QA F-004).
   defp count_label(%{match_count: count, all: all, search: search}, frame) do
+    query = String.trim(search)
+
     cond do
-      search != "" ->
-        quoted("#{count} matching ", search, frame.size.width / 2 - Theme.space(:md))
+      query != "" ->
+        quoted("#{count} matching ", query, frame.size.width / 2 - Theme.space(:md))
 
       all == [] ->
         "no TODOs yet"

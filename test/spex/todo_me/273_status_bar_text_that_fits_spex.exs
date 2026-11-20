@@ -101,6 +101,34 @@ defmodule TodoMe.StatusBarTextThatFitsSpex do
       end
     end
 
+    # QA F-004 (T-67): the bar keeps a trailing space for the caret (old
+    # Q-052, a suggestion pick leaves one); the count quotes the query as
+    # it reads.
+    scenario "a query typed with a trailing space is quoted without it" do
+      when_ "\"cobalt \" is typed into the search bar", context do
+        AppReset.reset!()
+        search!("cobalt ")
+
+        assert AppReset.wait_for_todos(&(&1.search == "cobalt ")),
+               "the bar did not hold \"cobalt \": #{inspect(AppReset.todos().search)}"
+
+        {:ok, context}
+      end
+
+      then_ "the count quotes \"cobalt\", with no space before the closing quote", context do
+        run =
+          Enum.find_value(1..30, fn _try ->
+            Enum.find(ScenicMcp.Query.rendered_text_list(), &(&1 =~ ~r/^\d+ matching "cobalt/)) ||
+              (Process.sleep(100) && nil)
+          end)
+
+        assert run, "no search count quoting cobalt was drawn"
+        assert run =~ ~r/^\d+ matching "cobalt"$/, "the count was drawn as #{inspect(run)}"
+        AppReset.reset_view!()
+        {:ok, context}
+      end
+    end
+
     scenario "a TODO deleted with a title of exactly the message's room" do
       given_ "a TODO with a 300-character title is deleted", context do
         AppReset.reset!()
