@@ -81,6 +81,8 @@ defmodule TodoMe.HeldJKeepsUpAtScaleSpex do
                end),
                "holding j didn't take the cursor to #{inspect(landing.title)}"
 
+        drawn = time_until_drawn(above, {400, 885})
+
         # A person lets go of the key, then presses: 150 ms is quicker than
         # anyone does that. Before B-394 the list was 14-22 rows behind here
         # and took seconds to catch up; after it, under 80 ms.
@@ -89,7 +91,7 @@ defmodule TodoMe.HeldJKeepsUpAtScaleSpex do
         # The chase leaves the cursor's row at the list's foot (y 919-975 in
         # the 108-979 list): the row above it is drawn at y 859-915.
         Probes.send_mouse_click(400, 885)
-        {:ok, Map.merge(context, %{started: started, above: above})}
+        {:ok, Map.merge(context, %{started: started, above: above, drawn: drawn})}
       end
 
       then_ "the press opened that row within 500 ms", context do
@@ -104,6 +106,7 @@ defmodule TodoMe.HeldJKeepsUpAtScaleSpex do
             end
           end)
 
+        report_drawn(context.drawn)
         selected = ViewStore.sync().selected_uuid
         title = Enum.find_value(TodoStore.sync().all, &(&1.uuid == selected && &1.title))
         MemexSeeder.delete_prefixed_as_another_client!(@prefix)
@@ -122,5 +125,35 @@ defmodule TodoMe.HeldJKeepsUpAtScaleSpex do
         {:ok, context}
       end
     end
+  end
+
+  # For the record (T-79, INBOX U-122 item 4): how long after the store's
+  # cursor arrived the list had drawn `row` under `point`, by the viewport's
+  # own hit test, which is what routes the press. Polled beside the spex,
+  # so the press keeps its own timing; it measures, it doesn't assert.
+  # Spex 283 has the same pair.
+  defp time_until_drawn(row, point) do
+    started = System.monotonic_time(:millisecond)
+    uuid = row.uuid
+
+    Task.async(fn ->
+      {:ok, viewport} = Scenic.ViewPort.info(:main_viewport)
+
+      Enum.find_value(1..2_500, :not_within_5_s, fn _try ->
+        case Scenic.ViewPort.find_point(viewport, point) do
+          {:ok, _pid, {_kind, ^uuid}} -> System.monotonic_time(:millisecond) - started
+          _other -> Process.sleep(2) && nil
+        end
+      end)
+    end)
+  end
+
+  defp report_drawn(task) do
+    [load | _] = "/proc/loadavg" |> File.read!() |> String.split()
+
+    IO.puts(
+      "282: the list drew the row under the pointer #{inspect(Task.await(task, 6_000))} ms " <>
+        "after the store's cursor arrived (1-min load #{load})"
+    )
   end
 end
