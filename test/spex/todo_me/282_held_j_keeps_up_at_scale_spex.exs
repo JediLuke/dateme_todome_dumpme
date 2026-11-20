@@ -24,6 +24,9 @@ defmodule TodoMe.HeldJKeepsUpAtScaleSpex do
   @prefix "Scale282 row"
   @rows 1000
   @repeats 30
+  # How long after the store's cursor the row may take to be drawn under the
+  # pointer (T-79, INBOX U-122 item 3).
+  @drawn_within 400
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -81,17 +84,24 @@ defmodule TodoMe.HeldJKeepsUpAtScaleSpex do
                end),
                "holding j didn't take the cursor to #{inspect(landing.title)}"
 
-        drawn = time_until_drawn(above, {400, 885})
-
-        # A person lets go of the key, then presses: 150 ms is quicker than
-        # anyone does that. Before B-394 the list was 14-22 rows behind here
-        # and took seconds to catch up; after it, under 80 ms.
-        Process.sleep(150)
-        started = System.monotonic_time(:millisecond)
         # The chase leaves the cursor's row at the list's foot (y 919-975 in
         # the 108-979 list): the row above it is drawn at y 859-915.
+        drawn = AppReset.await_row_under(above.uuid, {400, 885}, 5_000)
+        report_drawn(drawn)
+
+        # The press waits for the row to be drawn under it, not a fixed
+        # 150 ms (T-79): a press is hit-tested against what is drawn, and a
+        # busy machine made 150 ms a coin toss. What the wait may cost is
+        # bounded instead. Before B-394 the list was 14-22 rows behind here
+        # and took seconds to catch up; since, 22-142 ms (T-79's table).
+        assert match?({:ok, ms} when ms <= @drawn_within, drawn),
+               "the list drew #{inspect(above.title)} under the pointer " <>
+                 "#{inspect(drawn)} ms after the store's cursor arrived, not within " <>
+                 "#{@drawn_within} ms: it was still repainting the held key's moves"
+
+        started = System.monotonic_time(:millisecond)
         Probes.send_mouse_click(400, 885)
-        {:ok, Map.merge(context, %{started: started, above: above, drawn: drawn})}
+        {:ok, Map.merge(context, %{started: started, above: above})}
       end
 
       then_ "the press opened that row within 500 ms", context do
@@ -106,7 +116,6 @@ defmodule TodoMe.HeldJKeepsUpAtScaleSpex do
             end
           end)
 
-        report_drawn(context.drawn)
         selected = ViewStore.sync().selected_uuid
         title = Enum.find_value(TodoStore.sync().all, &(&1.uuid == selected && &1.title))
         MemexSeeder.delete_prefixed_as_another_client!(@prefix)
@@ -127,32 +136,11 @@ defmodule TodoMe.HeldJKeepsUpAtScaleSpex do
     end
   end
 
-  # For the record (T-79, INBOX U-122 item 4): how long after the store's
-  # cursor arrived the list had drawn `row` under `point`, by the viewport's
-  # own hit test, which is what routes the press. Polled beside the spex,
-  # so the press keeps its own timing; it measures, it doesn't assert.
-  # Spex 283 has the same pair.
-  defp time_until_drawn(row, point) do
-    started = System.monotonic_time(:millisecond)
-    uuid = row.uuid
-
-    Task.async(fn ->
-      {:ok, viewport} = Scenic.ViewPort.info(:main_viewport)
-
-      Enum.find_value(1..2_500, :not_within_5_s, fn _try ->
-        case Scenic.ViewPort.find_point(viewport, point) do
-          {:ok, _pid, {_kind, ^uuid}} -> System.monotonic_time(:millisecond) - started
-          _other -> Process.sleep(2) && nil
-        end
-      end)
-    end)
-  end
-
-  defp report_drawn(task) do
+  defp report_drawn(drawn) do
     [load | _] = "/proc/loadavg" |> File.read!() |> String.split()
 
     IO.puts(
-      "282: the list drew the row under the pointer #{inspect(Task.await(task, 6_000))} ms " <>
+      "282: the list drew the row under the pointer #{inspect(drawn)} ms " <>
         "after the store's cursor arrived (1-min load #{load})"
     )
   end

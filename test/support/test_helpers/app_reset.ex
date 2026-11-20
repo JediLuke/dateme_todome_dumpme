@@ -294,6 +294,40 @@ defmodule TodoMe.TestHelpers.AppReset do
   end
 
   @doc """
+  Waits until the viewport's own hit test puts the row of `uuid` under
+  `point`, i.e. until a press there would be routed to that row (T-79), for
+  at most `timeout_ms`. Returns `{:ok, ms}`, how long it waited, or
+  `{:not_within, timeout_ms}`.
+
+  This is what a spex that presses straight after the list moves waits on,
+  instead of a fixed sleep: the press is hit-tested against what is drawn,
+  so it lands when the row is there, however busy the machine. Each poll is
+  a call into the viewport, which also takes the list's graph pushes, so it
+  polls every 5 ms rather than spin.
+  """
+  def await_row_under(uuid, point, timeout_ms) do
+    {:ok, viewport} = Scenic.ViewPort.info(:main_viewport)
+    started = System.monotonic_time(:millisecond)
+    await_row_under(viewport, uuid, point, started, started + timeout_ms)
+  end
+
+  defp await_row_under(viewport, uuid, point, started, deadline) do
+    now = System.monotonic_time(:millisecond)
+
+    case Scenic.ViewPort.find_point(viewport, point) do
+      {:ok, _pid, {_kind, ^uuid}} ->
+        {:ok, now - started}
+
+      _other when now >= deadline ->
+        {:not_within, deadline - started}
+
+      _other ->
+        Process.sleep(5)
+        await_row_under(viewport, uuid, point, started, deadline)
+    end
+  end
+
+  @doc """
   Presses a drawn element by its semantic id, at a fraction of its size
   (`{0.5, 0.5}` is its centre). Returns the window point pressed.
 
