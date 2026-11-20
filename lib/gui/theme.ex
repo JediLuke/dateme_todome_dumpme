@@ -224,29 +224,38 @@ defmodule TodoMe.GUI.Theme do
   `{:status, status}`, `{:priority, priority}` or `:chip_text`.
   """
   def text_pairs do
-    # Body text and muted text go on every surface.
+    # Body text and muted text go on every surface. A card is filled with
+    # `:cursor` or `:card_hover` instead of `:card` when it is the cursor's
+    # or the pointer's (`TodoCard.surface_fill/2`), and keeps all its text.
     for(
-      fg <- [:text],
+      fg <- [:text, :text_muted],
       bg <- [:chrome, :bar, :surface, :surface_raised, :panel, :card, :card_hover, :cursor],
       do: {fg, bg}
     ) ++
-      for(
-        fg <- [:text_muted],
-        bg <- [:chrome, :bar, :surface, :surface_raised, :panel, :card],
-        do: {fg, bg}
-      ) ++
       [
         # A description's links, in the details pane.
         {:link, :surface},
-        # A due date: on a list row or card, and in the details pane.
+        # A due date: on a list row or card in any of its fills, and in the
+        # details pane.
         {:overdue, :card},
+        {:overdue, :card_hover},
+        {:overdue, :cursor},
         {:overdue, :surface},
+        # Accent text: the details pane's "Editing" and its pick note, the
+        # calendar's pager links, New TODO's parent-pick note.
+        {:accent, :surface},
+        {:accent, :panel},
+        # New TODO's similar-titles list: a done or cancelled match's word.
+        {:success, :panel},
+        {:warning, :panel},
         # The status bar's messages; New TODO's error line.
         {:warning, :bar},
         {:error, :bar},
         {:error, :panel},
-        # A card's "n/m" subtasks count when all are done.
+        # A card's "n/m" subtasks count when all are done, in any fill.
         {:success, :card},
+        {:success, :card_hover},
+        {:success, :cursor},
         # A primary and a danger button's label.
         {:text_inverse, :accent},
         {:text_inverse, :error}
@@ -256,11 +265,12 @@ defmodule TodoMe.GUI.Theme do
 
   @doc """
   Status hues are marks (a dot, a stripe, a column bar), held to 3:1 rather
-  than text's 4.5, on the surfaces they are drawn on.
+  than text's 4.5, on the surfaces they are drawn on: a card's stripe in its
+  three fills, the board's column bar on its header (`:surface_raised`).
   """
   def mark_pairs do
     for s <- [nil, "in_progress", "blocked", "done", "cancelled"],
-        bg <- [:surface, :card],
+        bg <- [:surface, :surface_raised, :card, :card_hover, :cursor],
         do: {{:status, s}, bg}
   end
 

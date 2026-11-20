@@ -37,9 +37,17 @@ defmodule TodoMe.DesignDisciplineTest do
   # What counts as a font-size literal: an integer literal as the value of any
   # key ending in `font_size`.
   #
-  # Spacing is not checked: positions and offsets are integer arithmetic all
-  # through the components, and no syntax tells a spacing decision apart from
-  # a coordinate. `Theme.space/1` is the token; review keeps it so.
+  # What counts as a spacing literal: a non-zero integer literal as the value
+  # of any key whose name has a `padding`, `margin`, `gap` or `spacing` part.
+  # Zero is "none", not a spacing decision (`margin: 0` in the details pane).
+  # Spacing written as a position (`translate: {x + 12, y}`) is not checked:
+  # positions and offsets are integer arithmetic all through the components,
+  # and no syntax tells a spacing decision apart from a coordinate.
+  # `Theme.space/1` is the token; review keeps it so.
+  #
+  # Only a literal written as the key's own value is seen. A literal bound to
+  # a variable or a module attribute first (`c = {10, 20, 30}; fill: c`, or
+  # `@bg {…}`) gets through; none exists today, and review keeps it so.
   #
   # The allow-list: {file, line, why}. Each entry must still match a literal,
   # so a fixed one cannot linger here.
@@ -51,6 +59,7 @@ defmodule TodoMe.DesignDisciplineTest do
   ]
 
   @colour_keys ~w(fill stroke color colour bg background border text cursor focus thumb active)
+  @spacing_keys ~w(padding margin gap spacing)
 
   test "no colour or font-size literal is written under lib/gui outside theme.ex" do
     found =
@@ -80,15 +89,18 @@ defmodule TodoMe.DesignDisciplineTest do
     defmodule X do
       def a, do: [fill: :white, stroke: {1, {10, 20, 30}}, font_size: 14]
       def b, do: %{text_color: "#ff0000", background: {1, 2, 3, 4}, icon_font_size: 18}
+      def c, do: [padding: 8, item_gap: 4]
       def ok, do: [fill: :clear, fill: Theme.color(:text), font_size: Theme.font_size(:body),
-                   translate: {10, 20}, id: {1, 2, 3}]
+                   translate: {10, 20}, id: {1, 2, 3}, margin: 0, padding: Theme.space(:sm)]
     end
     """
 
     keys = src |> violations_in("x.ex") |> Enum.map(fn {_, _, k, _} -> k end)
 
     assert Enum.sort(keys) ==
-             Enum.sort(~w(fill stroke font_size text_color background icon_font_size))
+             Enum.sort(
+               ~w(fill stroke font_size text_color background icon_font_size padding item_gap)
+             )
   end
 
   defp literal_violations(file), do: file |> File.read!() |> violations_in(file)
@@ -127,6 +139,9 @@ defmodule TodoMe.DesignDisciplineTest do
           colour_key?(name) and colour_literal(value, key) ->
             [{file, line, name, Macro.to_string(value)} | acc]
 
+          spacing_key?(name) and is_integer(value) and value != 0 ->
+            [{file, line, name, inspect(value)} | acc]
+
           true ->
             acc
         end
@@ -139,6 +154,11 @@ defmodule TodoMe.DesignDisciplineTest do
   defp colour_key?(name) do
     parts = String.split(name, "_")
     Enum.any?(@colour_keys, &(&1 in parts))
+  end
+
+  defp spacing_key?(name) do
+    parts = String.split(name, "_")
+    Enum.any?(@spacing_keys, &(&1 in parts))
   end
 
   # A stroke is `{width, colour}`.
@@ -198,6 +218,8 @@ defmodule TodoMe.DesignDisciplineTest do
 
     {_, acc} =
       Macro.prewalk(ast, [], fn
+        # `Macro.prewalk/3` has no "skip": the doc node is replaced by the
+        # atom `:skip`, which has no children, so its string is never visited.
         {:@, _, [{doc, _, _}]}, acc when doc in [:moduledoc, :doc, :typedoc] ->
           {:skip, acc}
 
@@ -307,22 +329,43 @@ defmodule TodoMe.DesignDisciplineTest do
 
   # Below 4.5 today, pinned at the ratio they have (rounded down), for the
   # designer: design/DESIGN.md "Tokens" raises them.
+  # The cursor's and the pointer's card fills (`:cursor`, `:card_hover`) are
+  # the lowest: the row Luke reads most.
   @pinned %{
     {:text_muted, :surface} => 4.39,
     {:text_muted, :surface_raised} => 3.94,
     {:text_muted, :card} => 3.02,
+    {:text_muted, :card_hover} => 2.46,
+    {:text_muted, :cursor} => 2.8,
     {:overdue, :surface} => 3.67,
     {:overdue, :card} => 2.52,
+    {:overdue, :card_hover} => 2.06,
+    {:overdue, :cursor} => 2.34,
     {:success, :card} => 3.51,
+    {:success, :card_hover} => 2.86,
+    {:success, :cursor} => 3.26,
     {:error, :panel} => 4.41,
     {:chip_text, {:priority, nil}} => 3.63
   }
   @mark_pinned %{
     # Drawn with its word, always (design/DESIGN.md "Tokens"): receding is the point.
     {{:status, "cancelled"}, :surface} => 2.11,
+    {{:status, "cancelled"}, :surface_raised} => 1.9,
     {{:status, "cancelled"}, :card} => 1.45,
-    # Untriaged's grey on a card: below 3:1 today, pinned for the designer.
-    {{:status, nil}, :card} => 2.1
+    {{:status, "cancelled"}, :card_hover} => 1.18,
+    {{:status, "cancelled"}, :cursor} => 1.35,
+    # Below 3:1 today, pinned for the designer: untriaged's grey on the
+    # board's column header and on a card, and every hue but done's on the
+    # cursor's or the pointer's card (done misses on the pointer's only).
+    {{:status, nil}, :surface_raised} => 2.74,
+    {{:status, nil}, :card} => 2.1,
+    {{:status, nil}, :card_hover} => 1.71,
+    {{:status, nil}, :cursor} => 1.94,
+    {{:status, "in_progress"}, :card_hover} => 2.55,
+    {{:status, "in_progress"}, :cursor} => 2.91,
+    {{:status, "blocked"}, :card_hover} => 2.62,
+    {{:status, "blocked"}, :cursor} => 2.99,
+    {{:status, "done"}, :card_hover} => 2.86
   }
 
   test "every text token reaches 4.5:1 on the surfaces Theme puts it on" do
