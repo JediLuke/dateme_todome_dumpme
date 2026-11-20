@@ -212,4 +212,86 @@ defmodule TodoMe.GUI.Theme do
   def field_colors(:sunken) do
     %{field_colors() | background: color(:chrome)}
   end
+
+  # ── which text goes on which surface ─────────────────────────────────────
+
+  @doc """
+  The text tokens and the surfaces each is drawn on, as `{text, surface}`.
+
+  This is a declaration, for `test/architecture/design_discipline_test.exs`
+  to hold every pair at WCAG's 4.5:1. A component that puts a text token on
+  a surface not listed here should add the pair. A token is a `color/1` name,
+  `{:status, status}`, `{:priority, priority}` or `:chip_text`.
+  """
+  def text_pairs do
+    # Body text and muted text go on every surface. A card is filled with
+    # `:cursor` or `:card_hover` instead of `:card` when it is the cursor's
+    # or the pointer's (`TodoCard.surface_fill/2`), and keeps all its text.
+    for(
+      fg <- [:text, :text_muted],
+      bg <- [:chrome, :bar, :surface, :surface_raised, :panel, :card, :card_hover, :cursor],
+      do: {fg, bg}
+    ) ++
+      [
+        # A description's links, in the details pane.
+        {:link, :surface},
+        # A due date: on a list row or card in any of its fills, and in the
+        # details pane.
+        {:overdue, :card},
+        {:overdue, :card_hover},
+        {:overdue, :cursor},
+        {:overdue, :surface},
+        # A date due today, in accent, on a list row or card in any of its
+        # fills (`TodoCard`'s date cue).
+        {:accent, :card},
+        {:accent, :card_hover},
+        {:accent, :cursor},
+        # Accent text: the details pane's "Editing" and its pick note, the
+        # calendar's pager links, New TODO's parent-pick note.
+        {:accent, :surface},
+        {:accent, :panel},
+        # New TODO's similar-titles list: a done or cancelled match's word.
+        {:success, :panel},
+        {:warning, :panel},
+        # The status bar's messages (info in accent); New TODO's error line.
+        {:accent, :bar},
+        {:warning, :bar},
+        {:error, :bar},
+        {:error, :panel},
+        # A card's "n/m" subtasks count when all are done, in any fill.
+        {:success, :card},
+        {:success, :card_hover},
+        {:success, :cursor},
+        # A primary and a danger button's label.
+        {:text_inverse, :accent},
+        {:text_inverse, :error}
+      ] ++
+      for(p <- [nil, 1, 5, 13], do: {:chip_text, {:priority, p}})
+  end
+
+  @doc """
+  Marks (a dot, a stripe, a column bar) are held to 3:1 rather than text's
+  4.5, on the surfaces they are drawn on. The status hues: a card's stripe in
+  its three fills, the board's column bar on its header (`:surface_raised`).
+  A card's left bar takes two more hues (`TodoCard.accent_color/2`): the
+  cursor's accent on the cursor fill, and overdue on the card's other two.
+  """
+  def mark_pairs do
+    for(
+      s <- [nil, "in_progress", "blocked", "done", "cancelled"],
+      bg <- [:surface, :surface_raised, :card, :card_hover, :cursor],
+      do: {{:status, s}, bg}
+    ) ++
+      [
+        {:accent, :cursor},
+        {:overdue, :card},
+        {:overdue, :card_hover}
+      ]
+  end
+
+  @doc "The colour behind a token named in `text_pairs/0` or `mark_pairs/0`."
+  def pair_color({:status, status}), do: status_color(status)
+  def pair_color({:priority, priority}), do: priority_color(priority)
+  def pair_color(:chip_text), do: chip_text_color()
+  def pair_color(name) when is_atom(name), do: color(name)
 end
