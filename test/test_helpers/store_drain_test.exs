@@ -19,6 +19,16 @@ defmodule TodoMe.TestHelpers.StoreDrainTest do
       {:noreply, bump(state)}
     end
 
+    # Works for `ms`, then gets a `:refresh` back, as a delete does from the
+    # memex event listener: one message out, one in, so the queue holds level.
+    def handle_cast(:echo, state) do
+      Process.sleep(state.ms)
+      GenServer.cast(self(), :refresh)
+      {:noreply, bump(state)}
+    end
+
+    def handle_cast(:refresh, state), do: {:noreply, state}
+
     def handle_cast(:hang, _state) do
       Process.sleep(:infinity)
     end
@@ -39,7 +49,17 @@ defmodule TodoMe.TestHelpers.StoreDrainTest do
     assert Process.info(store, :message_queue_len) == {:message_queue_len, 0}
   end
 
-  test "a store that handles nothing fails, naming the wait and how long" do
+  test "a store whose queue stays level while it works is not stuck" do
+    # Each write brings back a `:refresh` (the memex event listener), so the
+    # store's queue holds level while it works: no measure of progress.
+    {:ok, store} = GenServer.start_link(SlowStore, 50)
+    for _ <- 1..60, do: GenServer.cast(store, :echo)
+
+    # 60 × 50 ms of work behind the request, three times `stuck_ms`.
+    assert StoreDrain.await!(store, "the deletes", stuck_ms: 1_000) == 60
+  end
+
+  test "a store that does no work fails, naming the wait and how long" do
     {:ok, store} = GenServer.start(SlowStore, 10)
     GenServer.cast(store, :hang)
     for _ <- 1..3, do: GenServer.cast(store, :work)
@@ -49,7 +69,7 @@ defmodule TodoMe.TestHelpers.StoreDrainTest do
         StoreDrain.await!(store, "the reset's deletes", stuck_ms: 1_000)
       end
 
-    assert error.message =~ "handled nothing for 1."
+    assert error.message =~ "did no work for 1."
     assert error.message =~ "while waiting for the reset's deletes"
     assert error.message =~ ~r/\d+\.\d s in all, 4 message\(s\) still queued/
   end
