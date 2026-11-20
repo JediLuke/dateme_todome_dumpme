@@ -10,6 +10,15 @@ defmodule TodoMe.CursorKeepsUpAtScaleSpex do
   and the pane. The pane handles its messages one at a time, so a press
   made after the keys waits behind every one of those rebuilds: timing it
   is timing the lag.
+
+  With the pane open a `j` that outruns the root's snapshot is absorbed:
+  the landing is worked out from the snapshot, so two keys that see the
+  same one land on the same row (`Commands.follow/2`, QA Q-033). That is
+  the product's promise, not a lost key, so the ten `j`s are a
+  precondition here, not the thing timed: if the cursor settles short of
+  the eleventh row, `j` is pressed again, one at a time, until it is
+  there, and the spex says how many were absorbed. What it times is the
+  press after the last `j` (T-79, INBOX U-121).
   """
   use SexySpex
 
@@ -71,28 +80,17 @@ defmodule TodoMe.CursorKeepsUpAtScaleSpex do
         Keyboard.type("jjjjjjjjjj")
 
         # The store has every key long before the screen does (B-392).
-        reached =
-          Enum.find_value(1..200, fn _try ->
-            TodoStore.sync().cursor == eleventh.uuid or (Process.sleep(10) && nil)
-          end)
+        at_eleventh? = fn -> TodoStore.sync().cursor == eleventh.uuid end
 
-        # Say where the cursor stopped, so a red tells no key arriving from
-        # nine arriving from a cursor that started elsewhere (INBOX U-115).
-        unless reached do
-          snap = TodoStore.sync()
-          at = Enum.find_index(snap.visible, &(&1.uuid == snap.cursor))
-          selected = ViewStore.sync().selected_uuid
-          selected_at = Enum.find_index(snap.visible, &(&1.uuid == selected))
-          title_of = fn uuid -> Enum.find_value(snap.all, &(&1.uuid == uuid && &1.title)) end
+        {absorbed, extra} =
+          if wait_until(at_eleventh?, 2_000), do: {0, 0}, else: catch_up(eleventh, context)
 
-          flunk(
-            "ten j presses didn't take the cursor to #{inspect(eleventh.title)} " <>
-              "(place 10 in visible): after 2 s it was at place #{inspect(at)}, " <>
-              "#{inspect(title_of.(snap.cursor))}; the open TODO is at place " <>
-              "#{inspect(selected_at)}, #{inspect(title_of.(selected))} " <>
-              "(the first row, #{inspect(context.first.title)}, opened before the keys)"
-          )
-        end
+        if absorbed > 0,
+          do:
+            IO.puts(
+              "281: #{absorbed} of the ten j presses absorbed by a stale snapshot " <>
+                "(Q-033); #{extra} more pressed alone to reach the row"
+            )
 
         started = System.monotonic_time(:millisecond)
         # Rows are 60 px apart from y 108: y 770 is the twelfth.
@@ -120,6 +118,73 @@ defmodule TodoMe.CursorKeepsUpAtScaleSpex do
 
         {:ok, context}
       end
+    end
+  end
+
+  # Polls `fun` every 10 ms for up to `ms`.
+  defp wait_until(fun, ms) do
+    Enum.find_value(1..div(ms, 10), fn _try -> fun.() or (Process.sleep(10) && nil) end) ||
+      false
+  end
+
+  # Where the cursor and the open TODO are, by place in visible.
+  defp places do
+    snap = TodoStore.sync()
+    selected = ViewStore.sync().selected_uuid
+    place = fn uuid -> Enum.find_index(snap.visible, &(&1.uuid == uuid)) end
+    {snap, place.(snap.cursor), place.(selected)}
+  end
+
+  # The cursor stopped short of the eleventh row after ten `j`s, and every
+  # key the store was going to see has had 2 s. Press `j` alone until the
+  # cursor is there, up to ten more: each may move it one row or, if it too
+  # outran the root's snapshot, none. A cursor past the row, one that went
+  # back, or one the open TODO doesn't follow is a key doubled or the pane
+  # parted from the cursor, which the product doesn't allow (Q-033): red.
+  defp catch_up(eleventh, context) do
+    {snap, at, selected_at} = places()
+    title_of = fn place -> place && Enum.at(snap.visible, place).title end
+
+    describe =
+      "after ten j presses and 2 s the cursor is at place #{inspect(at)}, " <>
+        "#{inspect(title_of.(at))}; the open TODO is at place #{inspect(selected_at)}, " <>
+        "#{inspect(title_of.(selected_at))} (the first row, #{inspect(context.first.title)}, " <>
+        "opened before the keys; the target #{inspect(eleventh.title)} is place 10)"
+
+    unless is_integer(at) and at in 1..9 and selected_at == at,
+      do: flunk("ten j presses didn't settle short of their row: " <> describe)
+
+    Enum.reduce_while(1..10, at, fn extra, at ->
+      Keyboard.type("j")
+      # Its set_cursor and open_details go to two stores: wait for both.
+      wait_until(
+        fn ->
+          {_snap, now, sel} = places()
+          now != at and sel == now
+        end,
+        2_000
+      )
+
+      {_snap, now, selected_now} = places()
+
+      cond do
+        now == 10 and selected_now == 10 ->
+          {:halt, {:reached, extra}}
+
+        now in at..9//1 and selected_now == now ->
+          {:cont, now}
+
+        true ->
+          flunk(
+            "j pressed alone (#{extra} after the ten) moved the cursor from place " <>
+              "#{at} to #{inspect(now)}, the open TODO to #{inspect(selected_now)}; " <>
+              "before them, " <> describe
+          )
+      end
+    end)
+    |> case do
+      {:reached, extra} -> {10 - at, extra}
+      _ -> flunk("ten more j presses alone didn't reach place 10; " <> describe)
     end
   end
 end
