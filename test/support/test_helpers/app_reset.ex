@@ -384,8 +384,8 @@ defmodule TodoMe.TestHelpers.AppReset do
   keys that see the same one land on the same row (`Commands.follow/2`,
   `commands.ex:412-416`, QA Q-033). So the cursor may settle short of its
   row. This waits until the cursor reaches the row, or has not moved for a
-  second (`timeout_ms` at most); then presses `key` alone, up to ten times,
-  until it is there. `step` is the signed number of places one press moves
+  second (`timeout_ms` at most); then presses `key` alone until it is there (a press a place short, and ten
+  more that may each be absorbed too). `step` is the signed number of places one press moves
   the cursor. A cursor that settled past the row or the wrong way, a lone
   press that moves it anything but one step or none, or an open TODO parted
   from the cursor is a key doubled or the pane left behind, which the
@@ -416,8 +416,10 @@ defmodule TodoMe.TestHelpers.AppReset do
         raise "#{label} didn't settle short of its row: " <> describe
 
       true ->
-        extra = press_alone_until(places, key, step, target, at, 1, describe, label)
         absorbed = div(target - at, step)
+        # One press a place short, and ten more that may each be absorbed too.
+        limit = absorbed + 10
+        extra = press_alone_until(places, key, step, target, at, {1, limit}, describe, label)
 
         IO.puts(
           "#{label}: #{absorbed} press(es) absorbed by a stale snapshot (Q-033); " <>
@@ -453,11 +455,11 @@ defmodule TodoMe.TestHelpers.AppReset do
   defp since_for(current, last, since, _now) when current == last, do: since
   defp since_for(_current, _last, _since, now), do: now
 
-  defp press_alone_until(_places, _key, _step, _target, _at, extra, describe, label)
-       when extra > 10,
-       do: raise("#{label}: ten more presses alone didn't reach the row; " <> describe)
+  defp press_alone_until(_places, _key, _step, _target, _at, {extra, limit}, describe, label)
+       when extra > limit,
+       do: raise("#{label}: #{limit} more presses alone didn't reach the row; " <> describe)
 
-  defp press_alone_until(places, key, step, target, at, extra, describe, label) do
+  defp press_alone_until(places, key, step, target, at, {extra, limit}, describe, label) do
     if is_binary(key), do: Keyboard.type(key), else: Keyboard.chord(key)
     # Its set_cursor and open_details go to two stores: wait for both.
     deadline = System.monotonic_time(:millisecond) + 2_000
@@ -476,7 +478,7 @@ defmodule TodoMe.TestHelpers.AppReset do
         extra
 
       one_step_or_none? ->
-        press_alone_until(places, key, step, target, now, extra + 1, describe, label)
+        press_alone_until(places, key, step, target, now, {extra + 1, limit}, describe, label)
 
       true ->
         raise "#{label}: a press alone (#{extra} after) moved the cursor from place #{at} " <>
