@@ -35,15 +35,6 @@ defmodule TodoMe.HeldRowOpenTodoChasedSpex do
     :ok
   end
 
-  # As spex 293: the screen y of the row drawing `title`, list unscrolled.
-  defp row_y(title) do
-    uuid = AppReset.todo!(title).uuid
-    index = Enum.find_index(AppReset.todos().rows, &(&1.uuid == uuid and not &1.loop?))
-    assert index, "#{inspect(title)} is not drawn as a row"
-    {_x, y} = AppReset.row_point(index)
-    y
-  end
-
   defp parent_of(uuid) do
     todo = Enum.find(AppReset.todos().all, &(&1.uuid == uuid))
 
@@ -80,8 +71,8 @@ defmodule TodoMe.HeldRowOpenTodoChasedSpex do
 
         Process.sleep(300)
 
-        from = row_y(@held)
-        to = row_y(@target)
+        from = AppReset.row_y!(@held)
+        to = AppReset.row_y!(@target)
         Probes.send_mouse_move(@x, from)
         Process.sleep(80)
         Probes.mouse_down(@x, from)

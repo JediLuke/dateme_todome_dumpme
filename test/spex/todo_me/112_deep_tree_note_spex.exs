@@ -57,9 +57,7 @@ defmodule TodoMe.DeepTreeNoteSpex do
       end
 
       when_ "the note on the tenth level is pressed", context do
-        index = Enum.find_index(titles(AppReset.todos()), &(&1 == @tenth))
-        {_x, y} = AppReset.row_point(index)
-        Probes.click(@note_x, y + @note_dy)
+        Probes.click(@note_x, AppReset.row_y!(@tenth) + @note_dy)
         {:ok, context}
       end
 

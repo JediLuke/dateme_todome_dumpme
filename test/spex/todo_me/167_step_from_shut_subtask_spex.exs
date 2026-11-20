@@ -86,9 +86,7 @@ defmodule TodoMe.StepFromShutSubtaskSpex do
     assert AppReset.wait_for_view(&(&1.selected_uuid == second.uuid)),
            "pressing the subtask's row did not open it"
 
-    titles = titles(AppReset.todos())
-    index = Enum.find_index(titles, &(&1 == @parent))
-    {_x, y} = AppReset.row_point(index)
+    y = AppReset.row_y!(@parent)
     Probes.click(@caret_x, y)
 
     assert AppReset.wait_for_todos(&(@second not in titles(&1))),

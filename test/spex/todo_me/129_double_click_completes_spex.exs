@@ -88,9 +88,7 @@ defmodule TodoMe.DoubleClickCompletesSpex do
       end
 
       when_ "the row's checkbox is double-clicked", context do
-        index = Enum.find_index(AppReset.todos().visible, &(&1.title == @in_list))
-        {_x, y} = AppReset.row_point(index)
-        double_click!(@check_x, y)
+        double_click!(@check_x, AppReset.row_y!(@in_list))
         {:ok, context}
       end
 

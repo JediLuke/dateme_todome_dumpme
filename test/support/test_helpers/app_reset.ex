@@ -147,7 +147,7 @@ defmodule TodoMe.TestHelpers.AppReset do
   # `click_checkbox!/1` no longer use them: they press the row's own shapes
   # through `element_rect!/1` (T-4), which carries the semantic bounds through
   # the scene's transform. A spex still on `row_point/1` breaks when the
-  # theme's row height changes; prefer `element_point!/2`.
+  # theme's row height changes; prefer `element_point!/2` or `row_y!/1`.
   @title_bar_height 56
   @tools_bar_height 52
   @row_height 56
@@ -209,6 +209,17 @@ defmodule TodoMe.TestHelpers.AppReset do
   end
 
   @doc """
+  The window y of the middle of the row showing `title`, from its card's own
+  rectangle (T-4), for a spex that presses or drags at an x of its own (a
+  caret, a checkbox, a note, a drag's grip). Unlike `row_point/1` it follows
+  the row wherever the layout and the scroll have put it.
+  """
+  def row_y!(title) do
+    {_x, y} = element_point!({:todo_card, visible_todo!(title).uuid})
+    y
+  end
+
+  @doc """
   Presses a drawn element by its semantic id, at a fraction of its size
   (`{0.5, 0.5}` is its centre). Returns the window point pressed.
 
@@ -228,6 +239,14 @@ defmodule TodoMe.TestHelpers.AppReset do
   # scrolled half under the tools bar, or below the pane into the status bar,
   # is clipped from view but still registered, and a press there lands on the
   # cover. Fails naming what would take the press instead (T-4 part 2).
+  #
+  # `find_point/2` hit-tests shapes taking *any* input, while a real press is
+  # routed only to shapes taking `:cursor_button`. So a shape that takes only
+  # the wheel or the pointer's moves, drawn over a row, makes this refuse a
+  # press that would in fact land: a false "covered", never a false pass. None
+  # overlaps a row today (the `[:cursor_scroll]` shapes are in `tools_bar.ex`,
+  # `calendar_pane.ex` and `todo_details_pane.ex`); if a refusal looks wrong,
+  # look there first. Scenic offers no `find_point` by input type.
   defp assert_hit!(id, point, tries \\ 5) do
     {:ok, viewport} = Scenic.ViewPort.info(:main_viewport)
 
@@ -285,12 +304,16 @@ defmodule TodoMe.TestHelpers.AppReset do
         _other -> false
       end)
       |> Enum.map(fn {{scene, _entry_id}, entry} -> window_rect(viewport, scene, entry) end)
-      |> drop_detached()
       # A dialog, confirm or pane that is shut is not removed: it is parked
       # off screen (`@parked -20_000` in `confirm_delete.ex`, `confirm_complete.ex`,
       # `todo_details_pane.ex`, `new_todo_dialog.ex`), so its entries stay in
-      # the table at about -20,000. Those are not drawn.
-      |> Enum.filter(fn {_scene, {left, top, _w, _h}} -> left > -10_000 and top > -10_000 end)
+      # the table at about -20,000. Those are not drawn. They go before
+      # `drop_detached/1` looks for attached scenes, so a parked entry never
+      # counts as the attached one that hides a detached scene's real one.
+      |> Enum.reject(fn {_kind, {_scene, {left, top, _w, _h}}} ->
+        left <= -10_000 or top <= -10_000
+      end)
+      |> drop_detached()
 
     case rects do
       [{_scene, rect}] ->
