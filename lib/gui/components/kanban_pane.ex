@@ -104,6 +104,19 @@ defmodule TodoMe.GUI.Components.KanbanPane do
   end
 
   def handle_info({{Scenic.PubSub, :registered}, _source}, scene), do: {:noreply, scene}
+
+  # The newest pointer position of a live drag (T-76). By the time this
+  # arrives every move sent before it has been recorded; a drag the release
+  # or Esc already ended draws nothing of its own.
+  def handle_info(:draw_drag, scene) do
+    scene = assign(scene, drag_draw_pending?: false)
+
+    case scene.assigns.state.drag do
+      %{dragging?: true} -> {:noreply, rerender(scene, scene.assigns.state)}
+      _ended -> {:noreply, scene}
+    end
+  end
+
   def handle_info({{Scenic.PubSub, :unregistered}, _source}, scene), do: {:noreply, scene}
 
   @impl Scenic.Scene
@@ -186,10 +199,17 @@ defmodule TodoMe.GUI.Components.KanbanPane do
     if dragging? and not drag.dragging?, do: :ok = capture_input(scene, [:key])
 
     # Only re-render once the ghost is (or will be) on screen; before the
-    # threshold this is just a mouse twitch inside a click.
-    if dragging?,
-      do: {:noreply, rerender(scene, state)},
-      else: {:noreply, assign(scene, state: state)}
+    # threshold this is just a mouse twitch inside a click. A pointer sends
+    # moves faster than a big board draws, and drawing each in turn left the
+    # ghost seconds behind the pointer (T-76). So a move only records where
+    # the pointer is, and one `:draw_drag` draws the newest of whatever
+    # moves arrived before it: the rest are dropped. The release never waits
+    # behind them; it draws at once, where the button came up.
+    cond do
+      not dragging? -> {:noreply, assign(scene, state: state)}
+      scene.assigns[:drag_draw_pending?] -> {:noreply, assign(scene, state: state)}
+      true -> {:noreply, schedule_drag_draw(assign(scene, state: state))}
+    end
   end
 
   def handle_input(
@@ -470,6 +490,11 @@ defmodule TodoMe.GUI.Components.KanbanPane do
     wanted |> max(0.0) |> min(max_offset * 1.0)
   end
 
+  defp schedule_drag_draw(scene) do
+    send(self(), :draw_drag)
+    assign(scene, drag_draw_pending?: true)
+  end
+
   defp rerender(scene, state) do
     graph = render(state)
     scene |> assign(state: state, graph: graph) |> push_graph(graph)
@@ -479,6 +504,8 @@ defmodule TodoMe.GUI.Components.KanbanPane do
     columns = todos.board
     count = max(length(columns), 1)
     column_width = frame.size.width / count
+    # Every card's subtask pill from one pass over the TODOs, not one per card.
+    progress = TodoMe.Core.Subtasks.progress_by_parent(todos.all)
 
     columns
     |> Enum.with_index()
@@ -490,7 +517,7 @@ defmodule TodoMe.GUI.Components.KanbanPane do
         })
 
       graph
-      |> column(column_frame, key, title, items, todos, view, state.hover, state)
+      |> column(column_frame, key, title, items, todos, view, progress, state)
       |> drop_target(state, key, column_frame)
     end)
     |> ghost(state, column_width)
@@ -550,7 +577,7 @@ defmodule TodoMe.GUI.Components.KanbanPane do
     Scenic.Primitives.rect(Graph.build(), frame.size.box, fill: Theme.color(:chrome))
   end
 
-  defp column(graph, frame, key, title, items, todos, view, hover, state) do
+  defp column(graph, frame, key, title, items, todos, view, progress, state) do
     header_h = Theme.height(:column_header)
 
     Scenic.Primitives.group(
@@ -566,7 +593,7 @@ defmodule TodoMe.GUI.Components.KanbanPane do
         # pane's `scrollable_group` works this way for the same reason.
         |> Scenic.Primitives.group(
           fn cards_g ->
-            cards(cards_g, items, frame, header_h, todos, view, hover, state.drag)
+            cards(cards_g, items, frame, header_h, todos, view, progress, state)
           end,
           translate: {0, -Map.get(state.scroll, key, 0.0)}
         )
@@ -613,7 +640,7 @@ defmodule TodoMe.GUI.Components.KanbanPane do
     end
   end
 
-  defp cards(graph, items, frame, header_h, todos, view, hover, drag) do
+  defp cards(graph, items, frame, header_h, todos, view, progress, %{hover: hover, drag: drag}) do
     card_h = Theme.height(:card)
     width = frame.size.width - Theme.space(:sm)
     dragged = if drag && drag.dragging?, do: drag.uuid
@@ -631,7 +658,7 @@ defmodule TodoMe.GUI.Components.KanbanPane do
         selected?: todo.uuid == view.selected_uuid and todo.uuid != dragged,
         cursor?: todo.uuid == todos.cursor and todo.uuid != dragged,
         hover?: todo.uuid == hover,
-        subtask_progress: TodoMe.Core.Subtasks.progress(todos.all, todo.uuid),
+        subtask_progress: Map.get(progress, todo.uuid),
         waiting: Map.get(todos.waiting, todo.uuid),
         frame:
           Widgex.Frame.new(%{
