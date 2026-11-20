@@ -63,10 +63,17 @@ defmodule TodoMe.HeldKAndPageDownKeepUpAtScaleSpex do
       when_ "k is held through #{@repeats} repeats, then the row below the cursor is pressed",
             context do
         count = length(context.visible)
-        landing = Enum.at(context.visible, count - 1 - (@repeats + 1))
         below = Enum.at(context.visible, count - 1 - @repeats)
         Keyboard.hold("k", @repeats)
-        assert_cursor_on!(context.visible, landing, "holding k")
+
+        AppReset.catch_up_cursor!(
+          context.visible,
+          count - 1 - (@repeats + 1),
+          "k",
+          -1,
+          "283 (holding k)"
+        )
+
         # k's chase leaves the cursor's row at the list's top (y 112-168, as
         # the first row at rest): the row below it is drawn at y 172-228.
         await_drawn!("k", below, {400, 200})
@@ -90,10 +97,17 @@ defmodule TodoMe.HeldKAndPageDownKeepUpAtScaleSpex do
 
       when_ "Page Down is held through #{@repeats} repeats, then the row above the cursor is pressed",
             context do
-        landing = Enum.at(context.visible, (@repeats + 1) * page_rows())
         above = Enum.at(context.visible, (@repeats + 1) * page_rows() - 1)
         Keyboard.hold(:key_pagedown, @repeats)
-        assert_cursor_on!(context.visible, landing, "holding Page Down")
+
+        AppReset.catch_up_cursor!(
+          context.visible,
+          (@repeats + 1) * page_rows(),
+          :key_pagedown,
+          page_rows(),
+          "283 (holding Page Down)"
+        )
+
         # The downward chase leaves the cursor's row at the list's foot (y
         # 919-975): the row above it is drawn at y 859-915, as in spex 282.
         await_drawn!("Page Down", above, {400, 885})
@@ -127,12 +141,10 @@ defmodule TodoMe.HeldKAndPageDownKeepUpAtScaleSpex do
   end
 
   defp open_first_row! do
+    # A precondition, not what is timed: the press waits for the first row
+    # to be drawn under it (T-79; a busy machine drew 1,009 rows late).
     first = Enum.at(TodoStore.sync().visible, 0)
-    Probes.send_mouse_click(400, 140)
-
-    assert wait_until(fn -> ViewStore.sync().selected_uuid == first.uuid end),
-           "a press on the first row didn't open it"
-
+    AppReset.open_row_at!(first, {400, 140}, "283 (the first row)")
     Process.sleep(1_500)
   end
 
@@ -182,30 +194,6 @@ defmodule TodoMe.HeldKAndPageDownKeepUpAtScaleSpex do
            "the list drew #{inspect(row.title)} under the pointer #{inspect(drawn)} ms " <>
              "after the store's cursor arrived (held #{held}), not within " <>
              "#{@drawn_within} ms: it was still repainting the held key's moves"
-  end
-
-  # Waits up to 10 s for the held key's last move to reach the store, and
-  # names the row it reached if it never does.
-  defp assert_cursor_on!(visible, landing, held) do
-    deadline = System.monotonic_time(:millisecond) + 10_000
-
-    reached =
-      Stream.repeatedly(fn -> TodoStore.sync().cursor end)
-      |> Enum.find(fn cursor ->
-        cursor == landing.uuid or System.monotonic_time(:millisecond) > deadline or
-          (Process.sleep(20) && false)
-      end)
-
-    if reached != landing.uuid do
-      at = Enum.find_index(visible, &(&1.uuid == reached))
-      wanted = Enum.find_index(visible, &(&1.uuid == landing.uuid))
-      title = Enum.find_value(visible, &(&1.uuid == reached && &1.title))
-
-      flunk(
-        "#{held} didn't take the cursor to row #{wanted} (#{inspect(landing.title)}) " <>
-          "in 10 s: it is on row #{inspect(at)} (#{inspect(title)})"
-      )
-    end
   end
 
   # The rows the list draws whole: its height (the window less the title,

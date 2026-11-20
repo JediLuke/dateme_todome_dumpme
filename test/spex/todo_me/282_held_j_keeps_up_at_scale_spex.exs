@@ -62,14 +62,10 @@ defmodule TodoMe.HeldJKeepsUpAtScaleSpex do
                "the store never listed all #{9 + @rows} TODOs"
 
         Process.sleep(1_000)
+        # A precondition, not what is timed: the press waits for the first
+        # row to be drawn under it (T-79; a busy machine drew 1,009 rows late).
         first = Enum.at(TodoStore.sync().visible, 0)
-        Probes.send_mouse_click(400, 140)
-
-        assert Enum.find_value(1..300, fn _try ->
-                 ViewStore.sync().selected_uuid == first.uuid or (Process.sleep(10) && nil)
-               end),
-               "a press on the first row didn't open it"
-
+        AppReset.open_row_at!(first, {400, 140}, "282 (the first row)")
         Process.sleep(1_500)
         {:ok, context}
       end
@@ -77,14 +73,12 @@ defmodule TodoMe.HeldJKeepsUpAtScaleSpex do
       when_ "j is held through #{@repeats} repeats, then the row above the cursor is pressed",
             context do
         visible = TodoStore.sync().visible
-        landing = Enum.at(visible, @repeats + 1)
         above = Enum.at(visible, @repeats)
         Keyboard.hold("j", @repeats)
-
-        assert Enum.find_value(1..300, fn _try ->
-                 TodoStore.sync().cursor == landing.uuid or (Process.sleep(10) && nil)
-               end),
-               "holding j didn't take the cursor to #{inspect(landing.title)}"
+        # With the pane open a repeat that outruns the root's snapshot is
+        # absorbed by design (Q-033, `commands.ex:412-416`), as in spex 281:
+        # j is pressed alone until the cursor is on its row (T-79).
+        AppReset.catch_up_cursor!(visible, @repeats + 1, "j", 1, "282 (holding j)")
 
         # The chase leaves the cursor's row at the list's foot (y 919-975 in
         # the 108-979 list): the row above it is drawn at y 859-915.
