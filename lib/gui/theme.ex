@@ -212,4 +212,47 @@ defmodule TodoMe.GUI.Theme do
   def field_colors(:sunken) do
     %{field_colors() | background: color(:chrome)}
   end
+
+  # ── which text goes on which surface ─────────────────────────────────────
+
+  @doc """
+  The text tokens and the surfaces each is drawn on, as `{text, surface}`.
+
+  This is a declaration, for `test/architecture/design_discipline_test.exs`
+  to hold every pair at WCAG's 4.5:1. A component that puts a text token on
+  a surface not listed here should add the pair. A token is a `color/1` name,
+  `{:status, status}`, `{:priority, priority}` or `:chip_text`.
+  """
+  def text_pairs do
+    for(
+      fg <- [:text],
+      bg <- [:chrome, :bar, :surface, :surface_raised, :panel, :card, :card_hover, :cursor],
+      do: {fg, bg}
+    ) ++
+      for(
+        fg <- [:text_muted],
+        bg <- [:chrome, :bar, :surface, :surface_raised, :panel, :card],
+        do: {fg, bg}
+      ) ++
+      for(bg <- [:surface, :panel, :card], do: {:link, bg}) ++
+      for(fg <- [:overdue, :warning, :success, :error], bg <- [:surface, :card], do: {fg, bg}) ++
+      for(p <- [nil, 1, 5, 13], do: {:chip_text, {:priority, p}}) ++
+      [{:text_inverse, :accent}]
+  end
+
+  @doc """
+  Status hues are marks (a dot, a stripe, a column bar), held to 3:1 rather
+  than text's 4.5, on the surfaces they are drawn on.
+  """
+  def mark_pairs do
+    for s <- [nil, "in_progress", "blocked", "done", "cancelled"],
+        bg <- [:surface, :card],
+        do: {{:status, s}, bg}
+  end
+
+  @doc "The colour behind a token named in `text_pairs/0` or `mark_pairs/0`."
+  def pair_color({:status, status}), do: status_color(status)
+  def pair_color({:priority, priority}), do: priority_color(priority)
+  def pair_color(:chip_text), do: chip_text_color()
+  def pair_color(name) when is_atom(name), do: color(name)
 end

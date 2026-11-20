@@ -12,7 +12,7 @@ defmodule TodoMe.GUI.Widgets.KanbanColumn do
           |> rect(frame.size.box, fill: TodoMe.GUI.Theme.color(:surface))
           |> rect({frame.size.width, 28}, fill: TodoMe.GUI.Theme.color(:surface_raised))
           |> text("#{title} (#{count})",
-            font_size: 20,
+            font_size: TodoMe.GUI.Theme.font_size(:heading),
             font: :ibm_plex_mono,
             fill: TodoMe.GUI.Theme.color(:text),
             translate: {6, 21}
