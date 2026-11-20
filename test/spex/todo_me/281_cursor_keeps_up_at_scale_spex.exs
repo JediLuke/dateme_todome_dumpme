@@ -26,6 +26,13 @@ defmodule TodoMe.CursorKeepsUpAtScaleSpex do
     :ok
   end
 
+  # A failure stops before the `then_` deletes the rows, and 1000 left behind
+  # drown the next spex's reset (INBOX U-115, as 283 for QA B-416).
+  setup do
+    on_exit(fn -> MemexSeeder.delete_prefixed_as_another_client!(@prefix) end)
+    :ok
+  end
+
   spex "The list keeps up with the keyboard",
     description: "press j ten times with the details pane open on a 1009-TODO list, then a row",
     tags: [:list, :keyboard, :scale] do
@@ -64,10 +71,28 @@ defmodule TodoMe.CursorKeepsUpAtScaleSpex do
         Keyboard.type("jjjjjjjjjj")
 
         # The store has every key long before the screen does (B-392).
-        assert Enum.find_value(1..200, fn _try ->
-                 TodoStore.sync().cursor == eleventh.uuid or (Process.sleep(10) && nil)
-               end),
-               "ten j presses didn't take the cursor to #{inspect(eleventh.title)}"
+        reached =
+          Enum.find_value(1..200, fn _try ->
+            TodoStore.sync().cursor == eleventh.uuid or (Process.sleep(10) && nil)
+          end)
+
+        # Say where the cursor stopped, so a red tells no key arriving from
+        # nine arriving from a cursor that started elsewhere (INBOX U-115).
+        unless reached do
+          snap = TodoStore.sync()
+          at = Enum.find_index(snap.visible, &(&1.uuid == snap.cursor))
+          selected = ViewStore.sync().selected_uuid
+          selected_at = Enum.find_index(snap.visible, &(&1.uuid == selected))
+          title_of = fn uuid -> Enum.find_value(snap.all, &(&1.uuid == uuid && &1.title)) end
+
+          flunk(
+            "ten j presses didn't take the cursor to #{inspect(eleventh.title)} " <>
+              "(place 10 in visible): after 2 s it was at place #{inspect(at)}, " <>
+              "#{inspect(title_of.(snap.cursor))}; the open TODO is at place " <>
+              "#{inspect(selected_at)}, #{inspect(title_of.(selected))} " <>
+              "(the first row, #{inspect(context.first.title)}, opened before the keys)"
+          )
+        end
 
         started = System.monotonic_time(:millisecond)
         # Rows are 60 px apart from y 108: y 770 is the twelfth.

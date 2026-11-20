@@ -31,6 +31,13 @@ defmodule TodoMe.HeldJKeepsUpAtScaleSpex do
     :ok
   end
 
+  # A failure stops before the `then_` deletes the rows, and 1000 left behind
+  # drown the next spex's reset (INBOX U-115, as 283 for QA B-416).
+  setup do
+    on_exit(fn -> MemexSeeder.delete_prefixed_as_another_client!(@prefix) end)
+    :ok
+  end
+
   spex "The list keeps up with a held key",
     description:
       "hold j through 30 repeats with the details pane open on 1009 TODOs, then press a row",
