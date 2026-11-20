@@ -138,11 +138,20 @@ defmodule TodoMe.CursorKeepsUpAtScaleSpex do
   # The cursor stopped short of the eleventh row after ten `j`s, and every
   # key the store was going to see has had 2 s. Press `j` alone until the
   # cursor is there, up to ten more: each may move it one row or, if it too
-  # outran the root's snapshot, none. A cursor past the row, one that went
-  # back, or one the open TODO doesn't follow is a key doubled or the pane
-  # parted from the cursor, which the product doesn't allow (Q-033): red.
+  # outran the root's snapshot, none. A lone press that moves it two rows or
+  # more (past the row or not), backwards, or leaves the open TODO behind is
+  # a key doubled or the pane parted from the cursor, which the product
+  # doesn't allow (Q-033): red. The cursor may also have reached the row in
+  # the moment between the 2 s running out and this reading it: then there
+  # is nothing to catch up.
   defp catch_up(eleventh, context) do
-    {snap, at, selected_at} = places()
+    case places() do
+      {_snap, 10, 10} -> {0, 0}
+      {snap, at, selected_at} -> catch_up(eleventh, context, snap, at, selected_at)
+    end
+  end
+
+  defp catch_up(eleventh, context, snap, at, selected_at) do
     title_of = fn place -> place && Enum.at(snap.visible, place).title end
 
     describe =
@@ -166,12 +175,13 @@ defmodule TodoMe.CursorKeepsUpAtScaleSpex do
       )
 
       {_snap, now, selected_now} = places()
+      one_row_or_none? = is_integer(now) and (now - at) in 0..1 and selected_now == now
 
       cond do
-        now == 10 and selected_now == 10 ->
+        one_row_or_none? and now == 10 ->
           {:halt, {:reached, extra}}
 
-        now in at..9//1 and selected_now == now ->
+        one_row_or_none? ->
           {:cont, now}
 
         true ->
