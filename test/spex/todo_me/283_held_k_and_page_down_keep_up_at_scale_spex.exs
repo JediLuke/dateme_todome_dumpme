@@ -21,7 +21,7 @@ defmodule TodoMe.HeldKAndPageDownKeepUpAtScaleSpex do
   @rows 1000
   @repeats 30
   # As spex 282's (T-79, INBOX U-122 item 3).
-  @drawn_within 400
+  @drawn_within 250
   # The window the press points below assume. `ViewPort.info/1` keeps the
   # size the viewport started at after a reshape, so a size an earlier file
   # left behind can't be read back: set it (QA B-416).

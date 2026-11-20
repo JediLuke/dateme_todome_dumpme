@@ -25,8 +25,10 @@ defmodule TodoMe.HeldJKeepsUpAtScaleSpex do
   @rows 1000
   @repeats 30
   # How long after the store's cursor the row may take to be drawn under the
-  # pointer (T-79, INBOX U-122 item 3).
-  @drawn_within 400
+  # pointer (T-79, INBOX U-122 item 3). Drawn at 1,000 rows in 22-142 ms at
+  # loads 1-15; a list slowed by 200 ms a repaint (B-392 measured 170-230)
+  # drew it in 324-362 ms. Any looser and that slow list passes.
+  @drawn_within 250
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
