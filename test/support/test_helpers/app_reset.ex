@@ -218,8 +218,35 @@ defmodule TodoMe.TestHelpers.AppReset do
   """
   def press_element!(id, fraction \\ {0.5, 0.5}) do
     {x, y} = element_point!(id, fraction)
+    assert_hit!(id, {x, y})
     Probes.click(x, y)
     {x, y}
+  end
+
+  # Before pressing, ask the viewport's own hit test what is under the point.
+  # The rectangle can lie inside the window and still be covered: a row
+  # scrolled half under the tools bar, or below the pane into the status bar,
+  # is clipped from view but still registered, and a press there lands on the
+  # cover. Fails naming what would take the press instead (T-4 part 2).
+  defp assert_hit!(id, point, tries \\ 5) do
+    {:ok, viewport} = Scenic.ViewPort.info(:main_viewport)
+
+    case Scenic.ViewPort.find_point(viewport, point) do
+      {:ok, _pid, ^id} ->
+        :ok
+
+      _miss when tries > 0 ->
+        Process.sleep(100)
+        assert_hit!(id, point, tries - 1)
+
+      {:ok, _pid, other} ->
+        raise "a press at #{inspect(point)} meant for #{inspect(id)} would land on " <>
+                "#{inspect(other)}: the element is covered or clipped there"
+
+      {:error, :not_found} ->
+        raise "a press at #{inspect(point)} meant for #{inspect(id)} would land on " <>
+                "nothing that takes input"
+    end
   end
 
   @doc """
@@ -259,10 +286,14 @@ defmodule TodoMe.TestHelpers.AppReset do
       end)
       |> Enum.map(fn {{scene, _entry_id}, entry} -> window_rect(viewport, scene, entry) end)
       |> drop_detached()
-      |> Enum.filter(fn {left, top, _w, _h} -> left > -10_000 and top > -10_000 end)
+      # A dialog, confirm or pane that is shut is not removed: it is parked
+      # off screen (`@parked -20_000` in `confirm_delete.ex`, `confirm_complete.ex`,
+      # `todo_details_pane.ex`, `new_todo_dialog.ex`), so its entries stay in
+      # the table at about -20,000. Those are not drawn.
+      |> Enum.filter(fn {_scene, {left, top, _w, _h}} -> left > -10_000 and top > -10_000 end)
 
     case rects do
-      [rect] ->
+      [{_scene, rect}] ->
         rect
 
       [] when tries > 0 ->
@@ -273,7 +304,8 @@ defmodule TodoMe.TestHelpers.AppReset do
         raise "#{inspect(id)} is not drawn"
 
       several ->
-        raise "#{inspect(id)} is drawn #{length(several)} times: #{inspect(several)}"
+        raise "#{inspect(id)} is drawn #{length(several)} times, as {scene, rect}: " <>
+                inspect(several)
     end
   end
 
@@ -288,23 +320,29 @@ defmodule TodoMe.TestHelpers.AppReset do
         {right, bottom} =
           Scenic.Math.Matrix.project_vector(tx, {b.left + b.width, b.top + b.height})
 
-        {:attached, {left, top, right - left, bottom - top}}
+        {:attached, {scene, {left, top, right - left, bottom - top}}}
 
       {:error, :not_found} ->
-        {:untransformed, {b.left, b.top, b.width, b.height}}
+        {:untransformed, {scene, {b.left, b.top, b.width, b.height}}}
     end
   end
 
   # The board's cards stay in the table while the list is shown (same ids,
   # `{:todo_card, uuid}`), under a scene that has no transform any more. When
-  # any candidate's scene is attached, only those count.
+  # any candidate's scene is attached, only those count. Spex 337 pins this.
   defp drop_detached(candidates) do
-    attached = for {:attached, rect} <- candidates, do: rect
+    attached = for {:attached, scene_rect} <- candidates, do: scene_rect
     if attached == [], do: Enum.map(candidates, &elem(&1, 1)), else: attached
   end
 
+  # One snapshot: finding the index in one and reading it from a second would
+  # give a neighbour's TODO if a write landed between them.
   defp visible_todo!(title) do
-    Enum.at(TodoStore.sync().visible, visible_index!(title))
+    todos = TodoStore.sync()
+
+    Enum.find(todos.visible, &(&1.title == title)) ||
+      raise "#{inspect(title)} is not in the visible list; it holds " <>
+              inspect(Enum.map(todos.visible, & &1.title))
   end
 
   @doc """
@@ -390,14 +428,6 @@ defmodule TodoMe.TestHelpers.AppReset do
       other ->
         raise "could not click #{inspect(id)}: #{inspect(other)}"
     end
-  end
-
-  defp visible_index!(title) do
-    todos = TodoStore.sync()
-
-    Enum.find_index(todos.visible, &(&1.title == title)) ||
-      raise "#{inspect(title)} is not in the visible list; it holds " <>
-              inspect(Enum.map(todos.visible, & &1.title))
   end
 
   @doc """
