@@ -46,6 +46,28 @@ defmodule TodoMe.Core.SubtasksTest do
     assert Subtasks.children(all, only.uuid) |> Enum.map(& &1.title) == ["gone"]
   end
 
+  # T-76: the board reads every card's pill from one map; it must agree
+  # with `progress/2` card by card, cancelled children and all.
+  test "progress_by_parent agrees with progress for every TODO" do
+    parent = todo("parent")
+    a = todo("a", %{parent: parent.uuid, status: "done"})
+    b = todo("b", %{parent: parent.uuid})
+    c = todo("c", %{parent: parent.uuid, status: "cancelled"})
+    only = todo("only")
+    gone = todo("gone", %{parent: only.uuid, status: "cancelled"})
+    grandchild = todo("grandchild", %{parent: a.uuid, status: "done"})
+    lone = todo("lone")
+    all = [parent, a, b, c, only, gone, grandchild, lone]
+
+    by_parent = Subtasks.progress_by_parent(all)
+
+    for todo <- all do
+      assert Map.get(by_parent, todo.uuid) == Subtasks.progress(all, todo.uuid), todo.title
+    end
+
+    assert map_size(by_parent) == 2
+  end
+
   defp linked(title, links, meta \\ [%{}]) do
     TidBitFactory.build(%{title: title, links: links, meta: meta})
   end

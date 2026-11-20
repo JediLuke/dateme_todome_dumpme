@@ -171,6 +171,29 @@ defmodule TodoMe.Core.Subtasks do
   end
 
   @doc """
+  `progress/2` for every TODO at once: a map from a parent's uuid to its
+  `{done, total}`, holding only the parents that have a pill.
+
+  One pass over `all`, where calling `progress/2` per card is one pass per
+  card: the board drew every card that way on every pointer move of a drag,
+  and at 300 cards that was the trail (T-76).
+  """
+  def progress_by_parent(all) do
+    all
+    |> Enum.reject(&(&1.status == "cancelled"))
+    |> Enum.reduce(%{}, fn todo, acc ->
+      case parent_uuid(todo) do
+        nil ->
+          acc
+
+        parent ->
+          done = if todo.status == "done", do: 1, else: 0
+          Map.update(acc, parent, {done, 1}, fn {d, n} -> {d + done, n + 1} end)
+      end
+    end)
+  end
+
+  @doc """
   `{done, total}` across `uuid`'s children, or nil when it has none.
 
   A cancelled child is no work left, so it is left out of both: once the
