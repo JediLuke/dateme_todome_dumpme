@@ -254,6 +254,22 @@ defmodule TodoMe.GUI.Commands do
   # ── what each command does ────────────────────────────────────────────────
 
   @doc """
+  Whether the view draws no list, though the keyboard's focus is on it.
+
+  The calendar keeps focus `:list` behind it, so the list's commands would
+  act on a cursor it doesn't show: `space` completed a TODO out of sight (QA
+  B-296), and so did the TODO menu's "Complete / reopen" (QA F-009). The
+  keymap reads this for its scope; `actions/2` answers `[]` for the cursor
+  commands in the same state, which is what greys them in the TODO menu. A
+  TODO open in the calendar's pane is acted on from the pane (its focus is
+  `:details`, so `e` and `x` act there, as do its buttons).
+  """
+  defguard list_hidden?(ctx)
+           when is_map_key(ctx, :mode) and is_map_key(ctx, :focus) and
+                  :erlang.map_get(:mode, ctx) == :calendar and
+                  :erlang.map_get(:focus, ctx) == :list
+
+  @doc """
   The actions a command performs in this context.
 
   An action is `{module, function, args}` — a call the root scene makes on a
@@ -261,6 +277,14 @@ defmodule TodoMe.GUI.Commands do
   as data.
   """
   def actions(id, context)
+
+  # The commands that act on the list's cursor. The TODO menu runs them by
+  # mouse as well as by key, so their guard is here, where both routes meet,
+  # and not only in the keymap's scope (QA F-009).
+  @cursor_commands [:open_details, :toggle_complete, :status_left, :status_right] ++
+                     [:delete_todo, :edit_todo]
+
+  def actions(id, ctx) when id in @cursor_commands and list_hidden?(ctx), do: []
 
   def actions(:cursor_down, ctx), do: move(ctx, :down)
   def actions(:cursor_up, ctx), do: move(ctx, :up)
