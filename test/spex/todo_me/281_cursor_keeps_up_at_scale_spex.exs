@@ -60,13 +60,10 @@ defmodule TodoMe.CursorKeepsUpAtScaleSpex do
                "the store never listed all #{9 + @rows} TODOs"
 
         Process.sleep(1_000)
+        # A precondition, not what is timed: the press waits for the first
+        # row to be drawn under it (T-79; a busy machine drew 1,009 rows late).
         first = Enum.at(TodoStore.sync().visible, 0)
-        Probes.send_mouse_click(400, 140)
-
-        assert Enum.find_value(1..300, fn _try ->
-                 ViewStore.sync().selected_uuid == first.uuid or (Process.sleep(10) && nil)
-               end),
-               "a press on the first row didn't open it"
+        AppReset.open_row_at!(first, {400, 140}, "281 (the first row)")
 
         # Let the open TODO's renders settle before the timed part.
         Process.sleep(1_500)
@@ -92,8 +89,10 @@ defmodule TodoMe.CursorKeepsUpAtScaleSpex do
                 "(Q-033); #{extra} more pressed alone to reach the row"
             )
 
+        # Rows are 60 px apart from y 108: y 770 is the twelfth. Ten j's
+        # don't scroll the list, so the row is drawn there from the start: a
+        # wait on the hit test, as 282's, measures nothing here (T-79).
         started = System.monotonic_time(:millisecond)
-        # Rows are 60 px apart from y 108: y 770 is the twelfth.
         Probes.send_mouse_click(400, 770)
         {:ok, Map.merge(context, %{started: started, twelfth: twelfth})}
       end
