@@ -120,7 +120,7 @@ defmodule TodoMe.ShortWindowDetailsSpex do
   defp subtask_field_point(w) do
     {x, y} = AppReset.element_origin!(:subtask_field)
 
-    {sx, sy} = if x < w / 2, do: {x + w / 2, y + 108}, else: {x, y}
+    {sx, sy} = if x < w / 2, do: {x + w / 2, y + 52}, else: {x, y}
     {sx + 120, sy + 16}
   end
 end

@@ -149,7 +149,7 @@ defmodule TodoMe.SubtaskHintAfterLongSpex do
     {x, y} = AppReset.element_origin!(:subtask_field)
     {:ok, %Scenic.ViewPort{size: {w, _h}}} = Scenic.ViewPort.info(:main_viewport)
 
-    {sx, sy} = if x < w / 2, do: {x + w / 2, y + 108}, else: {x, y}
+    {sx, sy} = if x < w / 2, do: {x + w / 2, y + 52}, else: {x, y}
     {sx + 120, sy + 16}
   end
 end
