@@ -271,8 +271,8 @@ defmodule TodoMe.WindowCloseAsksSpex do
         assert AppReset.wait_for_view(&(&1.dialog == :new_todo and &1.focus == :dialog)),
                "New TODO didn't come back: #{inspect(AppReset.view().dialog)}"
 
-        Keyboard.type("!")
-        assert AppReset.wait_for_text?("Draft 338!"), "typing didn't reach the kept title"
+        Keyboard.type("X")
+        assert AppReset.wait_for_text?("Draft 338X"), "typing didn't reach the kept title"
         {:ok, context}
       end
 
@@ -298,7 +298,7 @@ defmodule TodoMe.WindowCloseAsksSpex do
         assert AppReset.wait_for_view(&(&1.dialog == nil)), "Esc didn't close the question"
         Keyboard.type("n")
         assert AppReset.wait_for_view(&(&1.dialog == :new_todo)), "New TODO didn't reopen"
-        assert AppReset.wait_for_text?("Draft 338!"), "the parked draft didn't come back"
+        assert AppReset.wait_for_text?("Draft 338X"), "the parked draft didn't come back"
         AppReset.press_element!(:cancel_todo)
 
         assert AppReset.wait_for_view(&(&1.dialog == nil and not &1.new_todo_unsaved?)),
