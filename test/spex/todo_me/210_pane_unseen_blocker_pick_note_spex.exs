@@ -8,7 +8,9 @@ defmodule TodoMe.PaneUnseenBlockerPickNoteSpex do
   the window shrunk to 1000×700, hid the field and its candidates but left
   it the keyboard, and Enter made the TODO wait on a TODO nobody could see.
   The blocked-by twin of B-213 (spex 122). Typed with real key presses; the
-  TODO and the field are pressed by mouse.
+  TODO and the field are pressed by mouse. Since T-121 a 1000×700 pane
+  draws the field on the Subtasks section's first row, so the shrink goes
+  to 1000×590, where it is still parked.
   """
   use SexySpex
 
@@ -44,7 +46,7 @@ defmodule TodoMe.PaneUnseenBlockerPickNoteSpex do
   end
 
   spex "Blocked by… names its pick when a shrink parks it",
-    description: "at 1000×700 the pane's note line names the TODO Enter makes it wait on",
+    description: "at 1000×590 the pane's note line names the TODO Enter makes it wait on",
     tags: [:links, :details, :resize] do
     scenario "a query typed, then the window shrunk" do
       given_ "a TODO open in the pane, with a query in blocked by…", context do
@@ -76,8 +78,8 @@ defmodule TodoMe.PaneUnseenBlockerPickNoteSpex do
         {:ok, Map.put(context, :blocker, AppReset.todo!(@blocker))}
       end
 
-      when_ "the window is shrunk to 1000×700", context do
-        ViewportResizer.resize(1000, 700)
+      when_ "the window is shrunk to 1000×590", context do
+        ViewportResizer.resize(1000, 590)
         {:ok, context}
       end
 

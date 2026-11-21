@@ -74,7 +74,9 @@ defmodule TodoMe.ParkedPickGivesKeyboardBackSpex do
   spex "A parked pick field gives the keyboard back after its Enter",
     description: "Enter on a field a shrink parked picks, then the list has the keyboard",
     tags: [:links, :subtasks, :details, :resize, :keyboard] do
-    scenario "make subtask of…, parked at 1300×640" do
+    # 1300×640 parked it until T-95 part 2 gave the pane 56 px: it is then
+    # drawn, and the shrink goes to 590.
+    scenario "make subtask of…, parked at 1300×590" do
       given_ "\"wat\" is typed in make subtask of… at 1300×740", context do
         uuid = open!(@subject, {1300, 740})
         assert AppReset.wait_for_on_screen?([:parent_pick_field])
@@ -90,8 +92,8 @@ defmodule TodoMe.ParkedPickGivesKeyboardBackSpex do
         {:ok, Map.put(context, :uuid, uuid)}
       end
 
-      when_ "the window shrinks to 1300×640 and Enter is pressed", context do
-        ViewportResizer.resize(1300, 640)
+      when_ "the window shrinks to 1300×590 and Enter is pressed", context do
+        ViewportResizer.resize(1300, 590)
         Process.sleep(900)
 
         assert AppReset.wait_for_text_matching?(~r/Enter moves under: Water the plants/),
