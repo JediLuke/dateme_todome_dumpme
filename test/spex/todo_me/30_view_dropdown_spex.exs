@@ -10,6 +10,7 @@ defmodule TodoMe.ViewDropdownSpex do
   """
   use SexySpex
 
+  alias Calendex.Core.Grid
   alias TodoMe.TestHelpers.AppReset
 
   setup_all do
@@ -17,6 +18,12 @@ defmodule TodoMe.ViewDropdownSpex do
     Process.sleep(1_500)
     AppReset.reset!()
     :ok
+  end
+
+  # The calendar draws the app's month (its today, in its zone) as its title.
+  defp month_title do
+    today = AppReset.todos().today
+    Grid.title(Grid.for_month(today, today))
   end
 
   spex "View switch",
@@ -44,8 +51,11 @@ defmodule TodoMe.ViewDropdownSpex do
         {:ok, context}
       end
 
-      then_ "the view store is in calendar mode" do
+      then_ "the view store is in calendar mode and the month is drawn" do
         assert AppReset.wait_for_view(fn view -> view.mode == :calendar end)
+        # Drawn, not only chosen: the next press closes the calendar, and a
+        # pane closed while it is still starting logs Scenic's error (U-137).
+        assert AppReset.wait_for_text?(month_title()), "the calendar's month never drew"
         :ok
       end
     end

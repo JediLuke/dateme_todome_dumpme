@@ -12,6 +12,7 @@ defmodule TodoMe.ViewSwitchSpex do
   use SexySpex
 
   alias ScenicMcp.Probes
+  alias Calendex.Core.Grid
   alias TodoMe.TestHelpers.{AppReset, Keyboard}
 
   setup_all do
@@ -26,6 +27,14 @@ defmodule TodoMe.ViewSwitchSpex do
 
     assert AppReset.wait_for_view(&(&1.mode == mode)),
            "a press on #{segment} did not show #{mode}: #{inspect(AppReset.view().mode)}"
+  end
+
+  # Drawn, not only chosen: the next press closes the calendar, and a pane
+  # closed while it is still starting logs Scenic's error (U-137).
+  defp calendar_drawn! do
+    today = AppReset.todos().today
+    title = Grid.title(Grid.for_month(today, today))
+    assert AppReset.wait_for_text?(title), "the calendar's month (#{title}) never drew"
   end
 
   spex "The view switch",
@@ -43,6 +52,7 @@ defmodule TodoMe.ViewSwitchSpex do
         press!(:view_seg_kanban, :kanban)
         assert AppReset.wait_for_text_matching?(~r/^Untriaged  \d+$/), "no board column header"
         press!(:view_seg_calendar, :calendar)
+        calendar_drawn!()
         press!(:view_seg_list, :list)
         {:ok, context}
       end
@@ -53,6 +63,7 @@ defmodule TodoMe.ViewSwitchSpex do
         press!(:view_seg_list, :list)
         Keyboard.type("c")
         assert AppReset.wait_for_view(&(&1.mode == :calendar))
+        calendar_drawn!()
         press!(:view_seg_kanban, :kanban)
         :ok
       end
