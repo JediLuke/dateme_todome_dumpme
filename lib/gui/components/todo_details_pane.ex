@@ -99,6 +99,10 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   @editor_fields [:title_editor, :description_editor, :tag_editor]
   # Long enough for a pressed field's `focus_gained` to land (QA B-125).
   @keep_typing_ms 120
+
+  # The pane's own fields, as the view store's focus names them: the ones a
+  # dialog's close hands back from `:list` (`:open_held`).
+  @pane_fields [:subtask, :parent_pick, :blocker_pick]
   # A second press on the same TODO's Complete within this is the same click.
   @double_click_ms 500
 
@@ -160,6 +164,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       # What "+ blocked by…" holds: 3+ characters list the TODOs this one
       # could wait on (QA B-275 piece 3b).
       blocker_query: "",
+      # The pane field that had the keyboard when a dialog opened over it:
+      # it gets the keyboard back when the dialog goes (QA F-025, T-93).
+      return_field: nil,
       # The `[[query` the description's caret is in, and the text it was
       # found in (`Core.Links.open_query/2`): the link picker (QA B-075).
       link_query: nil,
@@ -226,6 +233,14 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     # row and wrote it while "Quit TodoMe?" was up (QA F-019, T-86).
     opened_dialog? =
       Map.get(view, :dialog) != nil and Map.get(view, :dialog) != Map.get(old, :dialog)
+
+    # Which of the pane's fields the dialog took the keyboard from: the
+    # store hands it back as `:list` (`ViewStore`'s `:close_dialog`), and
+    # `:open_held` gives it to that field, not the first with text (T-93).
+    state =
+      if opened_dialog? and Map.get(old, :dialog) == nil,
+        do: %{state | return_field: if(old.focus in @pane_fields, do: old.focus)},
+        else: state
 
     closed_list? = opened_dialog? and state.open_dropdown != nil
     if closed_list?, do: release_input(scene)
@@ -428,30 +443,29 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         # text stays where it is, parked, and the list keeps the keyboard,
         # or Keep editing typed into a field nobody could see (QA F-023,
         # T-86 part 2b).
-        cond do
-          not Validate.blank?(text) ->
-            if drawn?(state, :subtask_field) do
-              ViewStore.set_focus(:subtask)
-              Scenic.Scene.put_child(scene, :subtask_field, :focus)
+        # The field a dialog took the keyboard from goes first, if it still
+        # holds text (QA F-025, T-93); then the fixed order.
+        fields = [
+          {:subtask, not Validate.blank?(text), :subtask_field},
+          {:parent_pick, String.trim(state.parent_query) != "", :parent_pick_field},
+          {:blocker_pick, String.trim(state.blocker_query) != "", :blocker_pick_field}
+        ]
+
+        {back, rest} =
+          Enum.split_with(fields, fn {focus, _, _} -> focus == state.return_field end)
+
+        case Enum.find(back ++ rest, fn {_, text?, _} -> text? end) do
+          {focus, _, field} ->
+            if drawn?(state, field) do
+              ViewStore.set_focus(focus)
+              Scenic.Scene.put_child(scene, field, :focus)
             end
 
-          String.trim(state.parent_query) != "" ->
-            if drawn?(state, :parent_pick_field) do
-              ViewStore.set_focus(:parent_pick)
-              Scenic.Scene.put_child(scene, :parent_pick_field, :focus)
-            end
-
-          String.trim(state.blocker_query) != "" ->
-            if drawn?(state, :blocker_pick_field) do
-              ViewStore.set_focus(:blocker_pick)
-              Scenic.Scene.put_child(scene, :blocker_pick_field, :focus)
-            end
-
-          true ->
+          nil ->
             :ok
         end
 
-        {:noreply, scene}
+        {:noreply, assign(scene, state: %{state | return_field: nil})}
 
       _state ->
         {:noreply, scene}
