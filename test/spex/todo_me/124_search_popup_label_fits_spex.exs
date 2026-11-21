@@ -87,8 +87,9 @@ defmodule TodoMe.SearchPopupLabelFitsSpex do
 
       when_ "the row is pressed", context do
         # The bar's semantic bounds are its own; on screen the popup sits under
-        # the bar (66..98) and the label's is its only row, 26 px tall.
-        Probes.click(60, 100 + 15)
+        # the bar (10..42 since the title bar went, T-95 part 2) and the
+        # label's is its only row, 26 px tall.
+        Probes.click(60, 44 + 15)
         {:ok, context}
       end
 
