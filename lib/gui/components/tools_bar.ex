@@ -460,6 +460,10 @@ defmodule TodoMe.GUI.Components.ToolsBar do
         {:noreply, scene |> assign(state: state, graph: graph) |> push_graph(graph)}
 
       true ->
+        # The band is laid out again under a pointer that may not move: the
+        # segment now under it lights, not the one it was over (shell spec
+        # §3, §7 item 10 (c)).
+        state = %{state | seg_hover: resting_seg_hover(state)}
         graph = render(state)
 
         {:noreply,
