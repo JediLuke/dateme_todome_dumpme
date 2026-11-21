@@ -603,20 +603,13 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   end
 
   # Toggle rows report a value change, not a click, and leave the menu open;
-  # a view or a zone is a choice, so the menu closes on it.
+  # a zone is a choice, so the menu closes on it.
   #
   # The widget has already flipped the pressed row's tick itself. A row
   # that was ticked is the choice in force, so the snapshot won't change
   # and the menus would never be rebuilt: it stayed unticked, and the menu
   # said nothing was in force (QA B-310). Putting the bar's rows back now
   # undoes that; a real change is drawn when its snapshot lands.
-  def handle_event({:menu_value_changed, "menu_view_" <> mode, _checked?}, _from, scene) do
-    menu_action("view_" <> mode, scene.assigns.state)
-    Scenic.Scene.put_child(scene, :menu_bar, {:close_menu})
-    sync_menus(scene, scene.assigns.state)
-    {:halt, remember_menu_pick(scene)}
-  end
-
   def handle_event({:menu_value_changed, "tz:" <> zone, _checked?}, _from, scene) do
     TodoStore.set_time_zone(if zone == "system", do: :system, else: zone)
     Scenic.Scene.put_child(scene, :menu_bar, {:close_menu})
@@ -1458,15 +1451,10 @@ defmodule TodoMe.GUI.Components.ToolsBar do
         id: :view,
         icon: :view,
         tooltip: "View",
-        items:
-          Enum.map(@views, fn {label, mode} ->
-            %Toggle{
-              id: "menu_view_#{mode}",
-              label: label,
-              checked?: view.mode == mode,
-              tooltip: "Show the #{String.downcase(label)}."
-            }
-          end)
+        # The view is chosen on the band's switch alone (T-95, shell spec
+        # §5: the toggles are merged into it); this menu keeps Keyboard
+        # shortcuts until the one menu takes it (T-97).
+        items: [command_item(:help)]
       },
       %{
         id: :settings,
@@ -1523,18 +1511,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     }
   end
 
-  # A view row is a Toggle so the current view shows a mark; the widget
-  # flips it locally and reports a value change, which is answered here by
-  # switching the view and, when the snapshot lands, rebuilding the rows.
-  defp menu_action("view_" <> mode, _state) do
-    case mode do
-      "list" -> ViewStore.show_list()
-      "kanban" -> ViewStore.show_kanban()
-      "calendar" -> ViewStore.show_calendar()
-    end
-  end
-
-  # Everything else is a command, run exactly as its key would run it.
+  # A menu row is a command, run exactly as its key would run it.
   defp menu_action(command, %{todos: todos, view: view}) do
     id = String.to_existing_atom(command)
     context = Keymap.context(view, todos)

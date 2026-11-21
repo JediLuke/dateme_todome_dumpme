@@ -30,48 +30,65 @@ defmodule TodoMe.MenubarSpex do
   spex "Menubar",
     description: "commands, views and the time zone, from dropdowns",
     tags: [:journey, :menubar] do
-    scenario "the View menu switches views" do
-      when_ "the View menu is opened and Kanban chosen", context do
+    # T-95 part 1b-2: the view is chosen in one place, the band's switch
+    # (shell spec §5: the View menu's toggles are merged into it). The View
+    # menu keeps "Keyboard shortcuts" until the one menu (T-97) takes it.
+    scenario "the View menu holds Keyboard shortcuts and no view rows" do
+      when_ "the View menu is opened over the list", context do
         AppReset.reset_view!()
         open_menu!("icon_menu_view")
-        click_row!("icon_menu_view_menu_view_kanban")
+        {:ok, context}
+      end
+
+      then_ "its only row is Keyboard shortcuts", context do
+        assert wait_for_row?("icon_menu_view_menu_help"),
+               "the View menu has no Keyboard shortcuts row"
+
+        rows =
+          for id <- ~w(list kanban calendar),
+              row_bounds("icon_menu_view_menu_view_" <> id),
+              do: id
+
+        assert rows == [], "the View menu still offers views: #{inspect(rows)}"
+        {:ok, context}
+      end
+
+      when_ "Keyboard shortcuts is pressed", context do
+        click_row!("icon_menu_view_menu_help")
+        {:ok, context}
+      end
+
+      then_ "the shortcuts open, and no TODO was opened under the row", context do
+        assert AppReset.wait_for_view(fn view -> view.dialog == :help end),
+               "the View menu's Keyboard shortcuts row did not open the shortcuts"
+
+        assert AppReset.view().selected_uuid == nil,
+               "the menu row's click fell through to the card underneath it"
+
+        AppReset.reset_view!()
+        {:ok, context}
+      end
+    end
+
+    scenario "the band's switch is where the view is chosen" do
+      when_ "Board is pressed on the band's switch", context do
+        AppReset.reset_view!()
+        AppReset.press_element!(:view_seg_kanban)
         {:ok, context}
       end
 
       then_ "the board is showing" do
         assert AppReset.wait_for_view(fn view -> view.mode == :kanban end)
-        assert AppReset.wait_for_text?("Untriaged")
         assert AppReset.wait_for_text_matching?(~r/^Untriaged  \d+$/), "no board column header"
         :ok
       end
 
-      when_ "List is chosen the same way", context do
-        open_menu!("icon_menu_view")
-        click_row!("icon_menu_view_menu_view_list")
+      when_ "List is pressed the same way", context do
+        AppReset.press_element!(:view_seg_list)
         {:ok, context}
       end
 
       then_ "the list is back" do
-        assert AppReset.wait_for_view(fn view -> view.mode == :list end)
-        :ok
-      end
-    end
-
-    scenario "a click on a row does not reach the list underneath" do
-      when_ "the View menu is open over the list and its List row clicked", context do
-        AppReset.reset_view!()
-        # The dropdown hangs over the top list rows, and List is already the
-        # view: the only thing that click could change is the card beneath.
-        open_menu!("icon_menu_view")
-        click_row!("icon_menu_view_menu_view_list")
-        Process.sleep(500)
-        {:ok, context}
-      end
-
-      then_ "no TODO was opened by the click" do
-        assert AppReset.view().selected_uuid == nil,
-               "the menu row's click fell through to the card underneath it"
-
         assert AppReset.wait_for_view(fn view -> view.mode == :list end)
         :ok
       end
@@ -248,6 +265,14 @@ defmodule TodoMe.MenubarSpex do
   defp open_menu!(icon_id) do
     Probes.click_element(icon_id)
     Process.sleep(400)
+  end
+
+  defp wait_for_row?(row_id, tries \\ 10) do
+    cond do
+      row_bounds(row_id) != nil -> true
+      tries > 0 -> Process.sleep(150) && wait_for_row?(row_id, tries - 1)
+      true -> false
+    end
   end
 
   # Rows register under string ids with screen bounds; click the centre.

@@ -71,36 +71,31 @@ defmodule TodoMe.MenuToggleKeepsItsTickSpex do
       end
     end
 
+    # T-95 part 1b-2: the View menu's view rows are gone (the band's switch
+    # is the one place a view is chosen), so there is no view tick to lose.
+    # The same press now lands on the switch's lit segment.
     scenario "List, pressed in the list" do
-      given_ "the list is showing, and the View menu shows List ticked", context do
+      given_ "the list is showing, and the View menu offers no view rows", context do
         AppReset.reset_view!()
         assert AppReset.wait_for_view(fn view -> view.mode == :list end)
 
         open_menu!("icon_menu_view")
-        ticks = ticks!(@view_rows, "/tmp/spex207_view_before.png")
-
-        assert ticked(ticks) == ["icon_menu_view_menu_view_list"],
-               "before any press, the ticked view rows were #{inspect(ticked(ticks))}"
-
-        {:ok, context}
-      end
-
-      when_ "List is pressed, and the menu opened again", context do
-        click_row!("icon_menu_view_menu_view_list")
-        Process.sleep(300)
-        open_menu!("icon_menu_view")
-        {:ok, context}
-      end
-
-      then_ "List is still the one ticked, and the list still shows", context do
-        assert AppReset.view().mode == :list
-        ticks = ticks!(@view_rows, "/tmp/spex207_view_after.png")
-
-        assert ticked(ticks) == ["icon_menu_view_menu_view_list"],
-               "after a press on the ticked List the ticked view rows were " <>
-                 "#{inspect(ticked(ticks))}, though the list is still showing"
-
+        wait_for_row!("icon_menu_view_menu_help")
+        rows = Enum.filter(@view_rows, &row_bounds/1)
+        assert rows == [], "the View menu still offers views: #{inspect(rows)}"
         Probes.send_keys("escape", [])
+        Process.sleep(300)
+        {:ok, context}
+      end
+
+      when_ "List is pressed on the band's switch", context do
+        AppReset.press_element!(:view_seg_list)
+        Process.sleep(500)
+        {:ok, context}
+      end
+
+      then_ "the list still shows", context do
+        assert AppReset.view().mode == :list
         {:ok, context}
       end
     end
