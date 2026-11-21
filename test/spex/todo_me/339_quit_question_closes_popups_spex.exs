@@ -12,7 +12,9 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
 
   The × is the real one (`qa/lib/xclose.py`, as spex 338), and the app's
   quit is pointed at `record_quit/1` for the run, so a quit is counted.
-  The date pickers are not covered yet (T-86's next slice).
+  The date pickers (T-86 part 2, QA F-024 / T-91): an open calendar closes
+  as the question opens, and a closed picker no longer opens on a press
+  through the scrim, so neither Clear nor a day writes under the question.
   """
   use SexySpex
 
@@ -21,6 +23,7 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
 
   @title "Write TodoMe spex"
   @in_progress_index 1
+  @dated "Fix the leaking tap"
 
   @doc "The app's quit, for this run: counted, not done."
   def record_quit(status) do
@@ -59,13 +62,18 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
 
   defp stored(uuid), do: Enum.find(AppReset.todos().all, &(&1.uuid == uuid))
 
+  # The stored due date as the memex holds it (the spex can't see `Core`):
+  # nil once cleared.
+  defp due_of(todo),
+    do: todo.meta |> List.wrap() |> Enum.find_value(&(is_map(&1) && Map.get(&1, "due_date")))
+
   # A half-typed subtask under the open TODO: something unsaved, so the ×
   # asks, with nothing that holds the keyboard the way the editor does.
-  defp half_typed_subtask! do
+  defp half_typed_subtask!(title \\ @title) do
     AppReset.reset_view!()
     Application.put_env(:todo_me, :spex_quits, [])
-    todo = AppReset.todo!(@title)
-    AppReset.click_todo!(@title)
+    todo = AppReset.todo!(title)
+    AppReset.click_todo!(title)
     assert AppReset.wait_for_on_screen?([:subtask_field]), "the pane is not drawn"
     Process.sleep(400)
     AppReset.focus_field!(:subtask_field)
@@ -175,6 +183,97 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
         assert AppReset.view().dialog == :confirm_quit, "the question went away"
         esc_keeps_editing!()
         assert stored(context.todo.uuid).status == context.status
+        {:ok, context}
+      end
+    end
+  end
+
+  # The Due picker's origin, and where its calendar's Clear is drawn: contrib
+  # drops the calendar 240×286, 2 px under the 32 px button, and Clear sits
+  # in its lower right corner (`DatePicker.handle_dropdown_click/4`).
+  defp due_points! do
+    {x, y} = AppReset.click_element_at!(:due_date)
+    Process.sleep(600)
+    {{x, y}, {x + 210, y + 32 + 2 + 286 - 15}}
+  end
+
+  spex "Quit TodoMe? closes an open date picker under it",
+    description: "the pane's Due calendar, its Clear pressed through the question",
+    tags: [:shell, :close, :details, :dates] do
+    scenario "the Due calendar's Clear, pressed through the question, erases nothing" do
+      given_ "a half-typed subtask and the Due calendar open", context do
+        todo = half_typed_subtask!(@dated)
+        assert due_of(stored(todo.uuid)), "the fixture's #{@dated} has no due date"
+        {_origin, clear} = due_points!()
+        {:ok, Map.merge(context, %{todo: todo, clear: clear, due: due_of(stored(todo.uuid))})}
+      end
+
+      when_ "the window is closed and Clear's place is pressed", context do
+        close_window!()
+        asks!()
+        {x, y} = context.clear
+        Probes.click(x, y)
+        Process.sleep(800)
+        {:ok, context}
+      end
+
+      then_ "the due date is kept, the question still up, and Esc answers it", context do
+        assert due_of(stored(context.todo.uuid)) == context.due,
+               "a press through the question wrote due #{inspect(due_of(stored(context.todo.uuid)))}"
+
+        assert AppReset.view().dialog == :confirm_quit, "the question went away"
+        esc_keeps_editing!()
+        assert due_of(stored(context.todo.uuid)) == context.due
+        {:ok, context}
+      end
+    end
+  end
+
+  spex "Quit TodoMe?'s scrim keeps a press off a closed date picker",
+    description: "QA F-024 / T-91: the Due field pressed through the scrim, then Clear",
+    tags: [:shell, :close, :details, :dates] do
+    scenario "a press on the scrim over the Due field opens nothing, and Clear's place erases nothing" do
+      given_ "a half-typed subtask, no popup open, and the question up", context do
+        todo = half_typed_subtask!(@dated)
+        due = due_of(stored(todo.uuid))
+        assert due, "the fixture's #{@dated} has no due date"
+        {x, y} = AppReset.click_element_at!(:due_date)
+        # That press opened the calendar to learn where it is; Esc shuts it,
+        # and the half-typed subtask is still there to make the × ask.
+        Process.sleep(500)
+        Keyboard.chord(:key_esc)
+        Process.sleep(500)
+        close_window!()
+        asks!()
+
+        {:ok,
+         Map.merge(context, %{
+           todo: todo,
+           due: due,
+           field: {x + 20, y + 16},
+           clear: {x + 210, y + 32 + 2 + 286 - 15}
+         })}
+      end
+
+      when_ "the Due field's place is pressed, then Clear's", context do
+        {x, y} = context.field
+        Probes.click(x, y)
+        Process.sleep(600)
+        {cx, cy} = context.clear
+        Probes.click(cx, cy)
+        Process.sleep(800)
+        {:ok, context}
+      end
+
+      then_ "the due date is kept, the question still up, and Esc answers it", context do
+        assert due_of(stored(context.todo.uuid)) == context.due,
+               "a press through the scrim wrote due #{inspect(due_of(stored(context.todo.uuid)))}"
+
+        assert AppReset.view().dialog == :confirm_quit,
+               "the question went away: #{inspect(AppReset.view().dialog)}"
+
+        esc_keeps_editing!()
+        assert due_of(stored(context.todo.uuid)) == context.due
         {:ok, context}
       end
     end
