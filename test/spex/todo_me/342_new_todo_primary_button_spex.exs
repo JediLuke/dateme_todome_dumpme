@@ -62,6 +62,8 @@ defmodule TodoMe.NewTodoPrimaryButtonSpex do
       given_ "the list's cursor TODO is asked about with x", context do
         AppReset.reset_view!()
         assert AppReset.wait_for_view(&(&1.focus == :list and &1.mode == :list))
+        TodoMe.RadixCache.TodoStore.set_cursor(AppReset.todo!("Cancelled thing").uuid)
+        AppReset.todos()
         Keyboard.type("x")
 
         assert AppReset.wait_for_view(&(&1.dialog == :confirm_delete)),
