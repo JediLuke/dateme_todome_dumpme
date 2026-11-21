@@ -52,9 +52,7 @@ defmodule TodoMe.SettingsMenuFitsShortWindowSpex do
         assert AppReset.wait_for_todos(fn todos -> todos.time_zone == :system end)
         ViewportResizer.resize(@width, @height)
         Process.sleep(1_200)
-        Probes.click_element("icon_menu_settings")
-        Process.sleep(500)
-        assert wait_for_row(@last_row), "the Settings menu did not open"
+        open_settings!()
         {:ok, context}
       end
 
@@ -99,6 +97,23 @@ defmodule TodoMe.SettingsMenuFitsShortWindowSpex do
         {:ok, context}
       end
     end
+  end
+
+  # A pointer moves onto the icon before it presses, as a person's does. A
+  # bare press with the pointer left resting on the band through the resize
+  # (where spex 207 leaves it) opens the menu and the bar's first redraw
+  # after the resize shuts it again (T-95, builder 20261122-055402).
+  #
+  # The menu's rows are registered while it is shut, so "open" is read from
+  # what is drawn: the zone section's heading, drawn only in the open menu.
+  defp open_settings! do
+    %{left: x, top: y, width: w, height: h} = wait_for_row("icon_menu_settings")
+    Probes.send_mouse_move(x + w / 2, y + h / 2)
+    Process.sleep(150)
+    Probes.click(x + w / 2, y + h / 2)
+
+    assert AppReset.wait_for_text?("Time zone"), "the Settings menu did not open"
+    assert wait_for_row(@last_row), "the Settings menu's last zone is not registered"
   end
 
   # Rows register under string ids with screen bounds (as spex 32).
