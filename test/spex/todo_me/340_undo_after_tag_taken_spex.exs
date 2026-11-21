@@ -11,6 +11,11 @@ defmodule TodoMe.UndoAfterTagTakenSpex do
   host empties the field after a pick; it now takes the field's history
   with it, so Ctrl+Z stops at empty.
 
+  From QA F-026 (T-100, shift 20261121-153401): the pane's "+ add a
+  subtask…" kept every keystroke after Enter filed it, so Ctrl+Z and Enter
+  filed it twice; and the history crossed to the next TODO's field, so the
+  last TODO's text was one Ctrl+Z from being filed under the new one.
+
   Each case is its own `spex`, so a red run shows every route red.
   """
   use SexySpex
@@ -153,5 +158,98 @@ defmodule TodoMe.UndoAfterTagTakenSpex do
         {:ok, context}
       end
     end
+  end
+
+  spex "The pane's + add a subtask…: Ctrl+Z after Enter files one stops at empty",
+    description: "the filed title does not come back to be filed a second time",
+    tags: [:details, :subtasks, :keyboard] do
+    scenario "half typed for A is filed by Enter, Ctrl+Z twice, Enter" do
+      when_ "a subtask is filed by Enter and Ctrl+Z pressed twice, then Enter", context do
+        AppReset.reset!()
+        AppReset.reset_view!()
+        parent = AppReset.todo!("Fix the leaking tap")
+        open_pane!(parent.title)
+        Keyboard.type("half typed for A")
+        Process.sleep(200)
+        Keyboard.chord(:key_enter)
+
+        assert AppReset.wait_for_todos(fn _ -> stored("half typed for A") end),
+               "Enter filed nothing: " <> titles()
+
+        Process.sleep(400)
+        undo(2)
+        Keyboard.chord(:key_enter)
+        Process.sleep(800)
+        {:ok, Map.put(context, :parent, parent.uuid)}
+      end
+
+      then_ "the parent has the one subtask, filed once", context do
+        children = children_of(context.parent)
+
+        assert Enum.map(children, & &1.title) == ["half typed for A"],
+               "subtasks stored: #{inspect(Enum.map(children, & &1.title))}"
+
+        {:ok, context}
+      end
+    end
+  end
+
+  spex "The pane's + add a subtask…: another TODO's field has no history from the last",
+    description: "text typed under one TODO is never filed under the next",
+    tags: [:details, :subtasks, :keyboard] do
+    scenario "cross ghost typed and emptied under one TODO, Ctrl+Z four times under another, Enter" do
+      when_ "the field is emptied, another TODO opened, Ctrl+Z pressed in its field", context do
+        AppReset.reset!()
+        AppReset.reset_view!()
+        open_pane!("Fix the leaking tap")
+        Keyboard.type("cross ghost")
+        Process.sleep(200)
+        Keyboard.chord(:key_a, [:ctrl])
+        Keyboard.chord(:key_backspace)
+        Process.sleep(300)
+        other = AppReset.todo!("Water the plants")
+        open_pane!(other.title)
+        undo(4)
+        Keyboard.chord(:key_enter)
+        Process.sleep(800)
+        {:ok, Map.put(context, :other, other.uuid)}
+      end
+
+      then_ "nothing typed under the first TODO is stored under the second", context do
+        assert children_of(context.other) == [],
+               "stored under Water the plants: " <>
+                 inspect(Enum.map(children_of(context.other), & &1.title))
+
+        refute Enum.any?(AppReset.todos().all, &String.starts_with?(&1.title || "", "cross")),
+               "stored: " <> titles()
+
+        AppReset.reset!()
+        {:ok, context}
+      end
+    end
+  end
+
+  defp children_of(uuid), do: Enum.filter(AppReset.todos().all, &(subtask_of(&1) == uuid))
+
+  # Opens the TODO in the pane and puts the keyboard in its "+ add a
+  # subtask…" field, at the field's real screen point (as spex 45).
+  defp open_pane!(title) do
+    AppReset.click_todo!(title)
+    uuid = AppReset.todo!(title).uuid
+
+    assert AppReset.wait_for_view(fn view -> view.selected_uuid == uuid end),
+           "#{title} did not open"
+
+    Process.sleep(400)
+    AppReset.focus_point!(subtask_field_point())
+    Process.sleep(300)
+  end
+
+  defp subtask_field_point do
+    {x, y} = AppReset.element_origin!(:subtask_field)
+    {:ok, %Scenic.ViewPort{size: {w, _h}}} = Scenic.ViewPort.info(:main_viewport)
+
+    {sx, sy} = if x < w / 2, do: {x + w / 2, y + 108}, else: {x, y}
+    {sx + 120, sy + 16}
   end
 end
