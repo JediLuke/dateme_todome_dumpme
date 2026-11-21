@@ -224,7 +224,7 @@ defmodule TodoMe.DialogOverEditorSpex do
     scenario "View → Kanban, then Ctrl+S" do
       when_ "a draft is typed, Kanban chosen and Ctrl+S pressed", context do
         type_draft!("Old idea")
-        AppReset.choose_option!(:view_select, 1)
+        AppReset.press_element!(:view_seg_kanban)
         assert AppReset.wait_for_view(fn view -> view.mode == :kanban end)
         assert AppReset.view().editing?, "the view switch closed the editor"
         Process.sleep(400)

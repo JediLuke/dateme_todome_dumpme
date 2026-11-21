@@ -1,0 +1,86 @@
+defmodule TodoMe.ViewSwitchSpex do
+  @moduledoc """
+  The band's view switch (shell spec §2 item 1, §4, §7 item 2; T-95 part
+  1b-1): a segmented control List · Board · Calendar in the View dropdown's
+  old slot. A press on a segment changes the view store's mode; the keys
+  (`tab`, `c`) still move between views. With a dialog up the scrim covers
+  the band, so a press on a segment does nothing.
+
+  Segments are pressed by their registered bounds (`press_element!`); the
+  checks are the view store.
+  """
+  use SexySpex
+
+  alias ScenicMcp.Probes
+  alias TodoMe.TestHelpers.{AppReset, Keyboard}
+
+  setup_all do
+    {:ok, _apps} = Application.ensure_all_started(:todo_me)
+    Process.sleep(1_500)
+    AppReset.reset!()
+    :ok
+  end
+
+  defp press!(segment, mode) do
+    AppReset.press_element!(segment)
+
+    assert AppReset.wait_for_view(&(&1.mode == mode)),
+           "a press on #{segment} did not show #{mode}: #{inspect(AppReset.view().mode)}"
+  end
+
+  spex "The view switch",
+    description: "each segment of the band's switch shows its view",
+    tags: [:journey, :toolbar, :kanban, :calendar] do
+    scenario "each segment, pressed by mouse" do
+      given_ "the list, and the band reads List · Board · Calendar", context do
+        AppReset.reset_view!()
+        assert AppReset.wait_for_view(&(&1.mode == :list))
+        assert AppReset.wait_for_text?("Board"), "the band has no Board segment"
+        {:ok, context}
+      end
+
+      when_ "Board, then Calendar, then List are pressed", context do
+        press!(:view_seg_kanban, :kanban)
+        assert AppReset.wait_for_text_matching?(~r/^Untriaged  \d+$/), "no board column header"
+        press!(:view_seg_calendar, :calendar)
+        press!(:view_seg_list, :list)
+        {:ok, context}
+      end
+
+      then_ "the keys still move between views, and the switch follows them" do
+        Keyboard.chord(:key_tab)
+        assert AppReset.wait_for_view(&(&1.mode == :kanban))
+        press!(:view_seg_list, :list)
+        Keyboard.type("c")
+        assert AppReset.wait_for_view(&(&1.mode == :calendar))
+        press!(:view_seg_kanban, :kanban)
+        :ok
+      end
+    end
+
+    scenario "with New TODO up, a press on a segment does nothing" do
+      given_ "the list with New TODO open", context do
+        AppReset.reset_view!()
+        assert AppReset.wait_for_view(&(&1.mode == :list))
+        AppReset.press_element!(:new_todo)
+        assert AppReset.wait_for_view(&(&1.dialog == :new_todo))
+        {:ok, context}
+      end
+
+      when_ "the point where Board is drawn is pressed", context do
+        {x, y} = AppReset.element_point!(:view_seg_kanban)
+        Probes.click(x, y)
+        Process.sleep(600)
+        {:ok, context}
+      end
+
+      then_ "the list is still the view" do
+        view = AppReset.view()
+        assert view.mode == :list, "the press reached the band: #{inspect(view.mode)}"
+        Keyboard.chord(:key_esc)
+        assert AppReset.wait_for_view(&(&1.dialog == nil or &1.dialog == :confirm_discard))
+        :ok
+      end
+    end
+  end
+end
