@@ -61,7 +61,7 @@ defmodule TodoMe.ViewSwitchHoverSpex do
       then_ "Board's label is muted again", context do
         board = brightest(context.shot, :view_seg_kanban)
         assert board <= @muted, "Board stayed lit after the pointer left it: #{board}"
-        :ok
+        {:ok, context}
       end
     end
   end
