@@ -198,7 +198,7 @@ defmodule TodoMe.HeldKAndPageDownKeepUpAtScaleSpex do
 
   # The rows the list draws whole: its height (the window less the title,
   # tools and status bars) over a 56 px row and its 4 px gap (B-395).
-  defp page_rows, do: div(@height - 56 - 52 - 26 + 4, 60)
+  defp page_rows, do: div(@height - 52 - 26 + 4, 60)
 
   defp wait_until(fun) do
     Enum.find_value(1..300, fn _try -> fun.() or (Process.sleep(10) && nil) end)

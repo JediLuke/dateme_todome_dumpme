@@ -28,11 +28,11 @@ defmodule TodoMe.BoardHintsOnVanishedPaneSpex do
     :ok
   end
 
-  # As spex 292: the board sits under the title (56) and tools (52) bars,
+  # As spex 292: the board sits under the band (52; no title bar since T-95 part 2),
   # and has the whole width while no pane is open.
   defp card_point!(title, column) do
     {:ok, %Scenic.ViewPort{size: {width, _height}}} = Scenic.ViewPort.info(:main_viewport)
-    {column * (width / 5) + width / 5 / 2, 56 + 52 + card_top!(AppReset.todo!(title).uuid) + 32}
+    {column * (width / 5) + width / 5 / 2, 52 + card_top!(AppReset.todo!(title).uuid) + 32}
   end
 
   defp card_top!(uuid) do

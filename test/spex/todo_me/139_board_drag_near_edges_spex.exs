@@ -27,11 +27,11 @@ defmodule TodoMe.BoardDragNearEdgesSpex do
     :ok
   end
 
-  # The board fills the window under the title (56) and tools (52) bars and
+  # The board fills the window under the band (52; no title bar since T-95 part 2) and
   # above the status bar (26), as spex 22 measures it.
   defp board_geometry do
     {:ok, %Scenic.ViewPort{size: {width, height}}} = Scenic.ViewPort.info(:main_viewport)
-    top = 56 + 52
+    top = 52
     {width, top, height - top - 26}
   end
 

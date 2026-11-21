@@ -107,7 +107,7 @@ defmodule TodoMe.DoubleClickCompletesOneSpex do
 
       when_ "the topmost Untriaged card's checkbox is double-clicked", context do
         {left, top} = context.at
-        double_click!(left + @check_x, 56 + 52 + top + 32)
+        double_click!(left + @check_x, 52 + top + 32)
         {:ok, context}
       end
 
