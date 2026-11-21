@@ -17,7 +17,7 @@ defmodule TodoMe.DateCuesSpex do
   # Window points at 1680×1005 (BUGS.md B-080): the Due picker's button. Its
   # calendar puts day cells 32px apart, the first row's first cell (Sunday)
   # at (-61, 88) from the button — the same grid spex 47 clicks.
-  @due_button {945, 336}
+  @due_button {945, 280}
   @first_cell_offset {-61, 88}
   @cell 32
   @prev_month_offset {-62, 36}

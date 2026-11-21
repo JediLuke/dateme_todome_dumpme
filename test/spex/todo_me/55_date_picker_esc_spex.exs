@@ -15,7 +15,7 @@ defmodule TodoMe.DatePickerEscSpex do
 
   # Window points at 1680×1005 (BUGS.md B-014, B-046).
   @dialog_due_button {1010, 684}
-  @details_due_button {945, 336}
+  @details_due_button {945, 280}
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)

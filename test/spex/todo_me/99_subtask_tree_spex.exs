@@ -19,8 +19,8 @@ defmodule TodoMe.SubtaskTreeSpex do
   # The caret's slot, right of the checkbox: `TodoCard.row_left(0)` less its
   # 16 px, centred. The checkbox stays at x 16 at every depth.
   @caret_x 41
-  @search_point {140, 82}
-  @clear_search_point {288, 82}
+  @search_point {140, 26}
+  @clear_search_point {288, 26}
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)

@@ -22,7 +22,7 @@ defmodule TodoMe.TypedDayTagSpex do
   # grid (32px cells, Sunday first, the first cell at (-61, 88) from the
   # button), its month arrows, and the Clear chip a dated picker draws
   # (spex 57's offset; the Planned picker is the same widget).
-  @due_button {945, 336}
+  @due_button {945, 280}
   @first_cell_offset {-61, 88}
   @cell 32
   @prev_month_offset {-62, 36}

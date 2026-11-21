@@ -15,7 +15,7 @@ defmodule TodoMe.PickerForgetsBrowsedMonthSpex do
 
   # Window points at 1680×1005, as spex 62: the Due picker's button and,
   # from it, the open calendar's next-month arrow.
-  @due_button {945, 336}
+  @due_button {945, 280}
   @next_month_offset {132, 36}
   @months ~w(January February March April May June July August September October November December)
 

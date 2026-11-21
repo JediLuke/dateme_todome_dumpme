@@ -17,10 +17,10 @@ defmodule TodoMe.CalendarOverSubtasksSpex do
   # Window points at 1680×860, measured by hand on `:77` (BUGS.md B-045): the
   # Due picker's button, and a day cell in the calendar's fourth week (always
   # in the month shown) that sits over the first subtask row.
-  @due_button {945, 336}
-  @day_over_row {948, 520}
+  @due_button {945, 280}
+  @day_over_row {948, 464}
   # The Sunday column of that week, over the first subtask's checkbox.
-  @day_over_checkbox {872, 526}
+  @day_over_checkbox {872, 470}
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
