@@ -1077,6 +1077,10 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, id, scene)
       when id in @segment_ids do
     show_view(@segment_modes[id])
+    # The press blurred the editor's field while focus stays `:details`; the
+    # View dropdown's close refocused it (QA B-099), so this must too, or a
+    # draft typed before the switch is lost to Ctrl+S (spex 68, QA B-153).
+    ViewStore.keep_typing()
     {:noreply, scene}
   end
 
