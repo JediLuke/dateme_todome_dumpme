@@ -74,8 +74,7 @@ defmodule TodoMe.SubtaskOverflowSpex do
       then_ "closed and reopened: the window starts at the first child again", context do
         # By the pane's × and Enter on the list cursor: a child's row click
         # scrolled the list, so row positions are no longer the fixture's.
-        {:ok, %Scenic.ViewPort{size: {w, _h}}} = Scenic.ViewPort.info(:main_viewport)
-        Probes.click(w - 27, 137)
+        AppReset.press_element!(:close_details)
         assert AppReset.wait_for_view(fn view -> view.selected_uuid == nil end)
         Process.sleep(300)
         Keyboard.chord(:key_enter)

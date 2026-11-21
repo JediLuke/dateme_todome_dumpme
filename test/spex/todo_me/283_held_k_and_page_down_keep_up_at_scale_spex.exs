@@ -74,11 +74,11 @@ defmodule TodoMe.HeldKAndPageDownKeepUpAtScaleSpex do
           "283 (holding k)"
         )
 
-        # k's chase leaves the cursor's row at the list's top (y 112-168, as
-        # the first row at rest): the row below it is drawn at y 172-228.
-        await_drawn!("k", below, {400, 200})
+        # k's chase leaves the cursor's row at the list's top (y 56-112, as
+        # the first row at rest): the row below it is drawn at y 116-172.
+        await_drawn!("k", below, {400, 144})
         started = System.monotonic_time(:millisecond)
-        Probes.send_mouse_click(400, 200)
+        Probes.send_mouse_click(400, 144)
         {:ok, Map.merge(context, %{started: started, target: below})}
       end
 
@@ -196,8 +196,8 @@ defmodule TodoMe.HeldKAndPageDownKeepUpAtScaleSpex do
              "#{@drawn_within} ms: it was still repainting the held key's moves"
   end
 
-  # The rows the list draws whole: its height (the window less the title,
-  # tools and status bars) over a 56 px row and its 4 px gap (B-395).
+  # The rows the list draws whole: its height (the window less the tools
+  # and status bars) over a 56 px row and its 4 px gap (B-395).
   defp page_rows, do: div(@height - 52 - 26 + 4, 60)
 
   defp wait_until(fun) do

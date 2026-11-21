@@ -81,7 +81,7 @@ defmodule TodoMe.HeldJKeepsUpAtScaleSpex do
         AppReset.catch_up_cursor!(visible, @repeats + 1, "j", 1, "282 (holding j)")
 
         # The chase leaves the cursor's row at the list's foot (y 919-975 in
-        # the 108-979 list): the row above it is drawn at y 859-915.
+        # the 52-979 list): the row above it is drawn at y 859-915.
         drawn = AppReset.await_row_under(above.uuid, {400, 885}, 5_000)
         report_drawn(drawn)
 
