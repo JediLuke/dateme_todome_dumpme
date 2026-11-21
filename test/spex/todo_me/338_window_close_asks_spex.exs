@@ -6,7 +6,8 @@ defmodule TodoMe.WindowCloseAsksSpex do
   and Luke's answer to old Q-075: with something unsaved the × is held and
   "Quit TodoMe?" asks, with Keep editing (Enter, Esc) and Quit anyway; a
   second × while it asks quits; with nothing unsaved the × quits at once.
-  Closing saves nothing.
+  Closing saves nothing. A New TODO draft with text in it, shown or
+  parked, asks too (T-45 part 2); a cancelled one doesn't.
 
   The close is the real one: `qa/lib/xclose.py` sends the window the
   WM_DELETE_WINDOW a window manager's × sends, on this run's display. The
@@ -236,6 +237,81 @@ defmodule TodoMe.WindowCloseAsksSpex do
                "the kept subtask didn't file"
 
         assert quits() == []
+        AppReset.reset!()
+        {:ok, context}
+      end
+    end
+
+    scenario "a New TODO draft asks, shown or parked; a cancelled one doesn't" do
+      given_ "New TODO is open with a title typed", context do
+        AppReset.reset!()
+        Application.put_env(:todo_me, :spex_quits, [])
+        Keyboard.type("n")
+        assert AppReset.wait_for_view(&(&1.dialog == :new_todo)), "New TODO didn't open"
+        assert AppReset.wait_for_on_screen?([:title_field]), "the dialog is not drawn"
+        Process.sleep(300)
+        Keyboard.type("Draft 338")
+        assert AppReset.wait_for_view(& &1.new_todo_unsaved?), "the draft isn't unsaved"
+        {:ok, context}
+      end
+
+      when_ "the window is closed and Keep editing is pressed", context do
+        close_window!()
+        asks!()
+        assert quits() == [], "it quit with a draft unsaved"
+
+        assert AppReset.wait_for_text_matching?(~r/Your draft in New TODO isn't saved\./),
+               "the question doesn't name the draft"
+
+        AppReset.press_element!(:confirm_quit_keep)
+        {:ok, context}
+      end
+
+      then_ "New TODO is back with the draft and the keyboard", context do
+        assert AppReset.wait_for_view(&(&1.dialog == :new_todo and &1.focus == :dialog)),
+               "New TODO didn't come back: #{inspect(AppReset.view().dialog)}"
+
+        Keyboard.type("X")
+        assert AppReset.wait_for_text?("Draft 338X"), "typing didn't reach the kept title"
+        {:ok, context}
+      end
+
+      when_ "the draft is parked with Esc and the window closed", context do
+        Keyboard.chord(:key_esc)
+        assert AppReset.wait_for_view(&(&1.dialog == nil)), "Esc didn't park the draft"
+        assert AppReset.view().new_todo_unsaved?, "a parked draft stopped counting"
+        close_window!()
+        asks!()
+        AppReset.press_element!(:confirm_quit_quit)
+        {:ok, context}
+      end
+
+      then_ "Quit anyway quits and creates nothing", context do
+        assert quit_count_becomes?(1), "Quit anyway didn't quit: #{inspect(quits())}"
+        refute Enum.any?(AppReset.todos().all, &(&1.title =~ "Draft 338"))
+        {:ok, context}
+      end
+
+      when_ "the draft is reopened and Cancelled, and the window closed", context do
+        # The recorded quit stopped nothing: the question is still up.
+        Keyboard.chord(:key_esc)
+        assert AppReset.wait_for_view(&(&1.dialog == nil)), "Esc didn't close the question"
+        Keyboard.type("n")
+        assert AppReset.wait_for_view(&(&1.dialog == :new_todo)), "New TODO didn't reopen"
+        assert AppReset.wait_for_text?("Draft 338X"), "the parked draft didn't come back"
+        AppReset.press_element!(:cancel_todo)
+
+        assert AppReset.wait_for_view(&(&1.dialog == nil and not &1.new_todo_unsaved?)),
+               "Cancel left the draft unsaved: #{inspect(AppReset.view())}"
+
+        close_window!()
+        {:ok, context}
+      end
+
+      then_ "the × quits at once", context do
+        assert quit_count_becomes?(2), "the × didn't quit: #{inspect(quits())}"
+        assert AppReset.view().dialog == nil
+        refute Enum.any?(AppReset.todos().all, &(&1.title =~ "Draft 338"))
         AppReset.reset!()
         {:ok, context}
       end

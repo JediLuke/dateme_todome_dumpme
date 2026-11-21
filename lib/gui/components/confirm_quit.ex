@@ -137,14 +137,51 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
 
   defp line(false, _view), do: nil
 
+  # One sentence per cause, the pane's first (design/confirms/quit.md §2).
   defp line(true, view) do
+    [
+      if(Map.get(view, :pane_unsaved?, false), do: pane_line(view)),
+      if(Map.get(view, :new_todo_unsaved?, false), do: "Your draft in New TODO isn't saved.")
+    ]
+    |> Enum.reject(&is_nil/1)
+  end
+
+  defp pane_line(view) do
+    back = Map.get(view, :quit_return) || %{}
+
+    what =
+      cond do
+        Map.get(view, :editing?, false) -> "Your edit to"
+        Map.get(back, :focus) == :subtask -> "Your new subtask for"
+        true -> "Your change to"
+      end
+
     with uuid when is_binary(uuid) <- Map.get(view, :selected_uuid),
          %{all: all} <- Scenic.PubSub.get(Sources.todos()),
          %{} = todo <- Enum.find(all, &(&1.uuid == uuid)) do
-      ~s(Your edit to "#{todo.title || "Untitled"}" isn't saved.)
+      ~s(#{what} "#{todo.title || "Untitled"}" isn't saved.)
     else
-      _no_todo -> "Your edit isn't saved."
+      _no_todo -> "#{what} the open TODO isn't saved."
     end
+  end
+
+  # Always two text primitives, empty when unused: a parked layer keeps
+  # the same primitives in the same order.
+  defp body_lines(graph, lines, x, bounds) do
+    width = bounds.width - Theme.space(:lg) * 2
+
+    lines
+    |> Enum.concat(["", ""])
+    |> Enum.take(2)
+    |> Enum.with_index()
+    |> Enum.reduce(graph, fn {text, i}, graph ->
+      Scenic.Primitives.text(graph, shorten(text, width),
+        font: Theme.font_name(),
+        font_size: Theme.font_size(:label),
+        fill: Theme.color(:text_muted),
+        translate: {x, bounds.y + 76 + i * 20}
+      )
+    end)
   end
 
   defp rerender(scene, state) do
@@ -181,12 +218,7 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
       fill: Theme.color(:text),
       translate: {x, bounds.y + 44}
     )
-    |> Scenic.Primitives.text(shorten(state.line || "", bounds.width - Theme.space(:lg) * 2),
-      font: Theme.font_name(),
-      font_size: Theme.font_size(:label),
-      fill: Theme.color(:text_muted),
-      translate: {x, bounds.y + 76}
-    )
+    |> body_lines(state.line || [], x, bounds)
     |> buttons(
       [
         {:confirm_quit_keep, "Keep editing", right - 310, 150, :default},

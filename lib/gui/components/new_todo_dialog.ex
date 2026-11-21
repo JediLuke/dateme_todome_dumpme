@@ -191,7 +191,9 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
       # The uuid of the TODO on that row once Down/Up has lit one, so the
       # row can follow it when another client's write moves it (QA B-390).
       link_lit: nil,
-      draft_epoch: Map.get(view, :new_todo_draft_epoch, 0)
+      draft_epoch: Map.get(view, :new_todo_draft_epoch, 0),
+      # What this dialog last told the store about `new_todo_unsaved?`.
+      reported_unsaved?: false
     }
 
     graph = render(state)
@@ -211,7 +213,11 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
   # button — which is exactly what destroying it used to do.
   @impl GenServer
   def handle_info({{Scenic.PubSub, :data}, {:radix_todo_view, view, _ts}}, scene) do
-    scene = adopt_draft_epoch(scene, Map.get(view, :new_todo_draft_epoch, 0))
+    scene =
+      scene
+      |> adopt_draft_epoch(Map.get(view, :new_todo_draft_epoch, 0))
+      |> report_unsaved(Map.get(view, :new_todo_unsaved?, false))
+
     open? = view.dialog == :new_todo
     was_open? = scene.assigns.state.open?
 
@@ -396,7 +402,12 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
   # ── field events ──────────────────────────────────────────────────────────
 
   @impl Scenic.Scene
-  def handle_event(event, from, scene), do: do_handle_event(event, from, scene)
+  def handle_event(event, from, scene) do
+    case do_handle_event(event, from, scene) do
+      {:cont, event, scene} -> {:cont, event, report_unsaved(scene)}
+      {reply, scene} -> {reply, report_unsaved(scene)}
+    end
+  end
 
   defp do_handle_event({:text_changed, :title_field, text}, _from, scene) do
     # Only the draft changes, and the similar-titles column when its rows do;
@@ -1160,7 +1171,35 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
     assign(scene,
       state: %{scene.assigns.state | draft: @empty_draft, tag_text: "", parent_query: ""}
     )
+    |> report_unsaved()
   end
+
+  # Tells the store when the draft, shown or parked, starts or stops holding
+  # text, so the window's × asks before throwing it away (T-45 part 2, old
+  # Q-075). Typed text counts: title, description, tags, a half-typed tag
+  # or parent. A due date, priority or status alone is a choice, not text.
+  # The second form re-reports when the store's flag disagrees (a reset
+  # that rebuilt the view).
+  defp report_unsaved(scene),
+    do: report_unsaved(scene, scene.assigns.state.reported_unsaved?)
+
+  defp report_unsaved(%{assigns: %{state: state}} = scene, stored?) do
+    unsaved? = draft_unsaved?(state)
+
+    if unsaved? != stored? or unsaved? != state.reported_unsaved? do
+      ViewStore.set_new_todo_unsaved(unsaved?)
+      assign(scene, state: %{state | reported_unsaved?: unsaved?})
+    else
+      scene
+    end
+  end
+
+  defp draft_unsaved?(%{draft: draft} = state) do
+    Enum.any?([draft.title, draft.description, state.tag_text, state.parent_query], &filled?/1) or
+      draft.tags != []
+  end
+
+  defp filled?(text), do: is_binary(text) and String.trim(text) != ""
 
   # `ViewStore.discard_new_todo_draft/0` bumps the epoch: the reset path's
   # way to reach a draft that lives only here.
@@ -1297,7 +1336,9 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
 
   defp rerender(scene, state) do
     graph = render(state)
-    {:noreply, scene |> assign(state: state, graph: graph) |> push_graph(graph)}
+
+    {:noreply,
+     scene |> assign(state: state, graph: graph) |> push_graph(graph) |> report_unsaved()}
   end
 
   # ── rendering ─────────────────────────────────────────────────────────────

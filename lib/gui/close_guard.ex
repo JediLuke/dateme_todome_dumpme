@@ -5,7 +5,8 @@ defmodule TodoMe.GUI.CloseGuard do
   The local driver calls `on_close/1` in its own process when the window
   manager asks the window to close. With nothing unsaved it quits at once,
   as it always did. With unsaved text (the details editor holding an edit,
-  or a half-typed "+ add a subtask…": the pane's `pane_unsaved?`) it holds
+  or a half-typed "+ add a subtask…": the pane's `pane_unsaved?`; or a New
+  TODO draft with text in it, shown or parked: `new_todo_unsaved?`) it holds
   the close and asks "Quit TodoMe?" (`ConfirmQuit`). A second × while that
   question is up quits, so the window can always be shut. Nothing is saved
   or created by closing.
@@ -32,7 +33,8 @@ defmodule TodoMe.GUI.CloseGuard do
   end
 
   @doc "Whether quitting now would throw away text nobody saved."
-  def unsaved?(view), do: Map.get(view, :pane_unsaved?, false)
+  def unsaved?(view),
+    do: Map.get(view, :pane_unsaved?, false) or Map.get(view, :new_todo_unsaved?, false)
 
   @doc "Quits the app (\"Quit anyway\", or a × with nothing unsaved)."
   def quit(status \\ 0) do
