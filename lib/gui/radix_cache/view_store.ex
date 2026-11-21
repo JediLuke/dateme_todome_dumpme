@@ -55,10 +55,15 @@ defmodule TodoMe.RadixCache.ViewStore do
     # count, since a second refusal repeats the same status line. A press
     # that opens nothing (a list caret) bumps it too (QA B-181).
     held_opens: 0,
+    # Where "Keep editing" goes back to when the window's × asked first
+    # (QA B-434, old Q-075): the dialog and the focus the question covered,
+    # so an editor, a half-typed subtask or the New TODO dialog carry on as
+    # they were. Set only while `dialog` is `:confirm_quit`.
+    quit_return: nil,
     status_message: nil
   }
 
-  @dialogs [:new_todo, :help, :confirm_delete]
+  @dialogs [:new_todo, :help, :confirm_delete, :confirm_quit]
   @focuses [:list, :search, :details, :dialog, :subtask, :parent_pick, :blocker_pick]
 
   def start_link(_opts), do: GenServer.start_link(__MODULE__, :ok, name: __MODULE__)
@@ -151,6 +156,13 @@ defmodule TodoMe.RadixCache.ViewStore do
     do: GenServer.cast(__MODULE__, {:confirm, :confirm_delete, uuid})
 
   def close_dialog, do: GenServer.cast(__MODULE__, :close_dialog)
+
+  @doc """
+  The window's × found unsaved text: asks "Quit TodoMe?" over whatever is
+  showing (`ConfirmQuit`). "Keep editing" (`close_dialog/0`) puts back the
+  dialog and the focus it covered (QA B-434, old Q-075).
+  """
+  def ask_quit, do: GenServer.cast(__MODULE__, :ask_quit)
 
   @doc "Throws away the New TODO dialog's parked draft."
   def discard_new_todo_draft, do: GenServer.cast(__MODULE__, :discard_new_todo_draft)
@@ -306,6 +318,24 @@ defmodule TodoMe.RadixCache.ViewStore do
     {:noreply, publish(state, view)}
   end
 
+  def handle_cast(:ask_quit, %{view: %{dialog: :confirm_quit}} = state), do: {:noreply, state}
+
+  def handle_cast(:ask_quit, %{view: view} = state) do
+    back = %{dialog: view.dialog, focus: view.focus}
+    {:noreply, publish(state, %{view | dialog: :confirm_quit, focus: :dialog, quit_return: back})}
+  end
+
+  # A pane field (a half-typed subtask, a picker query) is handed back by
+  # the pane itself, from `:list`, as after every other dialog (QA B-230):
+  # the root has no way to focus it.
+  def handle_cast(:close_dialog, %{view: %{dialog: :confirm_quit, quit_return: back}} = state)
+      when is_map(back) do
+    focus = if back.focus in [:subtask, :parent_pick, :blocker_pick], do: :list, else: back.focus
+
+    {:noreply,
+     publish(state, %{state.view | dialog: back.dialog, focus: focus, quit_return: nil})}
+  end
+
   def handle_cast(:close_dialog, state) do
     # A dialog opened over the details editor (the TODO menu works there)
     # hands the keyboard back to the editor, not the list: `:list` left no
@@ -317,7 +347,15 @@ defmodule TodoMe.RadixCache.ViewStore do
         true -> :list
       end
 
-    view = %{state.view | dialog: nil, dialog_target: nil, focus: focus, new_todo_defaults: %{}}
+    view = %{
+      state.view
+      | dialog: nil,
+        dialog_target: nil,
+        focus: focus,
+        new_todo_defaults: %{},
+        quit_return: nil
+    }
+
     {:noreply, publish(state, view)}
   end
 

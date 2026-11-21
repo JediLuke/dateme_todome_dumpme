@@ -244,4 +244,37 @@ defmodule TodoMe.RadixCache.ViewStoreTest do
       true -> Process.sleep(10) and eventually(fun, tries - 1)
     end
   end
+
+  describe "the window's × asks first (QA B-434, old Q-075)" do
+    test "ask_quit covers what was up, and closing it puts that back" do
+      ViewStore.open_dialog(:new_todo)
+      ViewStore.ask_quit()
+      view = ViewStore.sync()
+      assert view.dialog == :confirm_quit
+      assert view.focus == :dialog
+
+      # A second ask while it is up changes nothing it would put back.
+      ViewStore.ask_quit()
+      assert ViewStore.sync().quit_return == %{dialog: :new_todo, focus: :dialog}
+
+      ViewStore.close_dialog()
+      view = ViewStore.sync()
+      assert view.dialog == :new_todo
+      assert view.focus == :dialog
+      assert view.quit_return == nil
+      ViewStore.close_dialog()
+    end
+
+    test "the editor's focus comes back; a pane field's goes to the list for the pane" do
+      ViewStore.set_focus(:details)
+      ViewStore.ask_quit()
+      ViewStore.close_dialog()
+      assert %{dialog: nil, focus: :details} = ViewStore.sync()
+
+      ViewStore.set_focus(:subtask)
+      ViewStore.ask_quit()
+      ViewStore.close_dialog()
+      assert %{dialog: nil, focus: :list} = ViewStore.sync()
+    end
+  end
 end

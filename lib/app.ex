@@ -46,7 +46,7 @@ defmodule TodoMe.App do
           name: :scenic_driver,
           module: Scenic.Driver.Local,
           window: [title: @window_title, resizeable: true],
-          on_close: :stop_system
+          on_close: {TodoMe.GUI.CloseGuard, :on_close, []}
         ]
       ]
     ]

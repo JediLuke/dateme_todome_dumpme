@@ -46,7 +46,8 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
     :new_todo_dialog,
     :confirm_delete,
     :confirm_complete,
-    :help_overlay
+    :help_overlay,
+    :confirm_quit
   ]
 
   @doc """
@@ -230,6 +231,9 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
     |> NamedComponent.add(TodoMe.GUI.Components.HelpOverlay, %{frame: state.frame},
       id: :help_overlay
     )
+    |> NamedComponent.add(TodoMe.GUI.Components.ConfirmQuit, %{frame: state.frame},
+      id: :confirm_quit
+    )
   end
 
   # ── geometry-only update ──────────────────────────────────────────────────
@@ -254,6 +258,7 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
     |> update_child(scene, :confirm_delete, state.frame)
     |> update_child(scene, :confirm_complete, state.frame)
     |> update_child(scene, :help_overlay, state.frame)
+    |> update_child(scene, :confirm_quit, state.frame)
   end
 
   # The bar's lists need the room between it and the status bar (QA B-086).
