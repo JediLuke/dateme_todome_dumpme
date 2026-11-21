@@ -421,18 +421,28 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       # Without a subtask draft, a "make subtask of…" query is the text
       # here: its box stayed up while its keys ran list commands (QA B-231).
       %{view: %{editing?: false, focus: :list}, subtask_text: text, open_dropdown: nil} ->
+        # Only to a field that is drawn: in a window too short for it the
+        # text stays where it is, parked, and the list keeps the keyboard,
+        # or Keep editing typed into a field nobody could see (QA F-023,
+        # T-86 part 2b).
         cond do
           not Validate.blank?(text) ->
-            ViewStore.set_focus(:subtask)
-            Scenic.Scene.put_child(scene, :subtask_field, :focus)
+            if drawn?(state, :subtask_field) do
+              ViewStore.set_focus(:subtask)
+              Scenic.Scene.put_child(scene, :subtask_field, :focus)
+            end
 
           String.trim(state.parent_query) != "" ->
-            ViewStore.set_focus(:parent_pick)
-            Scenic.Scene.put_child(scene, :parent_pick_field, :focus)
+            if drawn?(state, :parent_pick_field) do
+              ViewStore.set_focus(:parent_pick)
+              Scenic.Scene.put_child(scene, :parent_pick_field, :focus)
+            end
 
           String.trim(state.blocker_query) != "" ->
-            ViewStore.set_focus(:blocker_pick)
-            Scenic.Scene.put_child(scene, :blocker_pick_field, :focus)
+            if drawn?(state, :blocker_pick_field) do
+              ViewStore.set_focus(:blocker_pick)
+              Scenic.Scene.put_child(scene, :blocker_pick_field, :focus)
+            end
 
           true ->
             :ok
@@ -1868,6 +1878,15 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       _gone -> scene
     end
   end
+
+  # Whether a view-mode field is on screen, by the rules `pickers/4` parks
+  # them by.
+  defp drawn?(state, :subtask_field), do: lower_layout(state.frame.size.height) != :hidden
+
+  defp drawn?(state, :parent_pick_field),
+    do: drawn?(state, :subtask_field) and parent_pick_place(state.frame) != nil
+
+  defp drawn?(state, :blocker_pick_field), do: blocker_pick_place(state.frame) != nil
 
   # A field a shrink parked kept the keyboard after its Enter, and the next
   # `j` went into a field nobody could see (QA B-351): the list takes it.

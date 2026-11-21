@@ -19,7 +19,7 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
   use SexySpex
 
   alias ScenicMcp.Probes
-  alias TodoMe.TestHelpers.{AppReset, Keyboard}
+  alias TodoMe.TestHelpers.{AppReset, Keyboard, ViewportResizer}
 
   @title "Write TodoMe spex"
   @in_progress_index 1
@@ -31,6 +31,15 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
     :ok
   end
 
+  # The 960×640 scenario shrinks the window; every other one runs at the
+  # size the run started with.
+  defp restore_size do
+    case Application.get_env(:todo_me, :spex_339_size) do
+      {width, height} -> ViewportResizer.resize(width, height)
+      _unknown -> ViewportResizer.resize(1680, 1005)
+    end
+  end
+
   defp quits, do: Application.get_env(:todo_me, :spex_quits, [])
 
   setup_all do
@@ -38,11 +47,14 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
     Process.sleep(1_500)
     Application.put_env(:todo_me, :quit, {__MODULE__, :record_quit})
     Application.put_env(:todo_me, :spex_quits, [])
+    Application.put_env(:todo_me, :spex_339_size, ViewportResizer.viewport_size())
     AppReset.reset!()
 
     on_exit(fn ->
+      restore_size()
       Application.delete_env(:todo_me, :quit)
       Application.delete_env(:todo_me, :spex_quits)
+      Application.delete_env(:todo_me, :spex_339_size)
     end)
 
     :ok
@@ -278,6 +290,54 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
 
         esc_keeps_editing!()
         assert due_of(stored(context.todo.uuid)) == context.due
+        {:ok, context}
+      end
+    end
+  end
+
+  # U-127 item 4 / T-90 (QA F-023): in a window too short for Subtasks the
+  # half-typed subtask's field is parked off-screen. Keep editing gave the
+  # keyboard back to it anyway, so the next letters went in unseen.
+  spex "Keep editing never gives the keyboard to a field that isn't drawn",
+    description: "960×640, a parked half-typed subtask, the Status list open at the ×",
+    tags: [:shell, :close, :details, :resize] do
+    scenario "after Esc the keyboard stays out of the hidden subtask field, and its text is kept" do
+      given_ "a half-typed subtask, the window shrunk until it is parked, the Status list open",
+             context do
+        todo = half_typed_subtask!()
+        ViewportResizer.resize(960, 640)
+        Process.sleep(900)
+
+        assert AppReset.wait_for_text?("hidden: window too short"),
+               "the subtasks aren't hidden at 960×640"
+
+        AppReset.open_option_point!(:status_select, @in_progress_index)
+        {:ok, Map.merge(context, %{todo: todo, count: length(AppReset.todos().all)})}
+      end
+
+      when_ "the window is closed and Esc keeps editing", context do
+        close_window!()
+        asks!()
+        esc_keeps_editing!()
+        # The pane hands a field back a moment after the dialog goes.
+        Process.sleep(1_200)
+        {:ok, context}
+      end
+
+      then_ "the keyboard is not in the parked field, and the half-typed text is kept",
+            context do
+        try do
+          view = AppReset.view()
+
+          assert view.focus not in [:subtask, :parent_pick, :blocker_pick],
+                 "Keep editing put the keyboard into a field that isn't drawn: #{inspect(view.focus)}"
+
+          assert view.pane_unsaved?, "the half-typed subtask was thrown away"
+          assert length(AppReset.todos().all) == context.count, "a subtask was stored"
+        after
+          restore_size()
+        end
+
         {:ok, context}
       end
     end
