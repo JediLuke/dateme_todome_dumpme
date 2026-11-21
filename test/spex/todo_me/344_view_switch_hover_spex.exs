@@ -13,7 +13,7 @@ defmodule TodoMe.ViewSwitchHoverSpex do
   use SexySpex
 
   alias ScenicMcp.Probes
-  alias TodoMe.TestHelpers.{AppReset, Png}
+  alias TodoMe.TestHelpers.{AppReset, Keyboard, Png}
 
   # Between the two label colours' brightest channels, with room either side.
   @lit 200
@@ -61,6 +61,62 @@ defmodule TodoMe.ViewSwitchHoverSpex do
       then_ "Board's label is muted again", context do
         board = brightest(context.shot, :view_seg_kanban)
         assert board <= @muted, "Board stayed lit after the pointer left it: #{board}"
+        {:ok, context}
+      end
+    end
+
+    # §7 item 10 (a): nothing in the band lights under a scrim, and the
+    # segment under a pointer that has not moved lights as the scrim goes.
+    scenario "a dialog comes up and goes with the pointer resting on Board" do
+      given_ "the list, the pointer resting on Board, its label lit", context do
+        AppReset.reset_view!()
+        assert AppReset.wait_for_view(&(&1.mode == :list))
+        Probes.send_mouse_move(400, 600)
+        Process.sleep(300)
+        {x, y} = AppReset.element_point!(:view_seg_kanban)
+        Probes.send_mouse_move(x, y)
+        Process.sleep(400)
+        {:ok, shot} = screenshot("/tmp/spex344_scrim_before.png")
+        board = brightest(shot, :view_seg_kanban)
+        assert board >= @lit, "the pointer is on Board and its label is not lit: #{board}"
+        {:ok, Map.put(context, :at, {x, y})}
+      end
+
+      when_ "New TODO is opened by its key, the pointer not moving", context do
+        Keyboard.type("n")
+        assert AppReset.wait_for_view(&(&1.dialog == :new_todo)), "n did not open New TODO"
+        Process.sleep(400)
+        {:ok, shot} = screenshot("/tmp/spex344_scrim_up.png")
+        {:ok, Map.put(context, :shot, shot)}
+      end
+
+      then_ "under the scrim Board is no brighter than the muted Calendar", context do
+        board = brightest(context.shot, :view_seg_kanban)
+        calendar = brightest(context.shot, :view_seg_calendar)
+
+        assert board <= calendar + 15,
+               "Board stayed lit under the scrim: #{board} against Calendar's #{calendar}"
+
+        {:ok, context}
+      end
+
+      when_ "the pointer moves within Board, then Esc closes the dialog", context do
+        {x, y} = context.at
+        Probes.send_mouse_move(x + 2, y)
+        Process.sleep(300)
+        Keyboard.chord(:key_esc)
+        assert AppReset.wait_for_view(&(&1.dialog == nil)), "Esc did not close New TODO"
+        Process.sleep(400)
+        {:ok, shot} = screenshot("/tmp/spex344_scrim_gone.png")
+        {:ok, Map.put(context, :shot, shot)}
+      end
+
+      then_ "Board lights under the resting pointer, Calendar stays muted", context do
+        board = brightest(context.shot, :view_seg_kanban)
+        calendar = brightest(context.shot, :view_seg_calendar)
+        assert board >= @lit, "the scrim went and Board under the pointer is not lit: #{board}"
+        assert calendar <= @muted, "Calendar is lit with the pointer on Board: #{calendar}"
+        assert AppReset.view().mode == :list, "the dialog's keys changed the view"
         {:ok, context}
       end
     end
