@@ -75,7 +75,8 @@ defmodule TodoMe.BoardSortStartsColumnsAtTopSpex do
       end
 
       then_ "a press on Untriaged's first card slot opens its first TODO", context do
-        Probes.click(80, 175)
+        # The column's first card, under the band (no title bar since T-95 part 2).
+        Probes.click(80, 119)
 
         assert AppReset.wait_for_view(fn view -> view.selected_uuid == context.first.uuid end),
                "the first card slot opened #{inspect(AppReset.view().selected_uuid)}, not " <>
