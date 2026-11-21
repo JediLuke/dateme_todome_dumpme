@@ -1086,6 +1086,15 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       ),
       do: {:noreply, Dropdown.held_press(scene, press)}
 
+  # Nothing in the band answers under a dialog (shell spec §3). The scrim
+  # normally takes the press, but it is drawn after the store says the dialog
+  # is up, and a press in that gap reached the segment and switched the view
+  # under the dialog (QA F-028, T-103). So the store, not the paint order, is
+  # the guarantee.
+  def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, id, scene)
+      when id in @segment_ids and scene.assigns.state.view.dialog != nil,
+      do: {:noreply, scene}
+
   def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, id, scene)
       when id in @segment_ids do
     show_view(@segment_modes[id])
