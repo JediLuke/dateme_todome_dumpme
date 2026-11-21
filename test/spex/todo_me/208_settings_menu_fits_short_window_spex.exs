@@ -1,12 +1,13 @@
 defmodule TodoMe.SettingsMenuFitsShortWindowSpex do
   @moduledoc """
   QA B-312: in a window too short for it, the Settings menu ran off the
-  bottom. The last zones and "Save Settings as Default" were drawn past the
-  window's edge, and the wheel did nothing, so settings could only be
-  saved from a taller window.
+  bottom. The last zones (and "Save Settings as Default", gone since T-96)
+  were drawn past the window's edge, and the wheel did nothing, so those
+  zones could only be picked from a taller window.
 
   The menu now stops above the status bar with a scrollbar: dragging it
-  brings Save into the window, where a press on it saves. (The wheel over
+  brings the last zone into the window, where a press picks it, and the
+  pick saves itself (T-96). (The wheel over
   an open menubar menu is still dropped by the bar, B-278's capture: QA
   B-313.)
   """
@@ -19,7 +20,8 @@ defmodule TodoMe.SettingsMenuFitsShortWindowSpex do
   @settings_file "/tmp/todome_test_settings.json"
   @width 1000
   @height 600
-  @save_row "icon_menu_settings_menu_save_settings"
+  @last_zone "Pacific/Honolulu"
+  @last_row "icon_menu_settings_tz:Pacific/Honolulu"
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -43,7 +45,7 @@ defmodule TodoMe.SettingsMenuFitsShortWindowSpex do
   spex "The Settings menu fits a short window",
     description: "a menu taller than the room is clamped and scrolls by its bar (QA B-312)",
     tags: [:menubar, :resize, :mouse, :qa_b312] do
-    scenario "Save Settings as Default, reached by the scrollbar in a 1000×600 window" do
+    scenario "the last zone, reached by the scrollbar in a 1000×600 window" do
       given_ "a 1000×600 window, with the Settings menu open", context do
         AppReset.reset_view!()
         TodoStore.set_time_zone(:system)
@@ -52,16 +54,15 @@ defmodule TodoMe.SettingsMenuFitsShortWindowSpex do
         Process.sleep(1_200)
         Probes.click_element("icon_menu_settings")
         Process.sleep(500)
-        assert wait_for_row(@save_row), "the Settings menu did not open"
+        assert wait_for_row(@last_row), "the Settings menu did not open"
         {:ok, context}
       end
 
       when_ "the menu's scrollbar is dragged to the bottom", context do
-        # The bar runs down the panel's right edge. Toggle rows stop short of
-        # its lane (216 px); Save, an Item, spans the panel (232 px).
-        %{top: y} = wait_for_row("icon_menu_settings_tz:UTC")
-        %{left: x, width: w} = wait_for_row(@save_row)
-        bar_x = x + w - 5
+        # The bar runs down the panel's right edge; Toggle rows stop short of
+        # its lane (216 px of the panel's 232).
+        %{top: y, left: x, width: w} = wait_for_row("icon_menu_settings_tz:UTC")
+        bar_x = x + w + 16 - 5
         Probes.send_mouse_move(bar_x, y + 60)
         Process.sleep(100)
         Probes.mouse_down(bar_x, y + 60)
@@ -82,19 +83,19 @@ defmodule TodoMe.SettingsMenuFitsShortWindowSpex do
         # registers them once), so the press is aimed where the panel's last
         # row is drawn when wound to its end: the status bar's top (26 px
         # above the window's foot), less the panel's padding and half a
-        # 28-px row. Unclamped, that spot is America/New York's row: a zone
-        # change, and no file.
+        # 28-px row. Unclamped, that spot is an earlier zone's row.
         %{left: x, width: w} = wait_for_row("icon_menu_settings_tz:UTC")
         Probes.click(x + w / 2, @height - 53)
         {:ok, context}
       end
 
-      then_ "the settings are saved, and the status bar says so", context do
-        assert AppReset.wait_for_text?("Saved settings"),
-               "no \"Saved settings\" line: the press inside the window did not reach " <>
-                 "Save Settings as Default (zone now #{inspect(AppReset.todos().time_zone)})"
+      then_ "the last zone is picked, and saved", context do
+        assert AppReset.wait_for_todos(&(&1.time_zone == @last_zone)),
+               "the press inside the window did not reach #{@last_zone} " <>
+                 "(zone now #{inspect(AppReset.todos().time_zone)})"
 
-        assert File.read!(@settings_file) =~ ~s("time_zone": "system")
+        assert File.read!(@settings_file) =~ ~s("time_zone": "#{@last_zone}")
+        AppReset.reset_view!()
         {:ok, context}
       end
     end

@@ -119,15 +119,17 @@ defmodule TodoMe.RadixCache.TodoStore do
 
   # ── settings ──────────────────────────────────────────────────────────────
 
-  @doc "Chooses the zone \"today\" is reckoned in: `:system` or a `Core.Clock.zones/0` name."
+  @doc """
+  Chooses the zone "today" is reckoned in: `:system` or a `Core.Clock.zones/0`
+  name. The choice is applied and saved as the default at once, so it
+  survives a restart (shell spec §2, T-96). A save that fails leaves the zone
+  applied and says why in `last_error`.
+  """
   def set_time_zone(zone) do
     if Core.Clock.valid?(zone),
       do: GenServer.cast(__MODULE__, {:set_time_zone, zone}),
       else: raise(ArgumentError, "unknown time zone #{inspect(zone)}")
   end
-
-  @doc "Writes the current settings as the defaults. `{:ok, path}` or `{:error, reason}`."
-  def save_settings, do: GenServer.call(__MODULE__, :save_settings)
 
   # ── query ─────────────────────────────────────────────────────────────────
 
@@ -325,10 +327,6 @@ defmodule TodoMe.RadixCache.TodoStore do
   @impl GenServer
   def handle_call(:sync, _from, state), do: {:reply, state.snap, state}
 
-  def handle_call(:save_settings, _from, state) do
-    {:reply, TodoMe.RadixCache.SettingsFile.save(%{time_zone: state.snap.time_zone}), state}
-  end
-
   @impl GenServer
   def handle_info(:initial_refresh, state) do
     cond do
@@ -390,7 +388,14 @@ defmodule TodoMe.RadixCache.TodoStore do
 
   def handle_cast({:set_time_zone, zone}, state) do
     Core.Clock.put_time_zone(zone)
-    {:noreply, recompute(state, %{state.snap | time_zone: zone})}
+
+    snap =
+      case TodoMe.RadixCache.SettingsFile.save(%{time_zone: zone}) do
+        {:ok, _path} -> %{state.snap | time_zone: zone}
+        {:error, reason} -> %{state.snap | time_zone: zone, last_error: save_failed(reason)}
+      end
+
+    {:noreply, recompute(state, snap)}
   end
 
   def handle_cast({:set_search, search}, state) do
@@ -956,4 +961,14 @@ defmodule TodoMe.RadixCache.TodoStore do
       %{state | snap: new_snap, error_at: error_at}
     end
   end
+
+  defp save_failed(reason),
+    do:
+      "Could not save settings to #{TodoMe.RadixCache.SettingsFile.path()}: " <>
+        format_reason(reason)
+
+  defp format_reason(reason) when is_atom(reason),
+    do: reason |> :file.format_error() |> to_string()
+
+  defp format_reason(reason), do: inspect(reason)
 end
