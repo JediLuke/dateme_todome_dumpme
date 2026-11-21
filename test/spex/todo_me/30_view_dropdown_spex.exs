@@ -1,11 +1,12 @@
 defmodule TodoMe.ViewDropdownSpex do
   @moduledoc """
-  The view dropdown in the tools bar moves between list, kanban and calendar.
+  The view switch in the tools bar moves between list, kanban and calendar.
 
-  It replaced a List/Kanban toggle button that could only ever reach two of
-  the three views. Each choice is asserted against the view store, and the
-  control's own caption is checked on screen because that is the one thing
-  about it that is genuinely visual: it must name the view you are *in*.
+  It replaced a View dropdown (T-95 part 1b-1, shell spec §2 item 1), which
+  replaced a List/Kanban toggle button that could only ever reach two of the
+  three views. Each segment is pressed by its registered bounds and asserted
+  against the view store. (The file keeps its old name so its history
+  follows it; spex 343 covers the switch's own rules.)
   """
   use SexySpex
 
@@ -18,14 +19,14 @@ defmodule TodoMe.ViewDropdownSpex do
     :ok
   end
 
-  spex "View dropdown",
-    description: "one menu reaches every view",
+  spex "View switch",
+    description: "one press reaches every view",
     tags: [:journey, :dropdown, :kanban, :calendar] do
-    scenario "choosing Kanban" do
-      when_ "the view menu is opened and Kanban chosen", context do
+    scenario "pressing Board" do
+      when_ "Board is pressed", context do
         AppReset.reset_view!()
         assert AppReset.wait_for_view(fn view -> view.mode == :list end)
-        AppReset.choose_option!(:view_select, 1)
+        AppReset.press_element!(:view_seg_kanban)
         {:ok, context}
       end
 
@@ -37,9 +38,9 @@ defmodule TodoMe.ViewDropdownSpex do
       end
     end
 
-    scenario "choosing Calendar" do
-      when_ "the view menu is opened and Calendar chosen", context do
-        AppReset.choose_option!(:view_select, 2)
+    scenario "pressing Calendar" do
+      when_ "Calendar is pressed", context do
+        AppReset.press_element!(:view_seg_calendar)
         {:ok, context}
       end
 
@@ -49,9 +50,9 @@ defmodule TodoMe.ViewDropdownSpex do
       end
     end
 
-    scenario "choosing List" do
-      when_ "the view menu is opened and List chosen", context do
-        AppReset.choose_option!(:view_select, 0)
+    scenario "pressing List" do
+      when_ "List is pressed", context do
+        AppReset.press_element!(:view_seg_list)
         {:ok, context}
       end
 
@@ -61,17 +62,19 @@ defmodule TodoMe.ViewDropdownSpex do
       end
     end
 
-    scenario "the menu closes on a view change from elsewhere" do
-      when_ "the menu is open and tab switches the view", context do
-        {_x, _y} = AppReset.click_element_at!(:view_select)
-        assert AppReset.wait_for_text?("Calendar")
-        ScenicMcp.Probes.send_keys("tab", [])
+    scenario "a segment pressed with the Filter list open" do
+      when_ "the Filter list is open and Board is pressed", context do
+        {_x, _y} = AppReset.click_element_at!(:filter_select)
+        assert AppReset.wait_for_text?("Needs triage"), "the Filter list did not open"
+        AppReset.press_element!(:view_seg_kanban)
         {:ok, context}
       end
 
       then_ "the board is up and the option list has gone" do
-        assert AppReset.wait_for_view(fn view -> view.mode == :kanban end)
-        assert AppReset.wait_for_no_text?("Calendar")
+        assert AppReset.wait_for_view(fn view -> view.mode == :kanban end),
+               "the press only closed the list"
+
+        assert AppReset.wait_for_no_text?("Needs triage")
         TodoMe.RadixCache.ViewStore.show_list()
         assert AppReset.wait_for_view(fn view -> view.mode == :list end)
         :ok

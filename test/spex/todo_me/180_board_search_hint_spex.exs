@@ -27,7 +27,7 @@ defmodule TodoMe.BoardSearchHintSpex do
     scenario "the bar pressed on the board, then on the calendar" do
       given_ "the board, chosen from the View box", context do
         AppReset.reset!()
-        AppReset.choose_option!(:view_select, 1)
+        AppReset.press_element!(:view_seg_kanban)
         assert AppReset.wait_for_view(&(&1.mode == :kanban)), "the board never opened"
         {:ok, context}
       end
@@ -62,7 +62,7 @@ defmodule TodoMe.BoardSearchHintSpex do
       end
 
       when_ "the calendar is chosen and the bar pressed", context do
-        AppReset.choose_option!(:view_select, 2)
+        AppReset.press_element!(:view_seg_calendar)
         assert AppReset.wait_for_view(&(&1.mode == :calendar)), "the calendar never opened"
         AppReset.focus_field!(:search_field)
         {:ok, context}

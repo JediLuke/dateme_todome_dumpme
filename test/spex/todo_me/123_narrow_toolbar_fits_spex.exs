@@ -96,7 +96,7 @@ defmodule TodoMe.NarrowToolbarFitsSpex do
                "the Help menu's icon ends at x #{right_edge(:icon_menu_help)}, " <>
                  "past the #{@width}-px window"
 
-        for id <- [:new_todo, :icon_menu_todo, :view_select, :sort_select, :filter_select] do
+        for id <- [:new_todo, :icon_menu_todo, :view_seg_calendar, :sort_select, :filter_select] do
           assert right_edge(id) <= @width,
                  "#{inspect(id)} ends at x #{right_edge(id)}, past the #{@width}-px window"
         end

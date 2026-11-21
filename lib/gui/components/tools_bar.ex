@@ -76,32 +76,38 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     {"Title Z-A", :title_desc}
   ]
 
-  # The view menu replaces the old List/Kanban toggle button: with a third
-  # view (the calendar) a two-state toggle could only ever reach two of them,
-  # and its caption had to say where it would *go* rather than where you
-  # *are*. A dropdown names the current view and offers every other one.
+  # The view switch (shell spec §2 item 1, DESIGN.md "Segmented control"):
+  # every view is one press away and the lit segment names the one you are
+  # in. It took the View dropdown's slot (T-95 part 1b-1).
   @views [
     {"List", :list},
-    {"Kanban", :kanban},
+    {"Board", :kanban},
     {"Calendar", :calendar}
   ]
 
-  @dropdowns [:filter_select, :sort_select, :view_select]
+  @segment_modes Map.new(@views, fn {_label, mode} -> {:"view_seg_#{mode}", mode} end)
+  @segment_ids Map.keys(@segment_modes)
+
+  @dropdowns [:filter_select, :sort_select]
 
   @search_width 260
   # The search popup's rows at a time; a longer `tag:` list scrolls (QA B-363).
   @popup_rows 8
   @dropdown_width 220
-  @view_width 130
+  # Segments: 14 padding either side of a label at `font_size(:label)`
+  # (Plex Mono advances 0.6 em), in a track with a 3 inset.
+  @segment_pad 14
+  @segment_inset 3
   @button_width 120
   @menu_icon 35
   @menu_count 4
   # How far a narrow window may squeeze the search field, then the Filter and
   # Sort boxes, so the toolbar and menubar fit down to about 950 px (QA B-043,
   # Q-009). A squeezed box shortens its label with "…"; its list keeps the
-  # full width.
+  # full width. The view switch is wider than the dropdown it replaced, so
+  # the boxes give up more until they move out of the band (areas 5 and 3).
   @search_min 110
-  @dropdown_min 160
+  @dropdown_min 106
 
   def filters, do: @filters
   def sorts, do: @sorts
@@ -708,7 +714,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     # The search field is built @search_width wide whatever the layout, and
     # `size_search/1` narrows it in place (QA B-340).
     %{search_x: search_x, search_width: search_width, clear_x: clear_x, new_x: new_x} =
-      layout(frame)
+      at = layout(frame)
 
     {menu_x, menu_y} = menu_origin(frame)
 
@@ -743,11 +749,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     )
     |> Dropdown.draw_control(dropdown_opts(state, :filter_select))
     |> Dropdown.draw_control(dropdown_opts(state, :sort_select))
-    |> Dropdown.draw_control(dropdown_opts(state, :view_select))
-    # The band's primary button (shell spec §2 item 5). Its slot keeps the
-    # old width until the view switch takes the View dropdown's place (T-95
-    # part 1b): the menus to its right must not move under spex that press
-    # them at fixed points.
+    |> draw_view_switch(state.view.mode, at, y, height)
+    # The band's primary button (shell spec §2 item 5). Its 140 width and
+    # 32 height stay until the type scale lands (T-53, shell spec §7 item 9).
     |> Button.draw(
       id: :new_todo,
       label: "+ New TODO",
@@ -1011,7 +1015,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   # Geometry for one dropdown, shared by the drawing and by the hit-testing
   # so the two cannot drift apart.
-  defp dropdown_opts(%{frame: frame, todos: todos, view: view} = state, id) do
+  defp dropdown_opts(%{frame: frame, todos: todos} = state, id) do
     %{open_dropdown: open, hover: hover} = state
     height = Theme.height(:control)
     y = (frame.size.height - height) / 2
@@ -1024,9 +1028,6 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
         :sort_select ->
           {at.sort_x, at.sort_width, @dropdown_width, @sorts, todos.sort}
-
-        :view_select ->
-          {at.view_x, @view_width, @view_width, @views, view.mode}
       end
 
     [
@@ -1072,6 +1073,12 @@ defmodule TodoMe.GUI.Components.ToolsBar do
         %{assigns: %{pick_hold: {_, _}, state: %{open_dropdown: nil}}} = scene
       ),
       do: {:noreply, Dropdown.held_press(scene, press)}
+
+  def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, id, scene)
+      when id in @segment_ids do
+    show_view(@segment_modes[id])
+    {:noreply, scene}
+  end
 
   def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, :new_todo, scene) do
     ViewStore.open_dialog(:new_todo)
@@ -1214,7 +1221,8 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       # the capture is released the press goes on to the viewport, in screen
       # coordinates, to route as if no list had been open; the release and
       # the re-send are casts from this one process, so they land in order.
-      menu_icon_at(state, coords) != nil or over_search?(state, coords) ->
+      menu_icon_at(state, coords) != nil or over_search?(state, coords) or
+          view_segment_at(state, coords) != nil ->
         scene = close_dropdown(scene)
         {cx, cy} = coords
         screen = {cx + state.frame.pin.x, cy + state.frame.pin.y}
@@ -1388,9 +1396,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   defp apply_choice(:sort_select, value), do: TodoStore.set_sort(value)
 
-  defp apply_choice(:view_select, :list), do: ViewStore.show_list()
-  defp apply_choice(:view_select, :kanban), do: ViewStore.show_kanban()
-  defp apply_choice(:view_select, :calendar), do: ViewStore.show_calendar()
+  defp show_view(:list), do: ViewStore.show_list()
+  defp show_view(:kanban), do: ViewStore.show_kanban()
+  defp show_view(:calendar), do: ViewStore.show_calendar()
 
   # The box names what is filtering the list. A preset writes its query into
   # the bar and resets the store's filter to :all, and a search runs over
@@ -1636,6 +1644,67 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     assign(scene, search_width: width)
   end
 
+  defp segment_id(mode), do: :"view_seg_#{mode}"
+
+  defp segment_width(label),
+    do: round(String.length(label) * Theme.font_size(:label) * 0.6) + @segment_pad * 2
+
+  defp switch_width,
+    do: Enum.sum(Enum.map(@views, fn {label, _} -> segment_width(label) end)) + @segment_inset * 2
+
+  # Each segment as `{mode, label, x, width}` in the bar's coordinates.
+  defp view_segments(at) do
+    {segments, _x} =
+      Enum.map_reduce(@views, at.view_x + @segment_inset, fn {label, mode}, x ->
+        width = segment_width(label)
+        {{mode, label, x, width}, x + width}
+      end)
+
+    segments
+  end
+
+  defp view_segment_at(state, {cx, cy}) do
+    height = Theme.height(:control)
+    y = (state.frame.size.height - height) / 2
+
+    Enum.find_value(view_segments(layout(state.frame)), fn {mode, _label, x, width} ->
+      if cx >= x and cx < x + width and cy >= y and cy <= y + height, do: mode
+    end)
+  end
+
+  # The track, then one shape per segment carrying its own id and input (a
+  # group is never hit-tested), the lit one filled `card`.
+  defp draw_view_switch(graph, current, at, y, height) do
+    inset = @segment_inset
+    seg_h = height - inset * 2
+    size = Theme.font_size(:label)
+
+    graph =
+      Scenic.Primitives.rrect(graph, {switch_width(), height, Theme.radius()},
+        fill: Theme.color(:surface),
+        translate: {at.view_x, y}
+      )
+
+    Enum.reduce(view_segments(at), graph, fn {mode, label, x, width}, graph ->
+      on? = mode == current
+
+      graph
+      |> Scenic.Primitives.rrect({width, seg_h, Theme.radius()},
+        id: segment_id(mode),
+        fill: if(on?, do: Theme.color(:card), else: :clear),
+        input: [:cursor_button],
+        translate: {x, y + inset}
+      )
+      |> Scenic.Primitives.text(label,
+        font: Theme.font_name(),
+        font_size: size,
+        fill: Theme.color(if(on?, do: :text, else: :text_muted)),
+        text_align: :center,
+        translate: {x + width / 2, y + height / 2 + size * 0.36}
+      )
+    end)
+  end
+
   defp layout(frame) do
     pad = Theme.space(:md)
     gap = Theme.space(:sm)
@@ -1643,7 +1712,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
     natural =
       pad + @search_width + 2 + clear_width + gap * 2 + @dropdown_width + gap +
-        @dropdown_width + gap * 2 + @view_width + gap + @button_width + 20 + gap * 2 +
+        @dropdown_width + gap * 2 + switch_width() + gap + @button_width + 20 + gap * 2 +
         @menu_icon * @menu_count + pad
 
     short = max(natural - frame.size.width, 0)
@@ -1656,7 +1725,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     filter_x = clear_x + clear_width + gap * 2
     sort_x = filter_x + dropdown_width + gap
     view_x = sort_x + dropdown_width + gap * 2
-    new_x = view_x + @view_width + gap
+    new_x = view_x + switch_width() + gap
 
     %{
       search_x: search_x,
