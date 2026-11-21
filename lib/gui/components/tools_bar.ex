@@ -265,6 +265,13 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
     scene = assign(scene, state: state)
 
+    # So does a menubar menu: it holds the keyboard and its rows stay
+    # pressable, so a press through "Quit TodoMe?" on its Delete row put up
+    # "Delete this TODO?" in the question's place (QA F-019, T-86). Its
+    # `:dropdown_closed` lets go of the keyboard.
+    if state.menu_open? and view.dialog != nil and old.dialog != view.dialog,
+      do: Scenic.Scene.put_child(scene, :menu_bar, {:close_menu})
+
     # A focus flip to or from the search bar shows or hides the suggestion
     # popup — the focus_gained rerender alone races the view snapshot and
     # would draw the popup's gate before `view.focus` had become `:search`.

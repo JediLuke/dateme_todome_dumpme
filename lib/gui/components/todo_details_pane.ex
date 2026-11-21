@@ -221,6 +221,16 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         state
       end
 
+    # A dialog opening over an open Status or Priority list closes it: the
+    # list holds the pointer, so a press through the dialog's scrim picked a
+    # row and wrote it while "Quit TodoMe?" was up (QA F-019, T-86).
+    opened_dialog? =
+      Map.get(view, :dialog) != nil and Map.get(view, :dialog) != Map.get(old, :dialog)
+
+    closed_list? = opened_dialog? and state.open_dropdown != nil
+    if closed_list?, do: release_input(scene)
+    state = if closed_list?, do: %{state | open_dropdown: nil, hover: nil}, else: state
+
     # An open held back for the text here came from a press that blurred
     # the field being typed in, whose `focus_lost` may land after this
     # snapshot: the keyboard goes back a moment later (QA B-168).
@@ -284,7 +294,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       if entered_edit?, do: send(self(), :focus_title)
       {:noreply, scene}
     else
-      {:noreply, assign(scene, state: state)}
+      if closed_list?,
+        do: {:noreply, rerender(scene, state)},
+        else: {:noreply, assign(scene, state: state)}
     end
   end
 
