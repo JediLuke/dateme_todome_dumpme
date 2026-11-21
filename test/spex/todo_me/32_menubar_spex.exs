@@ -230,7 +230,7 @@ defmodule TodoMe.MenubarSpex do
         File.rm("/tmp/todome_test_settings_blocker")
         AppReset.reset_view!()
         File.rm(@settings_file)
-        :ok
+        {:ok, context}
       end
     end
   end
