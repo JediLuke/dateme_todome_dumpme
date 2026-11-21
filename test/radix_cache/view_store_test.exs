@@ -276,5 +276,17 @@ defmodule TodoMe.RadixCache.ViewStoreTest do
       ViewStore.close_dialog()
       assert %{dialog: nil, focus: :list} = ViewStore.sync()
     end
+
+    test "a New TODO draft's report counts as unsaved for the window's × (T-45 part 2)" do
+      refute TodoMe.GUI.CloseGuard.unsaved?(ViewStore.sync())
+
+      ViewStore.set_new_todo_unsaved(true)
+      view = ViewStore.sync()
+      assert view.new_todo_unsaved?
+      assert TodoMe.GUI.CloseGuard.unsaved?(view)
+
+      ViewStore.set_new_todo_unsaved(false)
+      refute TodoMe.GUI.CloseGuard.unsaved?(ViewStore.sync())
+    end
   end
 end
