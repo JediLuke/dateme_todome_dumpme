@@ -59,7 +59,6 @@ defmodule TodoMe.GUI.Theme do
   def space(:xl), do: 32
 
   @doc "Fixed chrome heights, in unscaled pixels."
-  def height(:title_bar), do: 56
   def height(:tools_bar), do: 52
   def height(:status_bar), do: 26
   def height(:row), do: 56

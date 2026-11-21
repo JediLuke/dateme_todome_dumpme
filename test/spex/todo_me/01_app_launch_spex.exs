@@ -13,8 +13,9 @@ defmodule TodoMe.AppLaunchSpex do
 
   spex "App launch", description: "TodoMe renders its seeded list", tags: [:launch] do
     scenario "the list view is showing" do
-      then_ "the title and seeded TODOs are on screen" do
-        assert AppReset.wait_for_text?("My TODOs")
+      then_ "the band and seeded TODOs are on screen, with no title bar above the band" do
+        assert AppReset.wait_for_text?("+ New TODO")
+        assert AppReset.wait_for_no_text?("My TODOs"), "the title bar is drawn (T-95 part 2)"
         assert AppReset.wait_for_text?("Water the plants")
         assert AppReset.wait_for_text?("Plan the cobalt expedition")
         :ok

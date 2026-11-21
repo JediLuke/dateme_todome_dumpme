@@ -38,7 +38,6 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
   # over the list; the dialog is last so nothing can draw over a modal.
   @layer_order [
     :background,
-    :title,
     :main_pane,
     :details_pane,
     :tools_bar,
@@ -93,23 +92,23 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
 
   @doc "Frames for each layer, derived top-down from the root frame."
   def frames(%{frame: frame, view: view}) do
-    title_h = Theme.height(:title_bar)
+    # One band at the top (shell spec §2): no title bar above the tools bar;
+    # the window's own title says "TodoMe".
     tools_h = Theme.height(:tools_bar)
     status_h = Theme.height(:status_bar)
-    content_h = max(frame.size.height - title_h - tools_h - status_h, 0)
+    content_h = max(frame.size.height - tools_h - status_h, 0)
 
     x = frame.pin.x
     y = frame.pin.y
     width = frame.size.width
 
-    title = Widgex.Frame.new(%{pin: {x, y}, size: {width, title_h}})
-    tools = Widgex.Frame.new(%{pin: {x, y + title_h}, size: {width, tools_h}})
-    content_y = y + title_h + tools_h
+    tools = Widgex.Frame.new(%{pin: {x, y}, size: {width, tools_h}})
+    content_y = y + tools_h
     status = Widgex.Frame.new(%{pin: {x, content_y + content_h}, size: {width, status_h}})
 
     {main, details} = split_content(x, content_y, width, content_h, view.selected_uuid)
 
-    %{title: title, tools: tools, main: main, details: details, status: status}
+    %{tools: tools, main: main, details: details, status: status}
   end
 
   # The split is even, and the details pane is on the right, because that is
@@ -140,7 +139,6 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
     @layer_order
     |> Enum.reduce(graph, &Graph.delete(&2, &1))
     |> background(state)
-    |> title(f.title)
     |> main_pane(state, f.main)
     |> details_pane(state, f.details)
     |> NamedComponent.add(ToolsBar, %{frame: f.tools, room_below: f.main.size.height},
@@ -155,23 +153,13 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
   end
 
   # Under everything, so it hears only presses no layer above claims: the
-  # title band's and any other bare chrome's (QA B-185).
+  # band's gaps' and any other bare chrome's (QA B-185).
   defp background(graph, state) do
     Scenic.Primitives.rect(graph, state.frame.size.box,
       id: :background,
       fill: Theme.color(:chrome),
       input: [:cursor_button],
       translate: state.frame.pin.point
-    )
-  end
-
-  defp title(graph, frame) do
-    Scenic.Primitives.text(graph, "My TODOs",
-      id: :title,
-      font: Theme.font_name(),
-      font_size: Theme.font_size(:title),
-      fill: Theme.color(:text),
-      translate: {frame.pin.x + Theme.space(:md), frame.pin.y + frame.size.height - 16}
     )
   end
 
@@ -243,12 +231,6 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
 
     graph
     |> resize(:background, state.frame)
-    |> Graph.modify(:title, fn primitive ->
-      Scenic.Primitive.put_transform(primitive, :translate, {
-        f.title.pin.x + Theme.space(:md),
-        f.title.pin.y + f.title.size.height - 16
-      })
-    end)
     |> update_child(scene, :main_pane, f.main)
     |> update_child(scene, :details_pane, f.details)
     |> update_child(scene, :tools_bar, f.tools)

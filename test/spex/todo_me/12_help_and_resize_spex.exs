@@ -102,7 +102,7 @@ defmodule TodoMe.HelpAndResizeSpex do
       end
 
       then_ "the app still renders its list and chrome" do
-        assert AppReset.wait_for_text?("My TODOs")
+        assert AppReset.wait_for_text?("+ New TODO")
         assert AppReset.wait_for_text?("Water the plants")
         # The status bar is anchored to the bottom edge, so seeing it means
         # the layout followed the new height rather than staying put.
@@ -121,7 +121,7 @@ defmodule TodoMe.HelpAndResizeSpex do
       end
 
       then_ "everything is still there" do
-        assert AppReset.wait_for_text?("My TODOs")
+        assert AppReset.wait_for_text?("+ New TODO")
         :ok
       end
     end
