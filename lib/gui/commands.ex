@@ -262,12 +262,28 @@ defmodule TodoMe.GUI.Commands do
   keymap reads this for its scope; `actions/2` answers `[]` for the cursor
   commands in the same state, which is what greys them in the TODO menu. A
   TODO open in the calendar's pane is acted on from the pane (its focus is
-  `:details`, so `e` and `x` act there, as do its buttons).
+  `:details`, so `e` and `x` act there, as do its buttons). The TODO menu's
+  rows and their keys act on that open TODO instead (`acts_on_open?/2`).
   """
   defguard list_hidden?(ctx)
            when is_map_key(ctx, :mode) and is_map_key(ctx, :focus) and
                   :erlang.map_get(:mode, ctx) == :calendar and
                   :erlang.map_get(:focus, ctx) == :list
+
+  # The TODO menu's rows: Open, Edit, Complete / reopen and Delete….
+  @menu_commands [:open_details, :edit_todo, :toggle_complete, :delete_todo]
+
+  @doc """
+  Whether `id` acts on the TODO open in the details pane, not on the list's
+  cursor: in the calendar, which draws no list, the TODO menu's rows and
+  their keys (enter, e, space, x) act on the TODO the pane shows, so the
+  keys the menu prints stay true (Q-109 b, shell spec §2, T-94). With
+  nothing open they do nothing (QA F-009).
+  """
+  def acts_on_open?(id, ctx),
+    do:
+      id in @menu_commands and Map.get(ctx, :mode) == :calendar and
+        is_binary(Map.get(ctx, :selected_uuid))
 
   @doc """
   The actions a command performs in this context.
@@ -284,7 +300,11 @@ defmodule TodoMe.GUI.Commands do
   @cursor_commands [:open_details, :toggle_complete, :status_left, :status_right] ++
                      [:delete_todo, :edit_todo]
 
-  def actions(id, ctx) when id in @cursor_commands and list_hidden?(ctx), do: []
+  # In the calendar they act on the TODO open in the pane, whatever has the
+  # keyboard; with none open, and for the board's status moves, nothing.
+  def actions(id, %{mode: :calendar} = ctx) when id in @cursor_commands do
+    if acts_on_open?(id, ctx), do: on_open(id, ctx, ctx.selected_uuid), else: []
+  end
 
   def actions(:cursor_down, ctx), do: move(ctx, :down)
   def actions(:cursor_up, ctx), do: move(ctx, :up)
@@ -348,11 +368,8 @@ defmodule TodoMe.GUI.Commands do
   # about the cursor's TODO, which stays closed, so Keep leaves the view as it
   # was (QA B-092). An open TODO another client deleted leaves nothing to ask
   # about: the pane already says it is gone (QA B-398).
-  def actions(:delete_todo, %{selected_uuid: uuid} = ctx) when is_binary(uuid) do
-    if still_here?(ctx, uuid),
-      do: [{ViewStore, :open_dialog, [:confirm_delete]}],
-      else: []
-  end
+  def actions(:delete_todo, %{selected_uuid: uuid} = ctx) when is_binary(uuid),
+    do: on_open(:delete_todo, ctx, uuid)
 
   def actions(:delete_todo, ctx),
     do: with_cursor(ctx, fn uuid -> [{ViewStore, :confirm_delete, [uuid]}] end)
@@ -362,7 +379,7 @@ defmodule TodoMe.GUI.Commands do
   # has no editor to draw: editing it only swallowed every shortcut as typing
   # until Esc (QA B-399).
   def actions(:edit_todo, %{selected_uuid: uuid} = ctx) when is_binary(uuid),
-    do: if(still_here?(ctx, uuid), do: [{ViewStore, :set_editing, [true]}], else: [])
+    do: on_open(:edit_todo, ctx, uuid)
 
   def actions(:edit_todo, ctx) do
     with_cursor(ctx, fn uuid ->
@@ -404,6 +421,19 @@ defmodule TodoMe.GUI.Commands do
     do: [{TodoStore, :set_search, [""]}]
 
   def actions(:escape, _ctx), do: []
+
+  # A menu command on the TODO open in the pane. One the pane shows as gone
+  # (another client deleted it) leaves nothing to act on (QA B-398, B-399).
+  defp on_open(:open_details, _ctx, uuid), do: [{ViewStore, :open_details, [uuid]}]
+
+  defp on_open(id, ctx, uuid) do
+    cond do
+      not still_here?(ctx, uuid) -> []
+      id == :toggle_complete -> complete(Map.get(ctx, :all, []), uuid)
+      id == :delete_todo -> [{ViewStore, :open_dialog, [:confirm_delete]}]
+      id == :edit_todo -> [{ViewStore, :set_editing, [true]}]
+    end
+  end
 
   defp move(context, direction), do: follow(context, direction)
 

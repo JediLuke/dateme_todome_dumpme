@@ -777,17 +777,69 @@ defmodule TodoMe.GUI.KeymapTest do
 
     # QA F-009 (T-74): the TODO menu runs `Commands.actions/2` by mouse, so
     # the guard is in the command, not only in the keymap's scope.
-    test "the TODO menu's cursor commands do nothing either, with or without a TODO open" do
+    test "the TODO menu's cursor commands do nothing with no TODO open" do
       cancelled = TidBitFactory.build(%{uuid: "todo-1", status: "cancelled"})
       shut = ctx(%{mode: :calendar, cursor: "todo-1", all: [cancelled]})
-      open = %{shut | selected_uuid: "todo-1"}
 
-      for context <- [shut, open],
+      for focus <- [:list, :details],
           id <-
             [:open_details, :edit_todo, :toggle_complete, :delete_todo] ++
               [:status_left, :status_right] do
-        assert Commands.actions(id, context) == [],
-               "#{id} acted in the calendar (open: #{inspect(context.selected_uuid)})"
+        assert Commands.actions(id, %{shut | focus: focus}) == [],
+               "#{id} acted in the calendar with nothing open (focus #{focus})"
+      end
+    end
+
+    # Q-109 b (T-94): the menu's heading names the TODO open in the pane, and
+    # its rows and their keys act on that TODO, never on the hidden cursor.
+    test "with a TODO open, the TODO menu and its keys act on it, not on the hidden cursor" do
+      open = TidBitFactory.build(%{uuid: "open-1", status: "todo"})
+      hidden = TidBitFactory.build(%{uuid: "cursor-1", status: "cancelled"})
+
+      context =
+        ctx(%{mode: :calendar, cursor: "cursor-1", selected_uuid: "open-1", all: [open, hidden]})
+
+      for focus <- [:list, :details] do
+        context = %{context | focus: focus}
+
+        assert Commands.actions(:toggle_complete, context) ==
+                 [{TodoStore, :toggle_complete, ["open-1"]}]
+
+        assert Commands.actions(:open_details, context) == [
+                 {ViewStore, :open_details, ["open-1"]}
+               ]
+
+        assert Commands.actions(:edit_todo, context) == [{ViewStore, :set_editing, [true]}]
+
+        assert Commands.actions(:delete_todo, context) ==
+                 [{ViewStore, :open_dialog, [:confirm_delete]}]
+
+        assert Commands.actions(:status_left, context) == []
+        assert Commands.actions(:status_right, context) == []
+
+        assert Keymap.translate(press(:key_space), context) ==
+                 [{TodoStore, :toggle_complete, ["open-1"]}],
+               "space (focus #{focus})"
+
+        assert Keymap.translate(press(:key_enter), context) ==
+                 [{ViewStore, :open_details, ["open-1"]}]
+
+        assert Keymap.translate(press(:key_e), context) == [{ViewStore, :set_editing, [true]}]
+
+        assert Keymap.translate(press(:key_x), context) ==
+                 [{ViewStore, :open_dialog, [:confirm_delete]}]
+
+        for key <- [press(:key_j), press(:key_dot, [:shift]), press(:key_comma, [:shift])] do
+          assert Keymap.translate(key, context) == [], "#{inspect(key)} acted (focus #{focus})"
+        end
+      end
+    end
+
+    test "an open TODO another client deleted leaves the menu's commands nothing to act on" do
+      context = ctx(%{mode: :calendar, selected_uuid: "gone-1", all: []})
+
+      for id <- [:edit_todo, :toggle_complete, :delete_todo] do
+        assert Commands.actions(id, context) == [], "#{id} acted on a deleted TODO"
       end
     end
 

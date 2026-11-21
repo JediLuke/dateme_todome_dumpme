@@ -108,7 +108,7 @@ defmodule TodoMe.GUI.Keymap do
     MapSet.new(expected) == MapSet.new(List.wrap(actual) -- @lock_modifiers)
   end
 
-  defp in_scope?(%{scope: scope}, context) do
+  defp in_scope?(%{id: id, scope: scope}, context) do
     cond do
       # The root sees every key a text field sees, and a real keyboard sends
       # `?` as a key press as well as a codepoint. While a field is taking
@@ -123,7 +123,9 @@ defmodule TodoMe.GUI.Keymap do
       # behind it: the list's keys acted on its hidden cursor, so `space`
       # completed a TODO the calendar doesn't show (QA B-296). Only commands
       # that name the calendar apply there; the TODO menu meets the same rule
-      # inside `Commands.actions/2` (QA F-009).
+      # inside `Commands.actions/2` (QA F-009). The TODO menu's keys act
+      # there on the TODO open in the pane, as its rows do (Q-109 b, T-94).
+      Commands.acts_on_open?(id, context) -> true
       Commands.list_hidden?(context) -> :calendar in scope
       context.focus in scope -> true
       context.focus in [:list, :details] and context.mode in scope -> true
