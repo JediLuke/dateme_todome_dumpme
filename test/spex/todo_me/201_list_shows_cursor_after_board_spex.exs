@@ -59,7 +59,7 @@ defmodule TodoMe.ListShowsCursorAfterBoardSpex do
       end
 
       then_ "a press on the list's bottom row slot opens the cursor's TODO", context do
-        # The list runs from y 108 to the status bar at 374; its last 60 px
+        # The list runs from y 52 to the status bar at 374; its last 60 px
         # row slot is 314-374.
         Probes.click(300, 344)
 
