@@ -263,10 +263,13 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       # no longer the ones it was listing. Release the capture with it.
       if state.open_dropdown != nil, do: release_input(scene)
       # So does a half-typed subtask: kept, Enter on the next TODO filed it
-      # under the wrong parent (QA B-044).
-      if changed_todo?, do: clear_field(scene, :subtask_field)
-      if changed_todo?, do: clear_field(scene, :parent_pick_field)
-      if changed_todo?, do: clear_field(scene, :blocker_pick_field)
+      # under the wrong parent (QA B-044). Its history goes too: kept, one
+      # Ctrl+Z in the next TODO's field brought the last one's text back to
+      # be filed there (T-100, QA F-026), and the queries' brought back a
+      # query for a TODO no longer open.
+      if changed_todo?, do: take_field(scene, :subtask_field)
+      if changed_todo?, do: take_field(scene, :parent_pick_field)
+      if changed_todo?, do: take_field(scene, :blocker_pick_field)
 
       state = %{
         state
@@ -1119,7 +1122,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   end
 
   # Empties a field whose text was just taken (a tag chip, a picked parent
-  # or blocker), and forgets its history with it: otherwise Ctrl+Z in the
+  # or blocker, a filed subtask, a TODO no longer open), and forgets its history with it: otherwise Ctrl+Z in the
   # empty field walked back into the taken text, and Save, which takes a
   # half-typed tag, stored the fragment (T-89, QA F-022). The pane's own
   # Ctrl+Z clauses send `{:action, :undo}` to the same history.
@@ -1137,7 +1140,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     case current_todo(scene.assigns.state) do
       %Memelex.TidBit{} = todo when not blank? ->
         TodoStore.add_subtask(todo.uuid, text)
-        clear_field(scene, :subtask_field)
+        # Taken, not just emptied: Ctrl+Z walked back into the filed title
+        # and Enter filed it a second time (T-100, QA F-026).
+        take_field(scene, :subtask_field)
         # Brought into the window of rows when it arrives (QA B-053).
         state = %{scene.assigns.state | subtask_reveal: title, subtask_text: ""}
         {:halt, scene |> assign(state: state) |> report_unsaved()}
@@ -1762,7 +1767,8 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
             title: String.trim(state.subtask_text)
           })
 
-          clear_field(scene, :subtask_field)
+          # The dialog has the title now; Ctrl+Z here must not bring a copy.
+          take_field(scene, :subtask_field)
           {:noreply, scene |> assign(state: %{state | subtask_text: ""}) |> report_unsaved()}
         end
 
@@ -1961,7 +1967,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         end
 
         for field <- [:subtask_field, :parent_pick_field, :blocker_pick_field] do
-          clear_field(scene, field)
+          take_field(scene, field)
           Scenic.Scene.put_child(scene, field, :blur)
         end
 
