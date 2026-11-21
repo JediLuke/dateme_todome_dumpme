@@ -31,8 +31,8 @@ defmodule TodoMe.CalendarSpex do
   @cell_gap 2
   @header_h 28
   @weekday_h 18
-  # Title bar + tools bar above the pane, status bar below.
-  @content_top 108
+  # The band above the pane (no title bar since T-95 part 2), status bar below.
+  @content_top 52
   @status_h 26
   @entry_row_h 28
 

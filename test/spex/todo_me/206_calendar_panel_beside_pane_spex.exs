@@ -22,7 +22,7 @@ defmodule TodoMe.CalendarPanelBesidePaneSpex do
   # Mirrors `CalendarPane` with the pane closed in a 1200-px window: the
   # 320-px panel starts at 860, its first row 70 px under the pane's
   # padding, under the bars (spex 24, 204).
-  @first_row {1020, 108 + 20 + 70 + 12}
+  @first_row {1020, 52 + 20 + 70 + 12}
   # Blank details-pane space once it is open at 1200×800: right of the
   # due-date chip, and under the "Subtasks" heading.
   @blank_beside_chip {680, 172}

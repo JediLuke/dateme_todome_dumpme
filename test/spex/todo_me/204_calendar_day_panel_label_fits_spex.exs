@@ -29,7 +29,8 @@ defmodule TodoMe.CalendarDayPanelLabelFitsSpex do
   @pad 20
   @gap 20
   @min_grid_width 380
-  @content_top 108
+  # The band above the calendar (no title bar since T-95 part 2).
+  @content_top 52
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)

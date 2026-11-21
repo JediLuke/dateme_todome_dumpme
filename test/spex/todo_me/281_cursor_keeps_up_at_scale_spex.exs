@@ -89,11 +89,12 @@ defmodule TodoMe.CursorKeepsUpAtScaleSpex do
                 "(Q-033); #{extra} more pressed alone to reach the row"
             )
 
-        # Rows are 60 px apart from y 108: y 770 is the twelfth. Ten j's
+        # Rows are 60 px apart from y 52 (no title bar since T-95 part 2):
+        # y 714 is the twelfth. Ten j's
         # don't scroll the list, so the row is drawn there from the start: a
         # wait on the hit test, as 282's, measures nothing here (T-79).
         started = System.monotonic_time(:millisecond)
-        Probes.send_mouse_click(400, 770)
+        Probes.send_mouse_click(400, 714)
         {:ok, Map.merge(context, %{started: started, twelfth: twelfth})}
       end
 

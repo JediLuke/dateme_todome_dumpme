@@ -36,8 +36,8 @@ defmodule TodoMe.DoubleClickCompletesSpex do
   # it: tuple ids cannot go through `click_element`.
   defp first_subtask_check do
     {:ok, %Scenic.ViewPort{size: {w, h}}} = Scenic.ViewPort.info(:main_viewport)
-    top = h - 108 - 26 - 330 + 10
-    {w / 2 + 24 + 7, 108 + top + 13}
+    top = h - 52 - 26 - 330 + 10
+    {w / 2 + 24 + 7, 52 + top + 13}
   end
 
   # Two real presses at the same point, 60 ms apart: a person's double-click.

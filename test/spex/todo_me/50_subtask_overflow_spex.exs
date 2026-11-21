@@ -114,9 +114,9 @@ defmodule TodoMe.SubtaskOverflowSpex do
   # Real wheel notches over the second row (Scenic's wheel is positive-up).
   defp wheel_rows(notches) do
     {:ok, %Scenic.ViewPort{size: {w, h}}} = Scenic.ViewPort.info(:main_viewport)
-    pane_height = h - 108 - 26
+    pane_height = h - 52 - 26
     x = w / 2 + 24 + 120
-    y = 108 + pane_height - 330 + 10 + 26 + 13
+    y = 52 + pane_height - 330 + 10 + 26 + 13
     Probes.send_mouse_move(x, y)
     Process.sleep(80)
     step = if notches < 0, do: -1, else: 1
@@ -156,9 +156,9 @@ defmodule TodoMe.SubtaskOverflowSpex do
   # title opens the child, and the list then scrolls to it.
   defp click_check(index) do
     {:ok, %Scenic.ViewPort{size: {w, h}}} = Scenic.ViewPort.info(:main_viewport)
-    pane_height = h - 108 - 26
+    pane_height = h - 52 - 26
     top = pane_height - 330 + 10
-    Probes.click(w / 2 + 24 + 7, 108 + top + index * 26 + 13)
+    Probes.click(w / 2 + 24 + 7, 52 + top + index * 26 + 13)
     Process.sleep(300)
   end
 
@@ -168,10 +168,10 @@ defmodule TodoMe.SubtaskOverflowSpex do
   # reports details-pane bounds in pane-local coordinates.
   defp click_pager(which) do
     {:ok, %Scenic.ViewPort{size: {w, h}}} = Scenic.ViewPort.info(:main_viewport)
-    pane_height = h - 108 - 26
+    pane_height = h - 52 - 26
     top = pane_height - 330
     dx = if which == :more, do: 186, else: 66
-    Probes.click(w / 2 + 24 + dx, 108 + top + 125)
+    Probes.click(w / 2 + 24 + dx, 52 + top + 125)
     Process.sleep(600)
   end
 

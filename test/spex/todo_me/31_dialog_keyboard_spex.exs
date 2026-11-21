@@ -197,12 +197,12 @@ defmodule TodoMe.DialogKeyboardSpex do
         Process.sleep(900)
         assert AppReset.wait_for_view(fn view -> view.dialog == :new_todo end)
 
-        # Rows start under the title and tools bars (108px) and are 56px
+        # Rows start under the band (52px; no title bar since T-95 part 2) and are 56px
         # tall; the panel is centred, so x = 200 is clear of it.
-        Probes.send_mouse_move(200, 108 + 56 + 28)
+        Probes.send_mouse_move(200, 52 + 56 + 28)
         Process.sleep(400)
         {:ok, over_first} = screenshot("/tmp/spex31_hover_a.png")
-        Probes.send_mouse_move(200, 108 + 56 * 3 + 28)
+        Probes.send_mouse_move(200, 52 + 56 * 3 + 28)
         Process.sleep(400)
         {:ok, over_third} = screenshot("/tmp/spex31_hover_b.png")
 
@@ -210,7 +210,7 @@ defmodule TodoMe.DialogKeyboardSpex do
       end
 
       then_ "the rows look the same whichever one is under the pointer", context do
-        first_row = (108 + 56)..(108 + 56 * 2 - 1)
+        first_row = (52 + 56)..(52 + 56 * 2 - 1)
 
         assert band_bytes(context.over_first, 100..500, first_row) ==
                  band_bytes(context.over_third, 100..500, first_row),
