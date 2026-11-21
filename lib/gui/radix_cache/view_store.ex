@@ -49,6 +49,10 @@ defmodule TodoMe.RadixCache.ViewStore do
     # is refused with a status line rather than throwing the text away (QA
     # B-123, Q-031). A fact the pane reports; the text stays in the pane.
     pane_unsaved?: false,
+    # The New TODO dialog holds a draft with text in it, shown or parked
+    # (T-45 part 2): the window's × asks before it throws it away. A fact
+    # the dialog reports; the draft stays in the dialog.
+    new_todo_unsaved?: false,
     # Bumped by every open that `pane_unsaved?` holds back (refused, or the
     # TODO already open). The press that tried it blurred the field being
     # typed in; on a bump the pane hands it the keyboard back (QA B-168). A
@@ -100,6 +104,10 @@ defmodule TodoMe.RadixCache.ViewStore do
   """
   def set_pane_unsaved(uuid, value) when is_binary(uuid) and is_boolean(value),
     do: GenServer.cast(__MODULE__, {:set_pane_unsaved, uuid, value})
+
+  @doc "The New TODO dialog reports whether its draft holds text (T-45 part 2)."
+  def set_new_todo_unsaved(value) when is_boolean(value),
+    do: GenServer.cast(__MODULE__, {:set_new_todo_unsaved, value})
 
   @doc "The status line a refused switch shows (QA Q-031)."
   def switch_refused_text, do: @switch_refused
@@ -270,6 +278,12 @@ defmodule TodoMe.RadixCache.ViewStore do
     do: {:noreply, publish(state, %{state.view | pane_unsaved?: value})}
 
   def handle_cast({:set_pane_unsaved, _stale_uuid, _value}, state), do: {:noreply, state}
+
+  def handle_cast({:set_new_todo_unsaved, value}, %{view: %{new_todo_unsaved?: value}} = state),
+    do: {:noreply, state}
+
+  def handle_cast({:set_new_todo_unsaved, value}, state),
+    do: {:noreply, publish(state, %{state.view | new_todo_unsaved?: value})}
 
   def handle_cast(:keep_typing, %{view: view} = state),
     do: {:noreply, publish(state, %{view | held_opens: view.held_opens + 1})}
