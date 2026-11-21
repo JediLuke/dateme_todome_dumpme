@@ -8,6 +8,11 @@ defmodule TodoMe.PaneCalendarOverFieldsSpex do
   and both fields painted over its days, because `pickers/6` added the two
   DatePickers before the three TextFields. Presses still reached the
   calendar; the days just could not be seen.
+
+  Since the title bar went (T-95 part 2) the pane starts 56 px higher while
+  its foot stays put, so the window is 1280×644: the subtask fields sit
+  268 px under the Planned control there, inside the calendar's last row
+  (249–277), as they did at 1280×700 before.
   """
   use SexySpex
 
@@ -61,10 +66,10 @@ defmodule TodoMe.PaneCalendarOverFieldsSpex do
   spex "The pane's open calendar is drawn over the subtask fields",
     description: "a last-row day under a field shows the day's cell, not the field",
     tags: [:dates, :details, :resize, :visual] do
-    scenario "at 1280×700, Planned open over \"+ add a subtask…\" and \"↳ make subtask of…\"" do
-      given_ "a 1280×700 window and \"#{@title}\" open with its Planned calendar down",
+    scenario "at 1280×644, Planned open over \"+ add a subtask…\" and \"↳ make subtask of…\"" do
+      given_ "a 1280×644 window and \"#{@title}\" open with its Planned calendar down",
              context do
-        ViewportResizer.resize(1280, 700)
+        ViewportResizer.resize(1280, 644)
         Process.sleep(1_200)
         AppReset.reset!()
         AppReset.click_todo!(@title)
