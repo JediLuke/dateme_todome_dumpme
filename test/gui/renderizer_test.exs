@@ -100,12 +100,18 @@ defmodule TodoMe.GUI.RenderizerTest do
     test "chrome heights are taken out of the content, not overlaid on it" do
       f = Renderizer.frames(state())
 
-      assert f.title.size.height > 0
       assert f.tools.size.height > 0
       assert f.status.size.height > 0
 
-      assert f.main.size.height ==
-               800 - f.title.size.height - f.tools.size.height - f.status.size.height
+      assert f.main.size.height == 800 - f.tools.size.height - f.status.size.height
+    end
+
+    test "the band is the window's top: no title bar above it (T-95 part 2, shell spec §2)" do
+      f = Renderizer.frames(state())
+
+      refute Map.has_key?(f, :title)
+      assert f.tools.pin.y == 0
+      assert f.main.pin.y == f.tools.size.height
     end
 
     test "a viewport too short for the chrome clamps the content rather than going negative" do
