@@ -259,10 +259,10 @@ defmodule TodoMe.DoneStatusAsksSpex do
     Process.sleep(500)
   end
 
-  # Spex 22's geometry: five columns under the title (56) and tools (52) bars.
+  # Spex 22's geometry: five columns under the band (52; no title bar since T-95 part 2).
   defp board_geometry do
     {:ok, %Scenic.ViewPort{size: {width, height}}} = Scenic.ViewPort.info(:main_viewport)
-    top = 56 + 52
+    top = 52
     {width, top, height - top - 26}
   end
 

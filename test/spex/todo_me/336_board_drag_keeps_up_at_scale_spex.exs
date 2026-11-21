@@ -52,7 +52,7 @@ defmodule TodoMe.BoardDragKeepsUpAtScaleSpex do
   # The middle of the In progress column (the second of five, the pane
   # closed), well below its cards.
   defp in_progress_point do
-    {@width / 5 * 1.5, 56 + 52 + 400}
+    {@width / 5 * 1.5, 52 + 400}
   end
 
   defp drawn(title) do

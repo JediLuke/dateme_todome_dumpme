@@ -193,9 +193,9 @@ defmodule TodoMe.ParentLineSpex do
   defp subtask_row_point(index) do
     {:ok, %Scenic.ViewPort{size: {w, h}}} = Scenic.ViewPort.info(:main_viewport)
     pane_left = w / 2
-    pane_height = h - 108 - 26
+    pane_height = h - 52 - 26
     top = pane_height - 330 + 10
 
-    {pane_left + 24 + 7, 108 + top + index * 26 + 13}
+    {pane_left + 24 + 7, 52 + top + index * 26 + 13}
   end
 end

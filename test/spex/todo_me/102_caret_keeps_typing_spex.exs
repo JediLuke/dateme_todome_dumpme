@@ -25,7 +25,7 @@ defmodule TodoMe.CaretKeepsTypingSpex do
   @ticked "Write TodoMe spex"
   @board_edited "Old idea"
   # The menubar and tools bar above the main pane, as spex 22 has them.
-  @chrome_top 56 + 52
+  @chrome_top 52
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -410,7 +410,7 @@ defmodule TodoMe.CaretKeepsTypingSpex do
         {:ok, Map.put(context, :uuid, todo.uuid)}
       end
 
-      when_ "the status bar is pressed, typing goes on, then the tools bar's far end, then the title band",
+      when_ "the status bar is pressed, typing goes on, then the tools bar's far end, then the band's top corner",
             context do
         {:ok, %Scenic.ViewPort{size: {w, h}}} = Scenic.ViewPort.info(:main_viewport)
         Probes.click(200, h - 12)
@@ -422,8 +422,9 @@ defmodule TodoMe.CaretKeepsTypingSpex do
         Process.sleep(600)
         Keyboard.type(" D")
         Process.sleep(300)
-        # The title band, right of "My TODOs": bare window background.
-        Probes.click(div(w, 2), 28)
+        # The band's top-right corner, above the menubar's row: bare chrome
+        # (where the title band's bare background was before T-95 part 2).
+        Probes.click(w - 40, 4)
         Process.sleep(600)
         Keyboard.type(" E")
         Process.sleep(300)
@@ -468,7 +469,7 @@ defmodule TodoMe.CaretKeepsTypingSpex do
     {x, y} = AppReset.element_origin!(:subtask_field)
     {:ok, %Scenic.ViewPort{size: {w, _h}}} = Scenic.ViewPort.info(:main_viewport)
 
-    {sx, sy} = if x < w / 2, do: {x + w / 2, y + 108}, else: {x, y}
+    {sx, sy} = if x < w / 2, do: {x + w / 2, y + @chrome_top}, else: {x, y}
     {sx + 120, sy + 16}
   end
 

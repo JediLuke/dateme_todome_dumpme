@@ -20,8 +20,8 @@ defmodule TodoMe.SearchClearKeepsSubtaskPlaceSpex do
   # Sorts after the parent and matches the same word: the row the clear
   # used to land on.
   @next_match "Read Widgex guide"
-  @search_point {140, 82}
-  @clear_search_point {288, 82}
+  @search_point {140, 26}
+  @clear_search_point {288, 26}
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)

@@ -74,8 +74,7 @@ defmodule TodoMe.SubtaskOverflowSpex do
       then_ "closed and reopened: the window starts at the first child again", context do
         # By the pane's × and Enter on the list cursor: a child's row click
         # scrolled the list, so row positions are no longer the fixture's.
-        {:ok, %Scenic.ViewPort{size: {w, _h}}} = Scenic.ViewPort.info(:main_viewport)
-        Probes.click(w - 27, 137)
+        AppReset.press_element!(:close_details)
         assert AppReset.wait_for_view(fn view -> view.selected_uuid == nil end)
         Process.sleep(300)
         Keyboard.chord(:key_enter)
@@ -114,9 +113,9 @@ defmodule TodoMe.SubtaskOverflowSpex do
   # Real wheel notches over the second row (Scenic's wheel is positive-up).
   defp wheel_rows(notches) do
     {:ok, %Scenic.ViewPort{size: {w, h}}} = Scenic.ViewPort.info(:main_viewport)
-    pane_height = h - 108 - 26
+    pane_height = h - 52 - 26
     x = w / 2 + 24 + 120
-    y = 108 + pane_height - 330 + 10 + 26 + 13
+    y = 52 + pane_height - 330 + 10 + 26 + 13
     Probes.send_mouse_move(x, y)
     Process.sleep(80)
     step = if notches < 0, do: -1, else: 1
@@ -156,9 +155,9 @@ defmodule TodoMe.SubtaskOverflowSpex do
   # title opens the child, and the list then scrolls to it.
   defp click_check(index) do
     {:ok, %Scenic.ViewPort{size: {w, h}}} = Scenic.ViewPort.info(:main_viewport)
-    pane_height = h - 108 - 26
+    pane_height = h - 52 - 26
     top = pane_height - 330 + 10
-    Probes.click(w / 2 + 24 + 7, 108 + top + index * 26 + 13)
+    Probes.click(w / 2 + 24 + 7, 52 + top + index * 26 + 13)
     Process.sleep(300)
   end
 
@@ -168,10 +167,10 @@ defmodule TodoMe.SubtaskOverflowSpex do
   # reports details-pane bounds in pane-local coordinates.
   defp click_pager(which) do
     {:ok, %Scenic.ViewPort{size: {w, h}}} = Scenic.ViewPort.info(:main_viewport)
-    pane_height = h - 108 - 26
+    pane_height = h - 52 - 26
     top = pane_height - 330
     dx = if which == :more, do: 186, else: 66
-    Probes.click(w / 2 + 24 + dx, 108 + top + 125)
+    Probes.click(w / 2 + 24 + dx, 52 + top + 125)
     Process.sleep(600)
   end
 
@@ -180,7 +179,7 @@ defmodule TodoMe.SubtaskOverflowSpex do
     {x, y} = AppReset.element_origin!(:subtask_field)
     {:ok, %Scenic.ViewPort{size: {w, _h}}} = Scenic.ViewPort.info(:main_viewport)
 
-    {sx, sy} = if x < w / 2, do: {x + w / 2, y + 108}, else: {x, y}
+    {sx, sy} = if x < w / 2, do: {x + w / 2, y + 52}, else: {x, y}
     {sx + 120, sy + 16}
   end
 end

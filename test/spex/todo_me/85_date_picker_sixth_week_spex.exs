@@ -19,7 +19,7 @@ defmodule TodoMe.DatePickerSixthWeekSpex do
   # the details pane's Due picker button, and from it the calendar's "next
   # month" arrow and the centre of the sixth week's Sunday cell. Columns are
   # 32px apart.
-  @due_button {945, 336}
+  @due_button {945, 280}
   @next_month_offset {133, 37}
   @sixth_week_sunday_offset {-60, 249}
   @column_width 32

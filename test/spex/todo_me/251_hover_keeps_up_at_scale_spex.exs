@@ -52,7 +52,7 @@ defmodule TodoMe.HoverKeepsUpAtScaleSpex do
         end
 
         started = System.monotonic_time(:millisecond)
-        Probes.send_mouse_click(700, 770)
+        Probes.send_mouse_click(700, 714)
         {:ok, Map.put(context, :started, started)}
       end
 
@@ -67,7 +67,8 @@ defmodule TodoMe.HoverKeepsUpAtScaleSpex do
 
         assert {uuid, ms} = opened, "the press after the sweep opened nothing within 3 s"
         title = Enum.find_value(TodoStore.sync().all, &(&1.uuid == uuid && &1.title))
-        # Rows are 60 px apart from y 108: y 770 is the twelfth.
+        # Rows are 60 px apart from y 52 (no title bar since T-95 part 2):
+        # y 714 is the twelfth.
         on_row = Enum.at(TodoStore.sync().visible, 11).title
 
         MemexSeeder.delete_prefixed_as_another_client!(@prefix)

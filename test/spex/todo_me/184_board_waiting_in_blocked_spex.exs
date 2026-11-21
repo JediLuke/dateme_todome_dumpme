@@ -160,7 +160,7 @@ defmodule TodoMe.BoardWaitingInBlockedSpex do
 
   defp board_geometry do
     {:ok, %Scenic.ViewPort{size: {width, height}}} = Scenic.ViewPort.info(:main_viewport)
-    top = 56 + 52
+    top = 52
     {width, top, height - top - 26}
   end
 

@@ -189,7 +189,7 @@ defmodule TodoMe.KanbanWorkSpex do
 
   # ── geometry helpers ────────────────────────────────────────────────────────
   #
-  # The board fills the content area below the title (56) and tools (52) bars.
+  # The board fills the content area below the band (52; no title bar since T-95 part 2).
   # Five columns split the width; these helpers stay approximate on purpose —
   # a *product* test that needed pixel-perfect coordinates would really be
   # testing the layout tables.
@@ -199,7 +199,7 @@ defmodule TodoMe.KanbanWorkSpex do
     # reports the main pane's frame but in local coordinates, so the chrome
     # heights are taken from the theme like the renderizer does.
     {width, height} = viewport_size()
-    top = 56 + 52
+    top = 52
     {width, top, height - top - 26}
   end
 

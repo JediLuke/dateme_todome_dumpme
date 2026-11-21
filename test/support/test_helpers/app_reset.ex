@@ -148,7 +148,9 @@ defmodule TodoMe.TestHelpers.AppReset do
   # through `element_rect!/1` (T-4), which carries the semantic bounds through
   # the scene's transform. A spex still on `row_point/1` breaks when the
   # theme's row height changes; prefer `element_point!/2` or `row_y!/1`.
-  @title_bar_height 56
+  # No title bar above the tools bar since T-95 part 2 (shell spec §2): the
+  # list starts right under the band.
+  @title_bar_height 0
   @tools_bar_height 52
   @row_height 56
   @row_gap 4

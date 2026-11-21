@@ -25,7 +25,8 @@ defmodule TodoMe.CalendarDayPanelPagesSpex do
   @gap 20
   @panel_width 320
   @min_grid_width 380
-  @content_top 108
+  # The band above the calendar (no title bar since T-95 part 2).
+  @content_top 52
   @first_row_y @pad + 70
   # The status bar under the pane.
   @status_bar_h 26

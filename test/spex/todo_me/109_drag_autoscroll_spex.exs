@@ -16,9 +16,9 @@ defmodule TodoMe.DragAutoscrollSpex do
 
   @x 300
   # Inside the pane, a few pixels from its bottom (the status bar starts at
-  # 979) and its top (the tools bar ends at 108).
+  # 979) and its top (the band ends at 52; T-95 part 2 took the title bar).
   @bottom_edge_y 968
-  @top_edge_y 114
+  @top_edge_y 58
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)

@@ -38,11 +38,11 @@ defmodule TodoMe.BoardCursorStaysOnScreenSpex do
     :ok
   end
 
-  # The board fills the window under the title (56) and tools (52) bars and
-  # above the status bar (26), as spex 22 measures it.
+  # The board fills the window under the band (52; no title bar since T-95
+  # part 2) and above the status bar (26), as spex 22 measures it.
   defp pane_height do
     {:ok, %Scenic.ViewPort{size: {_width, height}}} = Scenic.ViewPort.info(:main_viewport)
-    height - 56 - 52 - 26
+    height - 52 - 26
   end
 
   defp card_top!(uuid) do
@@ -130,7 +130,7 @@ defmodule TodoMe.BoardCursorStaysOnScreenSpex do
         # drawn beneath them, so it vanished and a press on it opened a card
         # nobody could see.
         {:ok, %Scenic.ViewPort{size: {width, _height}}} = Scenic.ViewPort.info(:main_viewport)
-        ScenicMcp.Probes.click(width / 10, 56 + 52 + div(@header_h, 2))
+        ScenicMcp.Probes.click(width / 10, 52 + div(@header_h, 2))
         Process.sleep(500)
         {:ok, context}
       end

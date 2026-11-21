@@ -64,9 +64,10 @@ defmodule TodoMe.BoardDropShowsCardSpex do
       end
 
       when_ "Water is dragged from In progress onto Untriaged's foot", context do
-        ScenicMcp.Tools.handle_mouse_down(%{"x" => 240, "y" => 175})
+        # In progress's first card, under the band (no title bar since T-95 part 2).
+        ScenicMcp.Tools.handle_mouse_down(%{"x" => 240, "y" => 119})
         Process.sleep(150)
-        move_through!([{220, 200}, {160, 280}, {100, 340}, {80, 366}])
+        move_through!([{220, 144}, {160, 280}, {100, 340}, {80, 366}])
         ScenicMcp.Tools.handle_mouse_up(%{"x" => 80, "y" => 366})
 
         assert AppReset.wait_for_todos(fn todos ->
@@ -79,7 +80,7 @@ defmodule TodoMe.BoardDropShowsCardSpex do
       end
 
       then_ "a press on the column's first card opens Water: it is in view", context do
-        Probes.click(80, 175)
+        Probes.click(80, 119)
 
         assert AppReset.wait_for_view(fn view -> view.selected_uuid == context.uuid end),
                "the first card slot opened #{inspect(AppReset.view().selected_uuid)}, not Water: " <>

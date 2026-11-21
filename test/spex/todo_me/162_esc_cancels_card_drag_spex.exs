@@ -25,11 +25,11 @@ defmodule TodoMe.EscCancelsCardDragSpex do
     :ok
   end
 
-  # As spex 139: the board sits under the title (56) and tools (52) bars.
+  # As spex 139: the board sits under the band (52; no title bar since T-95 part 2).
   # With the details pane open it takes the left half of the window.
   defp board_geometry do
     {:ok, %Scenic.ViewPort{size: {width, _height}}} = Scenic.ViewPort.info(:main_viewport)
-    {width / 2, 56 + 52}
+    {width / 2, 52}
   end
 
   defp card_point!(title, column) do

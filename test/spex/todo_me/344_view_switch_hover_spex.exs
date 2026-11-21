@@ -13,7 +13,7 @@ defmodule TodoMe.ViewSwitchHoverSpex do
   use SexySpex
 
   alias ScenicMcp.Probes
-  alias TodoMe.TestHelpers.{AppReset, Keyboard, Png}
+  alias TodoMe.TestHelpers.{AppReset, Keyboard, Png, ViewportResizer}
 
   # Between the two label colours' brightest channels, with room either side.
   @lit 200
@@ -23,6 +23,7 @@ defmodule TodoMe.ViewSwitchHoverSpex do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
     Process.sleep(1_500)
     AppReset.reset!()
+    on_exit(fn -> ViewportResizer.resize(1680, 1005) end)
     :ok
   end
 
@@ -120,6 +121,45 @@ defmodule TodoMe.ViewSwitchHoverSpex do
         {:ok, context}
       end
     end
+
+    # §7 item 10 (c): the band laid out again under a resting pointer lights
+    # the segment the pointer is over now, not the one it was over.
+    scenario "the window is resized with the pointer resting on Board" do
+      given_ "the list at 1680 wide, the pointer resting on Board, its label lit", context do
+        ViewportResizer.resize(1680, 1005)
+        Process.sleep(900)
+        AppReset.reset_view!()
+        assert AppReset.wait_for_view(&(&1.mode == :list))
+        Probes.send_mouse_move(400, 600)
+        Process.sleep(300)
+        {x, y} = AppReset.element_point!(:view_seg_kanban)
+        Probes.send_mouse_move(x, y)
+        Process.sleep(400)
+        {:ok, shot} = screenshot("/tmp/spex344_resize_before.png")
+        board = brightest(shot, :view_seg_kanban)
+        assert board >= @lit, "the pointer is on Board and its label is not lit: #{board}"
+        {:ok, Map.put(context, :at, {x, y})}
+      end
+
+      when_ "the window is made 1280 wide, the pointer not moving", context do
+        ViewportResizer.resize(1280, 800)
+        Process.sleep(900)
+        {:ok, shot} = screenshot("/tmp/spex344_resize_after.png")
+        {:ok, Map.put(context, :shot, shot)}
+      end
+
+      then_ "the segment now under the pointer is lit, and Board is not", context do
+        now_under = Enum.find([:view_seg_list, :view_seg_calendar], &inside?(context.at, &1))
+        assert now_under, "the band did not move another segment under #{inspect(context.at)}"
+        lit = brightest(context.shot, now_under)
+        board = brightest(context.shot, :view_seg_kanban)
+        assert lit >= @lit, "#{now_under} is under the resting pointer and not lit: #{lit}"
+        assert board <= @muted, "Board stayed lit after the band moved away from it: #{board}"
+        ViewportResizer.resize(1680, 1005)
+        Process.sleep(900)
+        {:ok, context}
+      end
+    end
   end
 
   defp screenshot(path), do: TodoMe.TestHelpers.Screenshot.take!(path, 400)
@@ -137,5 +177,10 @@ defmodule TodoMe.ViewSwitchHoverSpex do
         <<_skip::binary-size(^offset), r, g, b, _rest::binary>> = pixels
         Enum.max([best, r, g, b])
     end
+  end
+
+  defp inside?({x, y}, id) do
+    {left, top, width, height} = AppReset.element_rect!(id)
+    x >= left and x < left + width and y >= top and y < top + height
   end
 end

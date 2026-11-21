@@ -214,7 +214,8 @@ defmodule TodoMe.MenubarSpex do
         assert row_bounds("icon_menu_settings_tz:UTC"), "the Settings menu did not open"
         refute row_bounds("icon_menu_settings_menu_save_settings"), "Save Settings is still a row"
         refute AppReset.wait_for_text?("Save Settings as Default", 500)
-        Probes.click(600, 25)
+        # The band's bare right end shuts the menu (no title bar since T-95 part 2).
+        Probes.click(1580, 26)
         Process.sleep(300)
         File.rm(@settings_file)
         AppReset.reset_view!()

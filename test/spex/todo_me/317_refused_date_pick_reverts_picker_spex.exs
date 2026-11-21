@@ -20,7 +20,7 @@ defmodule TodoMe.RefusedDatePickRevertsPickerSpex do
   # Window points at 1680×1005 (spex 85, B-150): the pane's Due button, and
   # from it the calendar's first week row and Sunday column. Week rows and
   # day columns are 32 px apart.
-  @due_button {945, 336}
+  @due_button {945, 280}
   @first_sunday_offset {-60, 89}
   @cell 32
 

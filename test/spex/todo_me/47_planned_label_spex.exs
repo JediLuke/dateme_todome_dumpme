@@ -16,8 +16,8 @@ defmodule TodoMe.PlannedLabelSpex do
   # from it its calendar's "next month" arrow and the fourth week's Tuesday
   # and Thursday, which are always inside the month shown. Next month keeps
   # both dates in the future, so neither can read "overdue".
-  @due_button {945, 336}
-  @planned_button {1135, 336}
+  @due_button {945, 280}
+  @planned_button {1135, 280}
   @next_month_offset {132, 36}
   @tuesday_offset {3, 184}
   @thursday_offset {67, 184}

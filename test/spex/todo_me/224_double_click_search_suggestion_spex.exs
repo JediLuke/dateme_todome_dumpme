@@ -24,9 +24,9 @@ defmodule TodoMe.DoubleClickSearchSuggestionSpex do
     :ok
   end
 
-  # The popup sits 2 px under the bar (66..98) in rows 26 px tall, as spex
-  # 28 places it: the centre of row `index`.
-  defp row(index), do: {60, 100 + 15 + index * 26}
+  # The popup sits 2 px under the band's bar (10..42) in rows 26 px tall, as
+  # spex 28 places it: the centre of row `index`.
+  defp row(index), do: {60, 44 + 15 + index * 26}
 
   defp double_click({x, y}) do
     Probes.click(x, y)

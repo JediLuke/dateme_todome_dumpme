@@ -100,7 +100,7 @@ defmodule TodoMe.QueryBarSpex do
         # first card. A press where that row sat (the point the scenario
         # below uses for the first popup row) must now reach the card.
         tap = AppReset.todo!("Fix the leaking tap")
-        Probes.click(60, 100 + 15)
+        Probes.click(60, 44 + 15)
 
         assert AppReset.wait_for_view(&(&1.selected_uuid == tap.uuid)),
                "a press on the first row under a fully typed token did not open it " <>
@@ -167,7 +167,7 @@ defmodule TodoMe.QueryBarSpex do
         # The space used to reopen all eight facets over the list, so this
         # press took `tag:` instead of the one TODO the word had found.
         plants = AppReset.todo!("Water the plants")
-        Probes.click(60, 100 + 15)
+        Probes.click(60, 44 + 15)
 
         assert AppReset.wait_for_view(&(&1.selected_uuid == plants.uuid)),
                "a press on the only result after a typed space did not open it " <>
@@ -187,17 +187,17 @@ defmodule TodoMe.QueryBarSpex do
         Keyboard.type("status:")
         assert AppReset.wait_for_todos(&(&1.search == "status:"))
         Process.sleep(400)
-        Probes.click(60, 100 + 15 + 2 * 26)
+        Probes.click(60, 44 + 15 + 2 * 26)
 
         assert AppReset.wait_for_todos(&(&1.search == "status:blocked ")),
                "clicking status:blocked did not complete the token " <>
                  "(search = #{inspect(AppReset.todos().search)})"
 
         Process.sleep(500)
-        Probes.click(60, 100 + 15)
+        Probes.click(60, 44 + 15)
         # Past the pick's double-click hold on the same row (QA B-334).
         Process.sleep(700)
-        Probes.click(60, 100 + 15)
+        Probes.click(60, 44 + 15)
 
         assert AppReset.wait_for_todos(&(&1.search == "status:blocked tag:")),
                "after a picked value the facet stage did not reopen " <>
@@ -214,8 +214,8 @@ defmodule TodoMe.QueryBarSpex do
         Process.sleep(500)
 
         # First popup row is `tag:` — click it. The popup sits 2px under the
-        # bar (bar at 66..98), rows 26px.
-        Probes.click(60, 100 + 15)
+        # bar (bar at 10..42 since T-95 part 2), rows 26px.
+        Probes.click(60, 44 + 15)
         Process.sleep(500)
 
         assert AppReset.wait_for_todos(fn todos -> todos.search == "tag:" end),
@@ -246,7 +246,7 @@ defmodule TodoMe.QueryBarSpex do
 
         Keyboard.chord(:key_a, [:ctrl])
         Keyboard.chord(:key_backspace)
-        Probes.click(60, 100 + 15)
+        Probes.click(60, 44 + 15)
         Process.sleep(500)
 
         assert AppReset.wait_for_todos(fn todos -> todos.search == "tag:" end),

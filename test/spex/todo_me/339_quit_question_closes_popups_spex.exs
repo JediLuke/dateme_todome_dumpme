@@ -14,7 +14,7 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
   quit is pointed at `record_quit/1` for the run, so a quit is counted.
   The date pickers (T-86 part 2, QA F-024 / T-91): an open calendar closes
   as the question opens, and a closed picker no longer opens on a press
-  through the scrim, so neither Clear nor a day writes under the question.
+  through the scrim, so no press on a day or on Clear writes under the question.
   """
   use SexySpex
 
@@ -31,7 +31,7 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
     :ok
   end
 
-  # The 960×640 scenario shrinks the window; every other one runs at the
+  # The 960×584 scenario shrinks the window; every other one runs at the
   # size the run started with.
   defp restore_size do
     case Application.get_env(:todo_me, :spex_339_size) do
@@ -200,32 +200,49 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
     end
   end
 
-  # The Due picker's origin, and where its calendar's Clear is drawn: contrib
-  # drops the calendar 240×286, 2 px under the 32 px button, and Clear sits
-  # in its lower right corner (`DatePicker.handle_dropdown_click/4`).
+  # The Due picker's origin, and a day in its calendar's first row: contrib
+  # drops the calendar 240×286, 2 px under the 32 px button, the first day
+  # cell's middle 24 px in and 104 px down from the button's corner
+  # (`DatePicker.handle_dropdown_click/4`). A press on a day sets Due, so a
+  # press that reached the hidden calendar would write. Since the title bar
+  # went (T-95 part 2) the calendar's Clear lies under the question's panel,
+  # its middle on "Quit anyway": the first row is above the panel, on the
+  # scrim, at the sizes the run uses.
   defp due_points! do
     {x, y} = AppReset.click_element_at!(:due_date)
     Process.sleep(600)
-    {{x, y}, {x + 210, y + 32 + 2 + 286 - 15}}
+    {{x, y}, first_day(x, y)}
+  end
+
+  defp first_day(x, y), do: {x + 24, y + 104}
+
+  # The press is meant for the scrim: anything else under it (the panel, a
+  # button) would answer for the question, not test it.
+  defp on_scrim!({x, y} = point) do
+    {:ok, viewport} = Scenic.ViewPort.info(:main_viewport)
+
+    assert {:ok, _pid, :confirm_quit_scrim} = Scenic.ViewPort.find_point(viewport, {x, y}),
+           "#{inspect(point)} is not on the question's scrim"
   end
 
   spex "Quit TodoMe? closes an open date picker under it",
-    description: "the pane's Due calendar, its Clear pressed through the question",
+    description: "the pane's Due calendar, a day pressed through the question",
     tags: [:shell, :close, :details, :dates] do
-    scenario "the Due calendar's Clear, pressed through the question, erases nothing" do
+    scenario "a day in the Due calendar, pressed through the question, writes nothing" do
       given_ "a half-typed subtask and the Due calendar open", context do
         # Re-seeded: a red run of the other date scenario may have cleared it.
         AppReset.reset!()
         todo = half_typed_subtask!(@dated)
         assert due_of(stored(todo.uuid)), "the fixture's #{@dated} has no due date"
-        {_origin, clear} = due_points!()
-        {:ok, Map.merge(context, %{todo: todo, clear: clear, due: due_of(stored(todo.uuid))})}
+        {_origin, day} = due_points!()
+        {:ok, Map.merge(context, %{todo: todo, day: day, due: due_of(stored(todo.uuid))})}
       end
 
-      when_ "the window is closed and Clear's place is pressed", context do
+      when_ "the window is closed and the day's place is pressed", context do
         close_window!()
         asks!()
-        {x, y} = context.clear
+        on_scrim!(context.day)
+        {x, y} = context.day
         Probes.click(x, y)
         Process.sleep(800)
         {:ok, context}
@@ -244,9 +261,9 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
   end
 
   spex "Quit TodoMe?'s scrim keeps a press off a closed date picker",
-    description: "QA F-024 / T-91: the Due field pressed through the scrim, then Clear",
+    description: "QA F-024 / T-91: the Due field pressed through the scrim, then a day",
     tags: [:shell, :close, :details, :dates] do
-    scenario "a press on the scrim over the Due field opens nothing, and Clear's place erases nothing" do
+    scenario "a press on the scrim over the Due field opens nothing, and a day's place writes nothing" do
       given_ "a half-typed subtask, no popup open, and the question up", context do
         # Re-seeded: a red run of the other date scenario may have cleared it.
         AppReset.reset!()
@@ -267,16 +284,18 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
            todo: todo,
            due: due,
            field: {x + 20, y + 16},
-           clear: {x + 210, y + 32 + 2 + 286 - 15}
+           day: first_day(x, y)
          })}
       end
 
-      when_ "the Due field's place is pressed, then Clear's", context do
+      when_ "the Due field's place is pressed, then a day's", context do
+        on_scrim!(context.field)
+        on_scrim!(context.day)
         {x, y} = context.field
         Probes.click(x, y)
         Process.sleep(600)
-        {cx, cy} = context.clear
-        Probes.click(cx, cy)
+        {dx, dy} = context.day
+        Probes.click(dx, dy)
         Process.sleep(800)
         {:ok, context}
       end
@@ -299,17 +318,19 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
   # half-typed subtask's field is parked off-screen. Keep editing gave the
   # keyboard back to it anyway, so the next letters went in unseen.
   spex "Keep editing never gives the keyboard to a field that isn't drawn",
-    description: "960×640, a parked half-typed subtask, the Status list open at the ×",
+    description: "960×584, a parked half-typed subtask, the Status list open at the ×",
     tags: [:shell, :close, :details, :resize] do
     scenario "after Esc the keyboard stays out of the hidden subtask field, and its text is kept" do
       given_ "a half-typed subtask, the window shrunk until it is parked, the Status list open",
              context do
         todo = half_typed_subtask!()
-        ViewportResizer.resize(960, 640)
+        # 584 tall: the content 960×640 had under the title bar (T-95 part 2).
+        # At 640 now only History is hidden and the subtask field is drawn.
+        ViewportResizer.resize(960, 584)
         Process.sleep(900)
 
-        assert AppReset.wait_for_text?("hidden: window too short"),
-               "the subtasks aren't hidden at 960×640"
+        assert AppReset.wait_for_text?("subtasks hidden: window too short"),
+               "the subtasks aren't hidden at 960×584"
 
         AppReset.open_option_point!(:status_select, @in_progress_index)
         {:ok, Map.merge(context, %{todo: todo, count: length(AppReset.todos().all)})}

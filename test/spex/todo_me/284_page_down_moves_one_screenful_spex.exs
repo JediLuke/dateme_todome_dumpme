@@ -61,7 +61,7 @@ defmodule TodoMe.PageDownMovesOneScreenfulSpex do
         Process.sleep(900)
         visible = TodoStore.sync().visible
         first = hd(visible)
-        Probes.send_mouse_click(400, 140)
+        Probes.send_mouse_click(400, 84)
 
         assert wait_until(fn -> ViewStore.sync().selected_uuid == first.uuid end),
                "a press on the first row didn't open it"
@@ -75,7 +75,7 @@ defmodule TodoMe.PageDownMovesOneScreenfulSpex do
         second_page = page_down!(context.visible, first_page)
         Process.sleep(500)
         # The details pane has the window's right half: the list is x 0-400.
-        Probes.send_mouse_click(200, 140)
+        Probes.send_mouse_click(200, 84)
         Process.sleep(200)
 
         assert wait_until(fn ->

@@ -17,7 +17,7 @@ defmodule TodoMe.DateTagCleanupSpex do
   # the Planned picker's button and, from it, its calendar's "next month"
   # arrow, the fourth week's Tuesday and Thursday (always inside the month
   # shown) and the Clear chip a dated picker draws in the corner.
-  @planned_button {1135, 336}
+  @planned_button {1135, 280}
   @next_month_offset {132, 36}
   @tuesday_offset {3, 184}
   @thursday_offset {67, 184}

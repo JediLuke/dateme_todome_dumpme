@@ -20,9 +20,14 @@ defmodule TodoMe.MovedTodoFollowedToListFootSpex do
   @parent "Garden bed three"
   @gardens ["Garden bed one", "Garden bed two", "Garden bed three", "Garden bed four"]
 
-  # At 1000×800 the list pane runs from y 108 to 772 (the status bar is
-  # under it); rows are 60 px apart, each card 56 px tall.
-  @list_foot 772
+  # At 1000×744 the list pane runs from y 52 to 716 (the status bar is
+  # under it); rows are 60 px apart, each card 56 px tall. B-345 was found at
+  # 1000×800 under a 56 px title bar (rows from 108, foot 772); without the
+  # title bar 56 px less height gives the same 664 px list and the same row
+  # 11 whose top is 4 px above the foot (T-95 part 2).
+  @height 744
+  @list_top 52
+  @list_foot 716
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -53,10 +58,10 @@ defmodule TodoMe.MovedTodoFollowedToListFootSpex do
   spex "The open TODO a re-sort puts at the list's foot is scrolled into view",
     description: "make subtask of… moves the open TODO to a part-shown row; the list follows it",
     tags: [:subtasks, :details, :list, :scroll, :mouse, :resize] do
-    scenario "a 1000×800 window, Water the plants moved under Garden bed three" do
+    scenario "a 1000×744 window, Water the plants moved under Garden bed three" do
       given_ "four Garden TODOs and \"bed three\" typed in Water the plants' make subtask of…",
              context do
-        ViewportResizer.resize(1000, 800)
+        ViewportResizer.resize(1000, @height)
         Process.sleep(900)
         AppReset.reset!()
 
@@ -110,7 +115,7 @@ defmodule TodoMe.MovedTodoFollowedToListFootSpex do
         index = Enum.find_index(todos.rows, &(&1.uuid == context.moved.uuid))
         assert todos.cursor == context.moved.uuid
         # The case the bug needs: the row whose top is just inside the foot.
-        assert 108 + index * 60 > @list_foot - 60 and 108 + index * 60 < @list_foot,
+        assert @list_top + index * 60 > @list_foot - 60 and @list_top + index * 60 < @list_foot,
                "row #{index} is not the part-shown row at the list's foot"
 
         # The geometry oracle: a real press says what is drawn there. The

@@ -262,16 +262,16 @@ defmodule TodoMe.SubtasksSpex do
     {x, y} = AppReset.element_origin!(:subtask_field)
     {:ok, %Scenic.ViewPort{size: {w, _h}}} = Scenic.ViewPort.info(:main_viewport)
 
-    {sx, sy} = if x < w / 2, do: {x + w / 2, y + 108}, else: {x, y}
+    {sx, sy} = if x < w / 2, do: {x + w / 2, y + 52}, else: {x, y}
     {sx + 120, sy + 16}
   end
 
   defp subtask_row_point(index) do
     {:ok, %Scenic.ViewPort{size: {w, h}}} = Scenic.ViewPort.info(:main_viewport)
     pane_left = w / 2
-    pane_height = h - 108 - 26
+    pane_height = h - 52 - 26
     top = pane_height - 330 + 10
 
-    {pane_left + 24 + 7, 108 + top + index * 26 + 13}
+    {pane_left + 24 + 7, 52 + top + index * 26 + 13}
   end
 end

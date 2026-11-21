@@ -45,7 +45,7 @@ defmodule TodoMe.TodoMenuInCalendarSpex do
       when_ "each cursor row of the TODO menu is clicked", context do
         # An inert row leaves the menu open, and a shut menu's rows stay
         # registered, so its state can't be read: it is opened for each row
-        # and shut by a press on the empty title bar, which is harmless either way.
+        # and shut by a press on the band's bare right end, harmless either way.
         for row <- @rows do
           open_todo_menu!()
           click_row!("icon_menu_todo_menu_" <> row)
@@ -105,9 +105,11 @@ defmodule TodoMe.TodoMenuInCalendarSpex do
     row_bounds!("icon_menu_todo_menu_open_details")
   end
 
-  # The title bar: nothing there takes a press, so it only shuts the menu.
+  # The band's bare right end, right of the menubar's last icon (the title
+  # bar it used to press went in T-95 part 2): nothing there takes a press,
+  # so it only shuts the menu.
   defp shut_menu do
-    Probes.click(600, 25)
+    Probes.click(1580, 26)
     Process.sleep(300)
   end
 

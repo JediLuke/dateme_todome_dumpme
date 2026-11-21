@@ -26,11 +26,11 @@ defmodule TodoMe.HeldCardVanishedSpex do
     :ok
   end
 
-  # As spex 162: the board sits under the title (56) and tools (52) bars,
+  # As spex 162: the board sits under the band (52; no title bar since T-95 part 2),
   # and has the whole width while no pane is open.
   defp board_geometry do
     {:ok, %Scenic.ViewPort{size: {width, _height}}} = Scenic.ViewPort.info(:main_viewport)
-    {width, 56 + 52}
+    {width, 52}
   end
 
   defp card_point!(title, column) do

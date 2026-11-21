@@ -21,9 +21,10 @@ defmodule TodoMe.DropdownHoverSpex do
   alias TodoMe.TestHelpers.{AppReset, Keyboard, MemexSeeder, Png}
 
   # The filter control sits at pane-local (322, 10), 220x32; the tools bar
-  # starts at screen y 56, and the list opens one pixel below the control.
+  # starts at the window's top (no title bar since T-95 part 2), and the list
+  # opens one pixel below the control.
   @option_x 432
-  @list_top 56 + 10 + 32 + 1
+  @list_top 10 + 32 + 1
   @row_h 32
 
   # Theme colours the assertions look for.
