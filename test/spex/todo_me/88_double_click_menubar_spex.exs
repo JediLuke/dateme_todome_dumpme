@@ -68,16 +68,16 @@ defmodule TodoMe.DoubleClickMenubarSpex do
         {:ok, context}
       end
 
-      and_ "the spot where its Kanban row was is clicked", context do
-        click_row!("icon_menu_view_menu_view_kanban")
+      and_ "the spot where its Keyboard shortcuts row was is clicked", context do
+        click_row!("icon_menu_view_menu_help")
         {:ok, context}
       end
 
-      then_ "the view is still the list: the menu had closed", context do
+      then_ "the shortcuts did not open: the menu had closed", context do
         Process.sleep(300)
 
-        assert AppReset.view().mode == :list,
-               "the icon's press did not close the menu: its Kanban row took the click"
+        assert AppReset.view().dialog == nil,
+               "the icon's press did not close the menu: its Keyboard shortcuts row took the click"
 
         AppReset.reset_view!()
         {:ok, context}
