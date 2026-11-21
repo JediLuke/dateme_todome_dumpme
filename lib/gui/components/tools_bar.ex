@@ -140,6 +140,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       # The view segment under the pointer, drawn `text` while off (shell
       # spec §3), or nil.
       seg_hover: nil,
+      # Where the pointer last was, so a scrim coming or going can relight
+      # the segment under a pointer that has not moved (§7 item 10 (a)).
+      pointer: nil,
       # What the search field holds RIGHT NOW — the snapshot's `search` lags
       # a cast round-trip, and suggestions must track keystrokes.
       bar_text: todos.search,
@@ -276,6 +279,14 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       else
         state
       end
+
+    # Hover follows where the pointer is (shell spec §3, §7 item 10 (a)): a
+    # scrim coming up unlights the segment under a resting pointer, and one
+    # going away lights it again, with no move. The rerender below covers it.
+    state =
+      if old.dialog != view.dialog,
+        do: %{state | seg_hover: resting_seg_hover(state)},
+        else: state
 
     scene = assign(scene, state: state)
 
@@ -1245,11 +1256,11 @@ defmodule TodoMe.GUI.Components.ToolsBar do
         %{assigns: %{state: %{open_dropdown: open}}} = scene
       )
       when not is_nil(open) do
-    state = scene.assigns.state
+    state = %{scene.assigns.state | pointer: coords}
     hover = Dropdown.option_at(dropdown_opts(state, open), coords)
 
     if hover == state.hover,
-      do: {:noreply, scene},
+      do: {:noreply, assign(scene, state: state)},
       else: {:noreply, rerender(scene, %{state | hover: hover})}
   end
 
@@ -1338,14 +1349,25 @@ defmodule TodoMe.GUI.Components.ToolsBar do
         _context,
         %{assigns: %{state: %{open_dropdown: nil} = state}} = scene
       ) do
-    hover = if Map.get(state.view, :dialog) == nil, do: view_segment_at(state, coords)
+    state = %{state | pointer: coords}
+    hover = resting_seg_hover(state)
 
     if hover == state.seg_hover,
-      do: {:noreply, scene},
+      do: {:noreply, assign(scene, state: state)},
       else: {:noreply, rerender(scene, %{state | seg_hover: hover})}
   end
 
   def handle_input(_input, _context, scene), do: {:noreply, scene}
+
+  # The segment under the last pointer position, while nothing (a scrim, an
+  # open list) stands between the pointer and the band.
+  defp resting_seg_hover(%{pointer: nil}), do: nil
+
+  defp resting_seg_hover(%{open_dropdown: nil, pointer: pointer} = state) do
+    if Map.get(state.view, :dialog) == nil, do: view_segment_at(state, pointer)
+  end
+
+  defp resting_seg_hover(_state), do: nil
 
   # The wheel is captured with the pointer and dropped by the catch-all: no
   # toolbar list scrolls, and the list pane, which requests the wheel for the
