@@ -10,7 +10,7 @@ defmodule TodoMe.TestHelpers.AppReset do
 
   alias ScenicMcp.Probes
   alias TodoMe.RadixCache.{TodoStore, ViewStore}
-  alias TodoMe.TestHelpers.MemexSeeder
+  alias TodoMe.TestHelpers.{Keyboard, MemexSeeder}
 
   @settle_ms 250
 
@@ -292,6 +292,202 @@ defmodule TodoMe.TestHelpers.AppReset do
       raise "the list draws #{length(rows)} rows a press can reach, not #{index + 1}: " <>
               inspect(rows)
   end
+
+  @doc """
+  Waits until the viewport's own hit test puts the row of `uuid` under
+  `point`, i.e. until a press there would be routed to that row (T-79), for
+  at most `timeout_ms`. Returns `{:ok, ms}`, how long it waited, or
+  `{:not_within, timeout_ms}`.
+
+  This is what a spex that presses straight after the list moves waits on,
+  instead of a fixed sleep: the press is hit-tested against what is drawn,
+  so it lands when the row is there, however busy the machine. Each poll is
+  a call into the viewport, which also takes the list's graph pushes, so it
+  polls every 5 ms rather than spin.
+  """
+  def await_row_under(uuid, point, timeout_ms) do
+    {:ok, viewport} = Scenic.ViewPort.info(:main_viewport)
+    started = System.monotonic_time(:millisecond)
+    await_row_under(viewport, uuid, point, started, started + timeout_ms)
+  end
+
+  defp await_row_under(viewport, uuid, point, started, deadline) do
+    now = System.monotonic_time(:millisecond)
+
+    case Scenic.ViewPort.find_point(viewport, point) do
+      {:ok, _pid, {_kind, ^uuid}} ->
+        {:ok, now - started}
+
+      _other when now >= deadline ->
+        {:not_within, deadline - started}
+
+      _other ->
+        Process.sleep(5)
+        await_row_under(viewport, uuid, point, started, deadline)
+    end
+  end
+
+  @doc """
+  Opens `row` (a TODO from the store's `visible`) by a press at `point`, the
+  precondition of a spex that then times something else (T-79). The press
+  waits until the viewport's hit test puts the row under the point (a list
+  of 1,000 rows just seeded may not be drawn yet, and a press is hit-tested
+  against what is drawn), then the open is awaited. Both are bounded at
+  `timeout_ms`, which is not what the spex times; how long each took is
+  printed beside the 1-min load, so the bound has numbers. Returns the ms
+  from the press to the open.
+  """
+  def open_row_at!(row, point, label, timeout_ms \\ 10_000) do
+    drawn = await_row_under(row.uuid, point, timeout_ms)
+
+    with {:not_within, _} <- drawn do
+      raise "#{label}: the list never drew #{inspect(row.title)} under #{inspect(point)} " <>
+              "in #{timeout_ms} ms, so a press there could not open it"
+    end
+
+    {x, y} = point
+    started = System.monotonic_time(:millisecond)
+    Probes.send_mouse_click(x, y)
+    deadline = started + timeout_ms
+
+    opened =
+      Stream.repeatedly(fn -> ViewStore.sync().selected_uuid end)
+      |> Enum.find(fn selected ->
+        selected == row.uuid or System.monotonic_time(:millisecond) >= deadline or
+          (Process.sleep(10) && false)
+      end)
+
+    ms = System.monotonic_time(:millisecond) - started
+
+    IO.puts(
+      "#{label}: drawn under the pointer #{inspect(drawn)} ms, opened #{ms} ms after the " <>
+        "press (1-min load #{load()})"
+    )
+
+    if opened != row.uuid,
+      do:
+        raise(
+          "#{label}: a press on #{inspect(row.title)}, drawn under the pointer, " <>
+            "didn't open it in #{timeout_ms} ms"
+        )
+
+    ms
+  end
+
+  @doc """
+  After `key` was held (or typed) to take the cursor to place `target` of
+  `visible`, makes sure the cursor and the open TODO are both there before
+  the spex times what it is there to time (T-79, INBOX U-122 item 2).
+
+  With the details pane open, a key that outruns the root's snapshot is
+  absorbed by design: the landing is worked out from the snapshot, so two
+  keys that see the same one land on the same row (`Commands.follow/2`,
+  `commands.ex:412-416`, QA Q-033). So the cursor may settle short of its
+  row. This waits until the cursor reaches the row, or has not moved for a
+  second (`timeout_ms` at most); then presses `key` alone until it is there (a press a place short, and ten
+  more that may each be absorbed too). `step` is the signed number of places one press moves
+  the cursor. A cursor that settled past the row or the wrong way, a lone
+  press that moves it anything but one step or none, or an open TODO parted
+  from the cursor is a key doubled or the pane left behind, which the
+  product doesn't allow: raised. Returns `{absorbed, extra}`: the presses the
+  held key lost, and the ones pressed alone to make them up; prints them
+  when any were lost.
+  """
+  def catch_up_cursor!(visible, target, key, step, label, timeout_ms \\ 10_000) do
+    place = fn uuid -> Enum.find_index(visible, &(&1.uuid == uuid)) end
+    places = fn -> {place.(TodoStore.sync().cursor), place.(ViewStore.sync().selected_uuid)} end
+    title_of = fn at -> at && Enum.at(visible, at).title end
+    deadline = System.monotonic_time(:millisecond) + timeout_ms
+
+    {at, selected_at} = settle(places, target, nil, nil, deadline)
+
+    describe =
+      "after #{label} the cursor settled at place #{inspect(at)}, #{inspect(title_of.(at))}; " <>
+        "the open TODO at place #{inspect(selected_at)}, #{inspect(title_of.(selected_at))} " <>
+        "(the target #{inspect(title_of.(target))} is place #{target})"
+
+    short? = is_integer(at) and (target - at) * step > 0 and rem(target - at, step) == 0
+
+    cond do
+      at == target and selected_at == at ->
+        {0, 0}
+
+      not short? or selected_at != at ->
+        raise "#{label} didn't settle short of its row: " <> describe
+
+      true ->
+        absorbed = div(target - at, step)
+        # One press a place short, and ten more that may each be absorbed too.
+        limit = absorbed + 10
+        extra = press_alone_until(places, key, step, target, at, {1, limit}, describe, label)
+
+        IO.puts(
+          "#{label}: #{absorbed} press(es) absorbed by a stale snapshot (Q-033); " <>
+            "#{extra} more pressed alone to reach the row (1-min load #{load()})"
+        )
+
+        {absorbed, extra}
+    end
+  end
+
+  # Polls the cursor until it is on `target` with the open TODO, or it and
+  # the open TODO have stayed put for a second, or the deadline passes.
+  defp settle(places, target, last, since, deadline) do
+    now = System.monotonic_time(:millisecond)
+    {at, selected_at} = current = places.()
+
+    cond do
+      at == target and selected_at == at ->
+        current
+
+      current == last and now - since >= 1_000 ->
+        current
+
+      now >= deadline ->
+        current
+
+      true ->
+        Process.sleep(20) &&
+          settle(places, target, current, since_for(current, last, since, now), deadline)
+    end
+  end
+
+  defp since_for(current, last, since, _now) when current == last, do: since
+  defp since_for(_current, _last, _since, now), do: now
+
+  defp press_alone_until(_places, _key, _step, _target, _at, {extra, limit}, describe, label)
+       when extra > limit,
+       do: raise("#{label}: #{limit} more presses alone didn't reach the row; " <> describe)
+
+  defp press_alone_until(places, key, step, target, at, {extra, limit}, describe, label) do
+    if is_binary(key), do: Keyboard.type(key), else: Keyboard.chord(key)
+    # Its set_cursor and open_details go to two stores: wait for both.
+    deadline = System.monotonic_time(:millisecond) + 2_000
+
+    Stream.repeatedly(places)
+    |> Enum.find(fn {now, sel} ->
+      (now != at and sel == now) or System.monotonic_time(:millisecond) >= deadline or
+        (Process.sleep(10) && false)
+    end)
+
+    {now, selected_now} = places.()
+    one_step_or_none? = is_integer(now) and (now - at) in [0, step] and selected_now == now
+
+    cond do
+      one_step_or_none? and now == target ->
+        extra
+
+      one_step_or_none? ->
+        press_alone_until(places, key, step, target, now, {extra + 1, limit}, describe, label)
+
+      true ->
+        raise "#{label}: a press alone (#{extra} after) moved the cursor from place #{at} " <>
+                "to #{inspect(now)}, the open TODO to #{inspect(selected_now)}; before " <>
+                "them, " <> describe
+    end
+  end
+
+  defp load, do: "/proc/loadavg" |> File.read!() |> String.split() |> hd()
 
   @doc """
   Presses a drawn element by its semantic id, at a fraction of its size

@@ -20,6 +20,8 @@ defmodule TodoMe.HeldKAndPageDownKeepUpAtScaleSpex do
   @prefix "Scale283 row"
   @rows 1000
   @repeats 30
+  # As spex 282's (T-79, INBOX U-122 item 3).
+  @drawn_within 250
   # The window the press points below assume. `ViewPort.info/1` keeps the
   # size the viewport started at after a reshape, so a size an earlier file
   # left behind can't be read back: set it (QA B-416).
@@ -61,18 +63,23 @@ defmodule TodoMe.HeldKAndPageDownKeepUpAtScaleSpex do
       when_ "k is held through #{@repeats} repeats, then the row below the cursor is pressed",
             context do
         count = length(context.visible)
-        landing = Enum.at(context.visible, count - 1 - (@repeats + 1))
         below = Enum.at(context.visible, count - 1 - @repeats)
         Keyboard.hold("k", @repeats)
-        assert_cursor_on!(context.visible, landing, "holding k")
-        drawn = time_until_drawn(below, {400, 200})
 
-        Process.sleep(150)
-        started = System.monotonic_time(:millisecond)
+        AppReset.catch_up_cursor!(
+          context.visible,
+          count - 1 - (@repeats + 1),
+          "k",
+          -1,
+          "283 (holding k)"
+        )
+
         # k's chase leaves the cursor's row at the list's top (y 112-168, as
         # the first row at rest): the row below it is drawn at y 172-228.
+        await_drawn!("k", below, {400, 200})
+        started = System.monotonic_time(:millisecond)
         Probes.send_mouse_click(400, 200)
-        {:ok, Map.merge(context, %{started: started, target: below, drawn: {"k", drawn}})}
+        {:ok, Map.merge(context, %{started: started, target: below})}
       end
 
       then_ "the press opened that row within 500 ms", context do
@@ -90,18 +97,23 @@ defmodule TodoMe.HeldKAndPageDownKeepUpAtScaleSpex do
 
       when_ "Page Down is held through #{@repeats} repeats, then the row above the cursor is pressed",
             context do
-        landing = Enum.at(context.visible, (@repeats + 1) * page_rows())
         above = Enum.at(context.visible, (@repeats + 1) * page_rows() - 1)
         Keyboard.hold(:key_pagedown, @repeats)
-        assert_cursor_on!(context.visible, landing, "holding Page Down")
-        drawn = time_until_drawn(above, {400, 885})
 
-        Process.sleep(150)
-        started = System.monotonic_time(:millisecond)
+        AppReset.catch_up_cursor!(
+          context.visible,
+          (@repeats + 1) * page_rows(),
+          :key_pagedown,
+          page_rows(),
+          "283 (holding Page Down)"
+        )
+
         # The downward chase leaves the cursor's row at the list's foot (y
         # 919-975): the row above it is drawn at y 859-915, as in spex 282.
+        await_drawn!("Page Down", above, {400, 885})
+        started = System.monotonic_time(:millisecond)
         Probes.send_mouse_click(400, 885)
-        {:ok, Map.merge(context, %{started: started, target: above, drawn: {"Page Down", drawn}})}
+        {:ok, Map.merge(context, %{started: started, target: above})}
       end
 
       then_ "the press opened that row within 500 ms", context do
@@ -129,18 +141,15 @@ defmodule TodoMe.HeldKAndPageDownKeepUpAtScaleSpex do
   end
 
   defp open_first_row! do
+    # A precondition, not what is timed: the press waits for the first row
+    # to be drawn under it (T-79; a busy machine drew 1,009 rows late).
     first = Enum.at(TodoStore.sync().visible, 0)
-    Probes.send_mouse_click(400, 140)
-
-    assert wait_until(fn -> ViewStore.sync().selected_uuid == first.uuid end),
-           "a press on the first row didn't open it"
-
+    AppReset.open_row_at!(first, {400, 140}, "283 (the first row)")
     Process.sleep(1_500)
   end
 
   defp assert_opened!(context) do
     target = context.target
-    report_drawn(context.drawn)
 
     opened =
       Enum.find_value(1..600, fn _try ->
@@ -168,59 +177,23 @@ defmodule TodoMe.HeldKAndPageDownKeepUpAtScaleSpex do
              "repainting the held key's moves"
   end
 
-  # For the record (T-79, INBOX U-122 item 4): how long after the store's
-  # cursor arrived the list had drawn `row` under `point`, by the viewport's
-  # own hit test, which is what routes the press. Polled beside the spex,
-  # so the press keeps its own timing; it measures, it doesn't assert.
-  # Spex 282 has the same pair.
-  defp time_until_drawn(row, point) do
-    started = System.monotonic_time(:millisecond)
-    uuid = row.uuid
-
-    Task.async(fn ->
-      {:ok, viewport} = Scenic.ViewPort.info(:main_viewport)
-
-      Enum.find_value(1..2_500, :not_within_5_s, fn _try ->
-        case Scenic.ViewPort.find_point(viewport, point) do
-          {:ok, _pid, {_kind, ^uuid}} -> System.monotonic_time(:millisecond) - started
-          _other -> Process.sleep(2) && nil
-        end
-      end)
-    end)
-  end
-
-  defp report_drawn({held, task}) do
+  # The press waits for the row to be drawn under it, not a fixed 150 ms
+  # (T-79): a press is hit-tested against what is drawn, and a busy machine
+  # made 150 ms a coin toss. What the wait may cost is bounded instead, as
+  # in spex 282 (B-394, B-395: the list fell rows behind for seconds).
+  defp await_drawn!(held, row, point) do
+    drawn = AppReset.await_row_under(row.uuid, point, 5_000)
     [load | _] = "/proc/loadavg" |> File.read!() |> String.split()
 
     IO.puts(
-      "283 (held #{held}): the list drew the row under the pointer " <>
-        "#{inspect(Task.await(task, 6_000))} ms after the store's cursor arrived " <>
-        "(1-min load #{load})"
+      "283 (held #{held}): the list drew the row under the pointer #{inspect(drawn)} ms " <>
+        "after the store's cursor arrived (1-min load #{load})"
     )
-  end
 
-  # Waits up to 10 s for the held key's last move to reach the store, and
-  # names the row it reached if it never does.
-  defp assert_cursor_on!(visible, landing, held) do
-    deadline = System.monotonic_time(:millisecond) + 10_000
-
-    reached =
-      Stream.repeatedly(fn -> TodoStore.sync().cursor end)
-      |> Enum.find(fn cursor ->
-        cursor == landing.uuid or System.monotonic_time(:millisecond) > deadline or
-          (Process.sleep(20) && false)
-      end)
-
-    if reached != landing.uuid do
-      at = Enum.find_index(visible, &(&1.uuid == reached))
-      wanted = Enum.find_index(visible, &(&1.uuid == landing.uuid))
-      title = Enum.find_value(visible, &(&1.uuid == reached && &1.title))
-
-      flunk(
-        "#{held} didn't take the cursor to row #{wanted} (#{inspect(landing.title)}) " <>
-          "in 10 s: it is on row #{inspect(at)} (#{inspect(title)})"
-      )
-    end
+    assert match?({:ok, ms} when ms <= @drawn_within, drawn),
+           "the list drew #{inspect(row.title)} under the pointer #{inspect(drawn)} ms " <>
+             "after the store's cursor arrived (held #{held}), not within " <>
+             "#{@drawn_within} ms: it was still repainting the held key's moves"
   end
 
   # The rows the list draws whole: its height (the window less the title,
