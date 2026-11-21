@@ -744,12 +744,18 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     |> Dropdown.draw_control(dropdown_opts(state, :filter_select))
     |> Dropdown.draw_control(dropdown_opts(state, :sort_select))
     |> Dropdown.draw_control(dropdown_opts(state, :view_select))
+    # The band's primary button (shell spec §2 item 5). Its slot keeps the
+    # old width until the view switch takes the View dropdown's place (T-95
+    # part 1b): the menus to its right must not move under spex that press
+    # them at fixed points.
     |> Button.draw(
       id: :new_todo,
-      label: "New TODO",
+      label: "+ New TODO",
       at: {new_x, y},
       width: @button_width + 20,
-      height: height
+      height: height,
+      variant: :primary,
+      font_size: Theme.font_size(:body)
     )
     # Sized to the open dropdown by `shield/2`; nothing until then.
     |> Scenic.Primitives.rect({0, 0},
