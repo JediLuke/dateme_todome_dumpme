@@ -1118,6 +1118,16 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     Scenic.Scene.put_child(scene, id, {:update_settings, %{}})
   end
 
+  # Empties a field whose text was just taken (a tag chip, a picked parent
+  # or blocker), and forgets its history with it: otherwise Ctrl+Z in the
+  # empty field walked back into the taken text, and Save, which takes a
+  # half-typed tag, stored the fragment (T-89, QA F-022). The pane's own
+  # Ctrl+Z clauses send `{:action, :undo}` to the same history.
+  defp take_field(scene, id) do
+    clear_field(scene, id)
+    Scenic.Scene.put_child(scene, id, {:action, :clear_history})
+  end
+
   @impl Scenic.Scene
   def handle_event({:enter_pressed, :subtask_field, text}, _from, scene) do
     title = String.trim(text)
@@ -1844,7 +1854,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         "Moved \"#{todo.title || "Untitled"}\" under \"#{parent.title || "Untitled"}\""
       )
 
-      clear_field(scene, :parent_pick_field)
+      take_field(scene, :parent_pick_field)
 
       if parent_pick_place(state.frame) == nil or lower_layout(state.frame.size.height) == :hidden,
         do: give_back(scene, :parent_pick_field, :parent_pick)
@@ -1868,7 +1878,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       unless Blockers.would_loop?(state.todos.all, todo.uuid, uuid),
         do: ViewStore.show_status("Now blocked by \"#{blocker.title || "Untitled"}\"")
 
-      clear_field(scene, :blocker_pick_field)
+      take_field(scene, :blocker_pick_field)
 
       if blocker_pick_place(state.frame) == nil,
         do: give_back(scene, :blocker_pick_field, :blocker_pick)
@@ -2099,7 +2109,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         }
 
         scene = scene |> rerender(state) |> report_unsaved()
-        clear_field(scene, :tag_editor)
+        take_field(scene, :tag_editor)
         scene
 
       :unchanged ->

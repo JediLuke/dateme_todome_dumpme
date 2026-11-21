@@ -1317,7 +1317,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
       }
 
       {:noreply, updated} = rerender(scene, state)
-      clear_field(updated, :tag_field)
+      take_field(updated, :tag_field)
       updated
     else
       :unchanged -> scene
@@ -1695,10 +1695,20 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
     Scenic.Scene.put_child(scene, id, {:update_settings, %{}})
   end
 
+  # Empties a field whose text was just taken (a tag chip, a picked parent),
+  # and forgets its history with it: otherwise Ctrl+Z in the empty field
+  # walked back into the taken text ("hom", "ho"), and Enter or Create
+  # stored the fragment (T-89, QA F-022). Esc's clear keeps the history: it
+  # threw text away, and Ctrl+Z bringing it back is undo.
+  defp take_field(scene, id) do
+    clear_field(scene, id)
+    Scenic.Scene.put_child(scene, id, {:action, :clear_history})
+  end
+
   # The draft becomes a subtask of `parent`, as the pane's "New subtask…"
   # makes it, and the similar titles come back.
   defp pick_parent(scene, parent) do
-    clear_field(scene, :parent_field)
+    take_field(scene, :parent_field)
     state = put_in_draft(scene, :parent_uuid, parent.uuid)
     elem(rerender(scene, settle_parent_query(state, "")), 1)
   end
