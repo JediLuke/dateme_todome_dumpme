@@ -1900,7 +1900,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
 
       take_field(scene, :blocker_pick_field)
 
-      if blocker_pick_place(state.frame) == nil,
+      if blocker_place(state) == nil,
         do: give_back(scene, :blocker_pick_field, :blocker_pick)
 
       rerender(scene, %{state | blocker_query: ""})
@@ -1916,7 +1916,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   defp drawn?(state, :parent_pick_field),
     do: drawn?(state, :subtask_field) and parent_pick_place(state.frame) != nil
 
-  defp drawn?(state, :blocker_pick_field), do: blocker_pick_place(state.frame) != nil
+  defp drawn?(state, :blocker_pick_field), do: blocker_place(state) != nil
 
   # A field a shrink parked kept the keyboard after its Enter, and the next
   # `j` went into a field nobody could see (QA B-351): the list takes it.
@@ -2103,7 +2103,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       end
 
     blocker_w =
-      case blocker_pick_place(frame) do
+      case blocker_pick_place(frame, false) do
         {_x, _y, w} -> w
         nil -> @parent_pick_max_w
       end
@@ -2186,7 +2186,10 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # Both pickers, in every branch, always — a branch that omitted them would
   # stop their processes (Scenic diffs children by name) and reintroduce the
   # init-race crash. Hidden means parked off-screen, never absent.
-  defp pickers(graph, todo, show_pickers?, frame) do
+  defp pickers(graph, todo, show_pickers?, frame),
+    do: pickers(graph, todo, show_pickers?, frame, blocker_pick_place(frame, false))
+
+  defp pickers(graph, todo, show_pickers?, frame, blocker_place) do
     pad = Theme.space(:lg)
     control_h = Theme.height(:control)
     {dx, dy} = if show_pickers?, do: {0, 0}, else: {@parked, @parked}
@@ -2215,7 +2218,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     # the foot when Delete leaves no room (QA B-317). The pane's width is
     # half the window's, often a float, so the room is too (QA B-282).
     blocker_at =
-      case show_pickers? && blocker_pick_place(frame) do
+      case show_pickers? && blocker_place do
         {x, y, _width} -> {pad + x, y}
         _parked -> {@parked, @parked}
       end
@@ -2324,8 +2327,17 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # stays parked there, as the subtasks do. Where the subtasks are hidden
   # the row is free again, and the field takes it when its four-row box
   # opens clear of the date pickers, which hear a press under the box
-  # (QA B-349).
-  defp blocker_pick_place(frame) do
+  # (QA B-349). Between those two, where Subtasks is drawn without History,
+  # it goes on the section's first row, left of "↳ make subtask of…", the
+  # two relation fields side by side (T-121, QA F-030: 960×640 had no
+  # route to add a blocker). That row is the first subtask's when there is
+  # one, so there it stays parked and the note says so.
+  defp blocker_place(state) do
+    todo = current_todo(state)
+    blocker_pick_place(state.frame, todo != nil and children_of(state, todo) != [])
+  end
+
+  defp blocker_pick_place(frame, children?) do
     room = frame.size.width - Theme.space(:lg) * 2
     foot_y = frame.size.height - Theme.height(:control) - Theme.space(:md)
     row_y = foot_y - Theme.height(:control) - Theme.space(:sm)
@@ -2341,6 +2353,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       match?({:subtasks_and_history, _}, lower_layout(frame.size.height)) ->
         {0, row_y, min(room, @parent_pick_max_w)}
 
+      match?({:subtasks, _}, lower_layout(frame.size.height)) ->
+        section_row_place(frame, room, children?)
+
       lower_layout(frame.size.height) == :hidden and
           row_y - 4 - box_h >= @dates_y + Theme.height(:control) + Theme.space(:sm) ->
         {0, row_y, min(room, @parent_pick_max_w)}
@@ -2350,9 +2365,42 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     end
   end
 
+  # On the Subtasks section's first row the box opens under the field, over
+  # the empty section: above it, it ran into the date pickers. It ends clear
+  # of the foot, with the rows that fit. Elsewhere it opens above (nil).
+  defp blocker_box_rows(choices, frame, field_y) do
+    case lower_layout(frame.size.height) do
+      {:subtasks, top} when field_y == top + 10 ->
+        box_top = field_y + Theme.height(:control) + 4
+        foot_y = frame.size.height - Theme.height(:control) - Theme.space(:md)
+        rows = max(div(foot_y - 4 - box_top - 24, @parent_pick_row_h), 1)
+        {Enum.take(choices, rows), box_top}
+
+      _above ->
+        {choices, nil}
+    end
+  end
+
+  # Left of "↳ make subtask of…" on the Subtasks section's first row, with
+  # what that field leaves, or nil where a subtask row is there or the rest
+  # is too narrow to read the placeholder.
+  defp section_row_place(_frame, _room, true), do: nil
+
+  defp section_row_place(frame, room, false) do
+    {:subtasks, top} = lower_layout(frame.size.height)
+
+    width =
+      case parent_pick_place(frame) do
+        {:beside_rows, px, _width} -> min(px - Theme.space(:sm) - 2, @parent_pick_max_w)
+        _row_free -> min(room, @parent_pick_max_w)
+      end
+
+    if width >= @parent_pick_min_w, do: {0, top + 10, width}, else: nil
+  end
+
   # History's lines: two fewer when "+ blocked by…" has the row under them.
   defp history_shown(frame) do
-    case blocker_pick_place(frame) do
+    case blocker_pick_place(frame, false) do
       {0, _y, _width} -> @history_shown - 2
       _foot_or_none -> @history_shown
     end
@@ -2455,7 +2503,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     |> close_button(frame)
     # Near-last so an open calendar draws over the body and the timeline; the
     # dropdown overlay stays absolutely last per `Dropdown`'s contract.
-    |> pickers(todo, true, frame)
+    |> pickers(todo, true, frame, blocker_place(state))
     # After the pickers: from its own row (QA B-317) the box opens over the
     # subtask field, and the last thing drawn is the first one hit.
     |> blocker_choices_box(blocker_choices(state, todo), state, pad)
@@ -3205,13 +3253,23 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
 
     with {_sections, _top} <- lower_layout(height),
          [] <- children_of(state, todo),
-         nil <- parent_choices(state, todo) do
+         nil <- parent_choices(state, todo),
+         false <- section_row_taken?(state) do
       text_lines = length(wrapped_lines(description_runs(state, todo), chars_per_line(width)))
       needed = 20 * (text_lines + 1 + length(foot_lines(state, todo)))
       available = max(base, min(needed, base + @lent_subtask_room))
       {available, available - base}
     else
       _no_room -> {base, 0}
+    end
+  end
+
+  # "+ blocked by…" on the section's first row keeps the room the box would
+  # borrow: lent, the text ran under the field (T-121).
+  defp section_row_taken?(state) do
+    case {lower_layout(state.frame.size.height), blocker_place(state)} do
+      {{:subtasks, top}, {0, y, _width}} -> y == top + 10
+      _other -> false
     end
   end
 
@@ -3250,6 +3308,12 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
           [_ | _] = choices ->
             unseen_pick_note(graph, choices, "Enter adds blocked by: ", x, frame)
 
+          _none when state.frame.size.width - 2 * x >= @parent_pick_min_w ->
+            if blocker_place(state) == nil,
+              do:
+                hidden_note(graph, "history and blocker field hidden: window too short", x, frame),
+              else: hidden_note(graph, "history hidden: window too short", x, frame)
+
           _none ->
             hidden_note(graph, "history hidden: window too short", x, frame)
         end
@@ -3272,7 +3336,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # A shrink that parks "+ blocked by…" leaves it the keyboard too, and its
   # Enter still links the first candidate (QA B-318, as B-213).
   defp unseen_blocker_choices(state, todo) do
-    if state.view.focus == :blocker_pick and blocker_pick_place(state.frame) == nil,
+    if state.view.focus == :blocker_pick and blocker_place(state) == nil,
       do: blocker_choices(state, todo),
       else: nil
   end
@@ -3380,15 +3444,16 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   defp blocker_choices_box(graph, nil, _state, _x), do: graph
 
   defp blocker_choices_box(graph, choices, state, pad) do
-    case blocker_pick_place(state.frame) do
+    case blocker_place(state) do
       nil ->
         graph
 
       {field_x, field_y, width} ->
         size = Theme.font_size(:small)
         heading = if choices == [], do: "No TODO matches", else: "Blocked by \u2014 click"
+        {choices, top} = blocker_box_rows(choices, state.frame, field_y)
         height = 24 + length(choices) * @parent_pick_row_h
-        top = field_y - 4 - height
+        top = top || field_y - 4 - height
         x = pad + field_x
 
         graph
