@@ -202,6 +202,8 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
     tags: [:shell, :close, :details, :dates] do
     scenario "the Due calendar's Clear, pressed through the question, erases nothing" do
       given_ "a half-typed subtask and the Due calendar open", context do
+        # Re-seeded: a red run of the other date scenario may have cleared it.
+        AppReset.reset!()
         todo = half_typed_subtask!(@dated)
         assert due_of(stored(todo.uuid)), "the fixture's #{@dated} has no due date"
         {_origin, clear} = due_points!()
@@ -234,6 +236,8 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
     tags: [:shell, :close, :details, :dates] do
     scenario "a press on the scrim over the Due field opens nothing, and Clear's place erases nothing" do
       given_ "a half-typed subtask, no popup open, and the question up", context do
+        # Re-seeded: a red run of the other date scenario may have cleared it.
+        AppReset.reset!()
         todo = half_typed_subtask!(@dated)
         due = due_of(stored(todo.uuid))
         assert due, "the fixture's #{@dated} has no due date"
