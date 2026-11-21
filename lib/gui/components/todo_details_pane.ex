@@ -231,6 +231,14 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     if closed_list?, do: release_input(scene)
     state = if closed_list?, do: %{state | open_dropdown: nil, hover: nil}, else: state
 
+    # So does an open date picker's calendar: it captured the pointer, so a
+    # press through the scrim turned its month or wrote a day (T-86 part 2).
+    # A closed picker ignores the message.
+    if opened_dialog? do
+      Scenic.Scene.put_child(scene, :due_date, :close)
+      Scenic.Scene.put_child(scene, :planned_date, :close)
+    end
+
     # An open held back for the text here came from a press that blurred
     # the field being typed in, whose `focus_lost` may land after this
     # snapshot: the keyboard goes back a moment later (QA B-168).
