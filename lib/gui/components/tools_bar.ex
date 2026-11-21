@@ -451,8 +451,8 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     state = %{scene.assigns.state | room_below: room}
 
     # The menubar's menus stop above the status bar too, and scroll: the
-    # Settings menu is ~600 px, and in a shorter window its last zones and
-    # "Save Settings as Default" were drawn past the bottom edge (QA B-312).
+    # Settings menu is ~600 px, and in a shorter window its last zones were
+    # drawn past the bottom edge (QA B-312).
     if room != old,
       do: Scenic.Scene.put_child(scene, :menu_bar, {:set_theme, menu_height(room)})
 
@@ -1459,16 +1459,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
             %Section{id: "settings_zone_section", label: "Time zone"},
             zone_row(:system, todos.time_zone)
           ] ++
-            Enum.map(Clock.zones(), &zone_row(&1, todos.time_zone)) ++
-            [
-              %Divider{id: "settings_save_divider"},
-              %Item{
-                id: "menu_save_settings",
-                label: "Save Settings as Default",
-                tooltip:
-                  "Make the settings you are looking at the ones every session starts with."
-              }
-            ]
+            Enum.map(Clock.zones(), &zone_row(&1, todos.time_zone))
       },
       # Help has no key: the user ruled that `?` must never open it (QA B-011).
       %{
@@ -1522,16 +1513,6 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       "list" -> ViewStore.show_list()
       "kanban" -> ViewStore.show_kanban()
       "calendar" -> ViewStore.show_calendar()
-    end
-  end
-
-  defp menu_action("save_settings", _state) do
-    case TodoStore.save_settings() do
-      {:ok, path} ->
-        ViewStore.show_status("Saved settings to #{path}")
-
-      {:error, reason} ->
-        ViewStore.show_status("Could not save settings: #{inspect(reason)}", :error)
     end
   end
 

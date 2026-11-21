@@ -175,24 +175,71 @@ defmodule TodoMe.MenubarSpex do
       end
     end
 
-    scenario "settings can be saved as the defaults" do
-      when_ "UTC is chosen and Save Settings as Default clicked", context do
+    scenario "a picked zone saves itself (T-96, Q-111 B a)" do
+      when_ "UTC is chosen from the Settings menu, and nothing else", context do
         AppReset.reset_view!()
+        File.rm(@settings_file)
         open_menu!("icon_menu_settings")
         click_row!("icon_menu_settings_tz:UTC")
         assert AppReset.wait_for_todos(fn todos -> todos.time_zone == "UTC" end)
-        open_menu!("icon_menu_settings")
-        click_row!("icon_menu_settings_menu_save_settings")
         {:ok, context}
       end
 
-      then_ "the settings file holds the zone and the status bar says so" do
-        assert AppReset.wait_for_text?("Saved settings")
-        assert File.read!(@settings_file) =~ ~s("time_zone": "UTC")
-        File.rm!(@settings_file)
+      then_ "the settings file already holds the zone, so a restart keeps it" do
+        assert wait_for_file(~s("time_zone": "UTC")),
+               "picking UTC did not save it: #{inspect(File.read(@settings_file))}"
+
+        :ok
+      end
+
+      then_ "the menu offers no Save Settings as Default" do
+        open_menu!("icon_menu_settings")
+        assert row_bounds("icon_menu_settings_tz:UTC"), "the Settings menu did not open"
+        refute row_bounds("icon_menu_settings_menu_save_settings"), "Save Settings is still a row"
+        refute AppReset.wait_for_text?("Save Settings as Default", 500)
+        Probes.click(600, 25)
+        Process.sleep(300)
+        File.rm(@settings_file)
         AppReset.reset_view!()
         :ok
       end
+    end
+
+    scenario "a zone that can't be saved is still applied, and the status bar says why" do
+      when_ "the settings file can't be written and Europe/Berlin is chosen", context do
+        AppReset.reset_view!()
+        original = Application.get_env(:todo_me, :settings_path)
+        # A path under a file: `mkdir_p` fails with :enotdir.
+        File.write!("/tmp/todome_test_settings_blocker", "")
+        Application.put_env(:todo_me, :settings_path, "/tmp/todome_test_settings_blocker/s.json")
+        open_menu!("icon_menu_settings")
+        click_row!("icon_menu_settings_tz:Europe/Berlin")
+        {:ok, Map.put(context, :original, original)}
+      end
+
+      then_ "the zone is Berlin and the error names the failed save", context do
+        assert AppReset.wait_for_todos(fn todos -> todos.time_zone == "Europe/Berlin" end),
+               "the zone was not applied when its save failed"
+
+        assert AppReset.wait_for_todos(fn todos ->
+                 is_binary(todos.last_error) and todos.last_error =~ "Could not save settings"
+               end),
+               "no error for the failed save: #{inspect(AppReset.todos().last_error)}"
+
+        Application.put_env(:todo_me, :settings_path, context.original)
+        File.rm("/tmp/todome_test_settings_blocker")
+        AppReset.reset_view!()
+        File.rm(@settings_file)
+        :ok
+      end
+    end
+  end
+
+  defp wait_for_file(text, tries \\ 20) do
+    cond do
+      match?({:ok, _}, File.read(@settings_file)) and File.read!(@settings_file) =~ text -> true
+      tries > 0 -> Process.sleep(150) && wait_for_file(text, tries - 1)
+      true -> false
     end
   end
 

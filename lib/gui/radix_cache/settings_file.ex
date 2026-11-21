@@ -2,10 +2,11 @@ defmodule TodoMe.RadixCache.SettingsFile do
   @moduledoc """
   The saved defaults: the settings TodoMe starts with.
 
-  Quillex's contract, copied: changing a setting changes THIS session and
-  nothing else, and **Settings → Save Settings as Default** is the deliberate
-  act that writes what is on screen to disk. Read on boot, written on
-  request.
+  A setting saves itself: picking a time zone applies it and writes it here
+  at once (Luke, Q-111 B a; shell spec §2, T-96). There is no "Save Settings
+  as Default" any more; it was Quillex's contract, and a picked zone was lost
+  at restart unless that item was found too. Read on boot, written on every
+  change.
 
   Lives at `~/.config/todome/settings.json` (or under `$XDG_CONFIG_HOME`);
   the test config points it somewhere disposable so a spex can never rewrite
