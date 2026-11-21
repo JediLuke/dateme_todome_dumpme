@@ -55,8 +55,8 @@ defmodule TodoMe.SpacedTagSearchSpex do
         AppReset.focus_field!(:search_field)
         Keyboard.type("tag:dee")
         Process.sleep(500)
-        # The popup sits under the bar (66..98); rows are 26px.
-        Probes.click(60, 100 + 15)
+        # The popup sits under the bar (10..42 since T-95 part 2); rows are 26px.
+        Probes.click(60, 44 + 15)
         {:ok, context}
       end
 
@@ -76,7 +76,7 @@ defmodule TodoMe.SpacedTagSearchSpex do
         Keyboard.chord(:key_backspace)
         Keyboard.type(~s(tag:"deep w))
         Process.sleep(500)
-        Probes.click(60, 100 + 15)
+        Probes.click(60, 44 + 15)
         {:ok, context}
       end
 
@@ -128,7 +128,7 @@ defmodule TodoMe.SpacedTagSearchSpex do
         AppReset.focus_field!(:search_field)
         Keyboard.type("tag:say")
         Process.sleep(500)
-        Probes.click(60, 100 + 15)
+        Probes.click(60, 44 + 15)
         {:ok, context}
       end
 

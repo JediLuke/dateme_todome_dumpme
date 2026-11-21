@@ -21,9 +21,9 @@ defmodule TodoMe.TagPopupScrollsSpex do
   @title "Many labels holder"
   @labels for n <- 1..12, do: "label-" <> String.pad_leading("#{n}", 2, "0")
   @bulk 40
-  # The popup sits 2 px under the bar (66..98); its rows are 26 px, and the
+  # The popup sits 2 px under the bar (10..42 since T-95 part 2); its rows are 26 px, and the
   # eighth, its last, is 7 rows below the first.
-  @first_row_y 100 + 15
+  @first_row_y 44 + 15
   @last_row_y @first_row_y + 7 * 26
   # Inside the popup's rows, and right of the popup on the list's first row.
   @popup_point [x: 200, y: 180]

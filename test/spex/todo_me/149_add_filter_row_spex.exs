@@ -13,10 +13,10 @@ defmodule TodoMe.AddFilterRowSpex do
   alias ScenicMcp.Probes
   alias TodoMe.TestHelpers.{AppReset, Keyboard}
 
-  # The popup sits 2 px under the bar (66..98); its rows are 26 px.
-  @first_row_y 100 + 15
-  # Inside the facet list's second row (128..152) and the list's first row.
-  @under_first_result_y 150
+  # The popup sits 2 px under the bar (10..42 since T-95 part 2); its rows are 26 px.
+  @first_row_y 44 + 15
+  # Inside the facet list's second row (72..96) and the list's first row.
+  @under_first_result_y 94
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)

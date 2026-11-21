@@ -76,8 +76,8 @@ defmodule TodoMe.BarPickThenPaneFieldSpex do
       when_ "the first suggestion is pressed, the subtask field 40 ms later, pears typed",
             context do
         {sx, sy} = context.subtask
-        # The popup sits under the bar (66..98): its first row is 26 px tall.
-        Probes.click(60, 100 + 13)
+        # The popup sits under the bar (10..42 since T-95 part 2): its first row is 26 px tall.
+        Probes.click(60, 44 + 13)
         Process.sleep(40)
         Probes.click(sx, sy)
         Process.sleep(600)
