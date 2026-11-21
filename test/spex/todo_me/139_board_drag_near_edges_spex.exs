@@ -9,7 +9,7 @@ defmodule TodoMe.BoardDragNearEdgesSpex do
   toolbar, crashed the board on the first move past the drag threshold:
   the pane restarted, the drag was lost, and the drop moved nothing.
 
-  A release outside the board (over the title bar, say) set the status of
+  A release outside the board (over the band, say) set the status of
   whichever column lay under the pointer's x: carrying a card off the board
   to give up on the drag moved it anyway (QA B-240).
 
@@ -98,7 +98,7 @@ defmodule TodoMe.BoardDragNearEdgesSpex do
       end
     end
 
-    scenario "carried off the board and let go over the title bar" do
+    scenario "carried off the board and let go over the band" do
       given_ "the board, and the in-progress card", context do
         AppReset.reset!()
         ViewStore.show_kanban()
@@ -110,7 +110,7 @@ defmodule TodoMe.BoardDragNearEdgesSpex do
         {:ok, Map.put(context, :uuid, todo.uuid)}
       end
 
-      when_ "it is dragged up and released over the title bar, above the Done column",
+      when_ "it is dragged up and released over the band, above the Done column",
             context do
         {width, top, _height} = board_geometry()
         x = width / 5 * 1.5
@@ -132,7 +132,7 @@ defmodule TodoMe.BoardDragNearEdgesSpex do
         todo = AppReset.todo!("Water the plants")
 
         assert todo.status == "in_progress",
-               "a release over the title bar set the card to #{inspect(todo.status)}"
+               "a release over the band set the card to #{inspect(todo.status)}"
 
         {:ok, context}
       end
