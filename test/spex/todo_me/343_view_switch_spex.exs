@@ -37,6 +37,29 @@ defmodule TodoMe.ViewSwitchSpex do
     assert AppReset.wait_for_text?(title), "the calendar's month (#{title}) never drew"
   end
 
+  # Who takes a press at `point` now: `{pid, id}` from the viewport's own hit
+  # test.
+  defp taker(point) do
+    {:ok, viewport} = Scenic.ViewPort.info(:main_viewport)
+
+    case Scenic.ViewPort.find_point(viewport, point) do
+      {:ok, pid, id} -> {pid, id}
+      _ -> nil
+    end
+  end
+
+  # The dialog's scrim is drawn over the band when Board's point is no longer
+  # Board's: the store says the dialog is up a moment before that (QA F-028).
+  defp scrim_over!(point) do
+    covered? =
+      Enum.any?(1..50, fn _ ->
+        match?({_, id} when id != :view_seg_kanban, taker(point)) or
+          (Process.sleep(50) && false)
+      end)
+
+    assert covered?, "the dialog's scrim never covered Board: #{inspect(taker(point))}"
+  end
+
   spex "The view switch",
     description: "each segment of the band's switch shows its view",
     tags: [:journey, :toolbar, :kanban, :calendar] do
@@ -73,13 +96,15 @@ defmodule TodoMe.ViewSwitchSpex do
       given_ "the list with New TODO open", context do
         AppReset.reset_view!()
         assert AppReset.wait_for_view(&(&1.mode == :list))
+        board = AppReset.element_point!(:view_seg_kanban)
         AppReset.press_element!(:new_todo)
         assert AppReset.wait_for_view(&(&1.dialog == :new_todo))
-        {:ok, context}
+        scrim_over!(board)
+        {:ok, Map.put(context, :board, board)}
       end
 
       when_ "the point where Board is drawn is pressed", context do
-        {x, y} = AppReset.element_point!(:view_seg_kanban)
+        {x, y} = context.board
         Probes.click(x, y)
         Process.sleep(600)
         {:ok, context}
@@ -88,6 +113,46 @@ defmodule TodoMe.ViewSwitchSpex do
       then_ "the list is still the view" do
         view = AppReset.view()
         assert view.mode == :list, "the press reached the band: #{inspect(view.mode)}"
+        Keyboard.chord(:key_esc)
+        assert AppReset.wait_for_view(&(&1.dialog == nil or &1.dialog == :confirm_discard))
+        :ok
+      end
+    end
+
+    # The gap QA F-028 found under load: the store says New TODO is up, the
+    # scrim is not drawn yet, and a press reaches Board. A machine's timing
+    # can't be ordered, so the press is delivered to the band exactly as the
+    # viewport delivers it there (`Scenic.ViewPort`'s `{:_input, …}` to the
+    # pid its hit test found on Board before the dialog), after the store
+    # has the dialog. Nothing in the band answers under a dialog.
+    scenario "a press on Board that arrives before the scrim is drawn does nothing" do
+      given_ "the list, Board's taker known, then New TODO up", context do
+        AppReset.reset_view!()
+        assert AppReset.wait_for_view(&(&1.mode == :list))
+        {x, y} = board = AppReset.element_point!(:view_seg_kanban)
+        assert {band, :view_seg_kanban} = taker(board), "Board is not what takes its press"
+        Keyboard.type("n")
+        assert AppReset.wait_for_view(&(&1.dialog == :new_todo))
+        {:ok, Map.merge(context, %{band: band, at: {x, y}})}
+      end
+
+      when_ "the band gets a press on Board", context do
+        {x, y} = context.at
+        press = {:btn_left, 1, [], {x, y}}
+
+        send(
+          context.band,
+          {:_input, {:cursor_button, press}, {:cursor_button, press}, :view_seg_kanban}
+        )
+
+        Process.sleep(600)
+        {:ok, context}
+      end
+
+      then_ "the list is still the view, and New TODO still up" do
+        view = AppReset.view()
+        assert view.mode == :list, "a press in the gap switched the view: #{inspect(view.mode)}"
+        assert view.dialog == :new_todo, "the dialog went: #{inspect(view.dialog)}"
         Keyboard.chord(:key_esc)
         assert AppReset.wait_for_view(&(&1.dialog == nil or &1.dialog == :confirm_discard))
         :ok
