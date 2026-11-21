@@ -137,6 +137,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       view: view,
       open_dropdown: nil,
       hover: nil,
+      # The view segment under the pointer, drawn `text` while off (shell
+      # spec §3), or nil.
+      seg_hover: nil,
       # What the search field holds RIGHT NOW — the snapshot's `search` lags
       # a cast round-trip, and suggestions must track keystrokes.
       bar_text: todos.search,
@@ -197,6 +200,11 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
     Scenic.PubSub.subscribe(Sources.todos())
     Scenic.PubSub.subscribe(Sources.view())
+    # Requested, not positional, so the bar hears the pointer leave a
+    # segment for anywhere, the list included. Only `:cursor_pos`: the
+    # shapes carry `input: [:cursor_button]`, so requesting presses too
+    # would deliver every click twice.
+    :ok = request_input(scene, [:cursor_pos])
     {:ok, scene}
   end
 
@@ -742,7 +750,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     )
     |> Dropdown.draw_control(dropdown_opts(state, :filter_select))
     |> Dropdown.draw_control(dropdown_opts(state, :sort_select))
-    |> draw_view_switch(state.view.mode, at, y, height)
+    |> draw_view_switch(state.view.mode, state.seg_hover, at, y, height)
     # The band's primary button (shell spec §2 item 5). Its 140 width and
     # 32 height stay until the type scale lands (T-53, shell spec §7 item 9).
     |> Button.draw(
@@ -1323,6 +1331,20 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       else: {:noreply, rerender(scene, %{state | suggest_top: top})}
   end
 
+  # Hover on a view segment (shell spec §3, §7 item 10). Under a dialog's
+  # scrim nothing in the band hovers, as a press there does nothing.
+  def handle_input(
+        {:cursor_pos, coords},
+        _context,
+        %{assigns: %{state: %{open_dropdown: nil} = state}} = scene
+      ) do
+    hover = if Map.get(state.view, :dialog) == nil, do: view_segment_at(state, coords)
+
+    if hover == state.seg_hover,
+      do: {:noreply, scene},
+      else: {:noreply, rerender(scene, %{state | seg_hover: hover})}
+  end
+
   def handle_input(_input, _context, scene), do: {:noreply, scene}
 
   # The wheel is captured with the pointer and dropped by the catch-all: no
@@ -1342,7 +1364,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
     scene
     |> assign(list_from_search?: from_search?)
-    |> rerender(%{state | open_dropdown: id, hover: nil})
+    |> rerender(%{state | open_dropdown: id, hover: nil, seg_hover: nil})
   end
 
   # Every way a toolbar list closes comes through here, so the root hears it
@@ -1654,8 +1676,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   end
 
   # The track, then one shape per segment carrying its own id and input (a
-  # group is never hit-tested), the lit one filled `card`.
-  defp draw_view_switch(graph, current, at, y, height) do
+  # group is never hit-tested), the lit one filled `card`. An off segment
+  # under the pointer draws its label `text`, as the lit one does.
+  defp draw_view_switch(graph, current, hover, at, y, height) do
     inset = @segment_inset
     seg_h = height - inset * 2
     size = Theme.font_size(:label)
@@ -1679,7 +1702,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       |> Scenic.Primitives.text(label,
         font: Theme.font_name(),
         font_size: size,
-        fill: Theme.color(if(on?, do: :text, else: :text_muted)),
+        fill: Theme.color(if(on? or mode == hover, do: :text, else: :text_muted)),
         text_align: :center,
         translate: {x + width / 2, y + height / 2 + size * 0.36}
       )
