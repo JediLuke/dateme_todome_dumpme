@@ -65,7 +65,7 @@ defmodule TodoMe.HeldJKeepsUpAtScaleSpex do
         # A precondition, not what is timed: the press waits for the first
         # row to be drawn under it (T-79; a busy machine drew 1,009 rows late).
         first = Enum.at(TodoStore.sync().visible, 0)
-        AppReset.open_row_at!(first, {400, 140}, "282 (the first row)")
+        AppReset.open_row_at!(first, {400, 84}, "282 (the first row)")
         Process.sleep(1_500)
         {:ok, context}
       end
