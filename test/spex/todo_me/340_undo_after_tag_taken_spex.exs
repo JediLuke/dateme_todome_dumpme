@@ -110,6 +110,14 @@ defmodule TodoMe.UndoAfterTagTakenSpex do
         Keyboard.type("wo")
         Process.sleep(200)
         undo(4)
+
+        # Save once the field shows what a person would see before pressing
+        # it: no "wo", no "w", no "+ new tag" row for them (T-132). If a
+        # fragment is stored after this, the app wrote what it did not show.
+        assert AppReset.wait_for_text_count?("wo", 0) and AppReset.wait_for_text_count?("w", 0) and
+                 AppReset.wait_for_no_text?("new tag"),
+               "the Tags field still shows a fragment after Ctrl+Z ×4"
+
         Probes.click_element("save_todo")
         {:ok, Map.put(context, :uuid, todo.uuid)}
       end
