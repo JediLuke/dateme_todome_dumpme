@@ -101,10 +101,10 @@ defmodule TodoMe.DialogOverEditorSpex do
         Keyboard.chord(:key_end)
         Keyboard.type(" DRAFT")
         Process.sleep(300)
-        Probes.click_element("icon_menu_todo")
-        assert AppReset.wait_for_text?("Complete / reopen"), "the TODO menu did not open"
+        press_dots!()
+        assert AppReset.wait_for_text?("Mark done"), "the one menu did not open"
         Keyboard.chord(:key_esc)
-        assert AppReset.wait_for_no_text?("Complete / reopen"), "Esc did not close the menu"
+        assert AppReset.wait_for_no_text?("Mark done"), "Esc did not close the menu"
         Process.sleep(400)
         Keyboard.type("Z")
         Process.sleep(300)
@@ -197,10 +197,10 @@ defmodule TodoMe.DialogOverEditorSpex do
     scenario "TODO menu from the description, then Esc" do
       when_ "the description is typed in, the TODO menu opened and Esc pressed", context do
         type_description_draft!("Old idea")
-        Probes.click_element("icon_menu_todo")
-        assert AppReset.wait_for_text?("Delete TODO"), "the TODO menu did not open"
+        press_dots!()
+        assert AppReset.wait_for_text?("Delete…"), "the one menu did not open"
         Keyboard.chord(:key_esc)
-        assert AppReset.wait_for_no_text?("Delete TODO"), "Esc did not close the menu"
+        assert AppReset.wait_for_no_text?("Delete…"), "Esc did not close the menu"
         Process.sleep(400)
         Keyboard.type("Y")
         Process.sleep(300)
@@ -281,9 +281,11 @@ defmodule TodoMe.DialogOverEditorSpex do
     Keyboard.chord(:key_end)
     Keyboard.type(" DRAFT")
     Process.sleep(300)
-    Probes.click_element("icon_menu_todo")
+    press_dots!()
     Process.sleep(400)
-    click_row!("icon_menu_todo_menu_delete_todo")
+    {x, y} = AppReset.element_point!({:main_menu_row, :delete_todo})
+    Probes.click(x, y)
+    Process.sleep(500)
     assert AppReset.wait_for_view(fn view -> view.dialog == :confirm_delete end)
     assert AppReset.view().editing?, "the delete confirm closed the editor"
     Process.sleep(400)
@@ -301,38 +303,9 @@ defmodule TodoMe.DialogOverEditorSpex do
              )
   end
 
-  # Menu rows register under string ids with screen bounds; click the centre.
-  defp click_row!(row_id, tries \\ 10) do
-    case row_bounds(row_id) do
-      %{left: x, top: y, width: w, height: h} ->
-        Probes.click(x + w / 2, y + h / 2)
-        Process.sleep(500)
-
-      nil when tries > 0 ->
-        Process.sleep(150)
-        click_row!(row_id, tries - 1)
-
-      nil ->
-        raise "menu row #{inspect(row_id)} is not registered — is its menu open?"
-    end
-  end
-
-  defp row_bounds(row_id) do
-    {:ok, %{elements: elements}} = ScenicMcp.Tools.find_clickable_elements(%{})
-
-    Enum.find_value(elements, fn element ->
-      id = Map.get(element, "raw_id") || Map.get(element, :raw_id)
-
-      if to_string(id) == row_id do
-        bounds = Map.get(element, "bounds") || Map.get(element, :bounds)
-
-        %{
-          left: Map.get(bounds, "left") || Map.get(bounds, :left),
-          top: Map.get(bounds, "top") || Map.get(bounds, :top),
-          width: Map.get(bounds, "width") || Map.get(bounds, :width),
-          height: Map.get(bounds, "height") || Map.get(bounds, :height)
-        }
-      end
-    end)
+  # The one menu opens from the three dots (T-97).
+  defp press_dots! do
+    {x, y} = AppReset.element_point!(:main_menu_button)
+    Probes.click(x, y)
   end
 end

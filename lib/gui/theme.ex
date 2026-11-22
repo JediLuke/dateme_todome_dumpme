@@ -122,6 +122,9 @@ defmodule TodoMe.GUI.Theme do
 
   def color(:text), do: {235, 236, 242}
   def color(:text_muted), do: {150, 152, 165}
+  # A disabled menu row's label and key (DESIGN.md `text_faint`, Night
+  # `#8a8e9e`; T-97). T-53 brings the rest of that palette.
+  def color(:text_faint), do: {138, 142, 158}
   def color(:text_inverse), do: {24, 25, 32}
   def color(:border), do: {66, 69, 84}
 

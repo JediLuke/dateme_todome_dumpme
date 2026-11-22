@@ -3,15 +3,15 @@ defmodule TodoMe.TodoMenuEnabledSpex do
   QA B-042 (shift 20261014-103001): with no TODO under the cursor (a search
   that matches nothing), the TODO menu's Open, Edit, Complete and Delete
   rows looked exactly as live as New TODO, and a click on one closed the
-  menu and did nothing at all.
+  menu and did nothing at all. Since T-97 those rows are in the one menu
+  behind the band's three dots, `:main_menu_button`.
 
   Greyed is a pixel fact, so it is read from a screenshot: the row label's
-  brightest pixel, against New TODO's in the same menu. The search is typed
-  with real keys; the rows are clicked by their registered bounds.
+  brightest pixel, against Keyboard shortcuts' in the same menu (always
+  live). The search is typed with real keys; the rows are pressed by id.
   """
   use SexySpex
 
-  alias ScenicMcp.Probes
   alias TodoMe.TestHelpers.{AppReset, Keyboard, Png}
 
   @shot "/tmp/todome_spex_82_menu.png"
@@ -23,7 +23,7 @@ defmodule TodoMe.TodoMenuEnabledSpex do
     :ok
   end
 
-  spex "The TODO menu with nothing under the cursor",
+  spex "The one menu with nothing under the cursor",
     description: "rows that would do nothing are greyed and inert, and come back with a cursor",
     tags: [:menubar, :cursor] do
     scenario "a search that matches nothing" do
@@ -49,25 +49,26 @@ defmodule TodoMe.TodoMenuEnabledSpex do
         {:ok, context}
       end
 
-      then_ "Open, Edit, Complete and Delete are grey; New TODO is not", context do
+      then_ "Open, Edit, Mark done and Delete are grey; Keyboard shortcuts is not", context do
         TodoMe.TestHelpers.Screenshot.take!(@shot, 400)
-        new_todo = brightest(@shot, row_bounds!("icon_menu_todo_menu_new_todo"))
+        live = brightest(@shot, row_bounds!(:help))
 
-        for row <- ~w(open_details edit_todo toggle_complete delete_todo) do
-          bright = brightest(@shot, row_bounds!("icon_menu_todo_menu_" <> row))
+        for row <- [:open_details, :edit_todo, :toggle_complete, :delete_todo] do
+          bright = brightest(@shot, row_bounds!(row))
 
-          assert bright <= 130 and new_todo >= 160,
-                 "#{row} is drawn as bright as a live row (#{bright}; New TODO #{new_todo})"
+          assert bright <= 175 and live >= 210,
+                 "#{row} is drawn as bright as a live row (#{bright}; Keyboard shortcuts #{live})"
         end
 
         {:ok, context}
       end
 
-      and_ "a click on Open TODO opens nothing", context do
-        click_row!("icon_menu_todo_menu_open_details")
+      and_ "a press on Open opens nothing, and the menu stays", context do
+        click_row!(:open_details)
         Process.sleep(300)
         view = AppReset.view()
-        assert view.selected_uuid == nil and view.dialog == nil, "Open TODO did something"
+        assert view.selected_uuid == nil and view.dialog == nil, "Open did something"
+        assert row_bounds!(:open_details), "a grey row closed the menu"
         AppReset.dismiss_overlays()
         {:ok, context}
       end
@@ -88,18 +89,18 @@ defmodule TodoMe.TodoMenuEnabledSpex do
         {:ok, Map.put(context, :cursor, AppReset.todos().cursor)}
       end
 
-      when_ "Open TODO is chosen from the TODO menu", context do
+      when_ "Open is chosen from the one menu", context do
         open_todo_menu!()
         TodoMe.TestHelpers.Screenshot.take!(@shot, 400)
-        bright = brightest(@shot, row_bounds!("icon_menu_todo_menu_open_details"))
-        assert bright >= 160, "Open TODO is still grey (#{bright}) with a cursor"
-        click_row!("icon_menu_todo_menu_open_details")
+        bright = brightest(@shot, row_bounds!(:open_details))
+        assert bright >= 210, "Open is still grey (#{bright}) with a cursor"
+        click_row!(:open_details)
         {:ok, context}
       end
 
       then_ "the TODO under the cursor opens", context do
         assert AppReset.wait_for_view(fn view -> view.selected_uuid == context.cursor end),
-               "Open TODO didn't open the cursor's TODO"
+               "Open didn't open the cursor's TODO"
 
         AppReset.reset_view!()
         {:ok, context}
@@ -108,39 +109,19 @@ defmodule TodoMe.TodoMenuEnabledSpex do
   end
 
   defp open_todo_menu! do
-    Probes.click_element("icon_menu_todo")
+    AppReset.press_element!(:main_menu_button)
     Process.sleep(400)
-    row_bounds!("icon_menu_todo_menu_open_details")
+    row_bounds!(:open_details)
   end
 
-  defp click_row!(row_id) do
-    %{left: x, top: y, width: w, height: h} = row_bounds!(row_id)
-    Probes.click(x + w / 2, y + h / 2)
+  defp click_row!(row) do
+    AppReset.press_element!({:main_menu_row, row})
     Process.sleep(300)
   end
 
-  defp row_bounds!(row_id, tries \\ 10) do
-    {:ok, %{elements: elements}} = ScenicMcp.Tools.find_clickable_elements(%{})
-
-    found =
-      Enum.find_value(elements, fn element ->
-        id = Map.get(element, "raw_id") || Map.get(element, :raw_id)
-        if to_string(id) == row_id, do: Map.get(element, "bounds") || Map.get(element, :bounds)
-      end)
-
-    cond do
-      found ->
-        Map.new(~w(left top width height)a, fn key ->
-          {key, round(Map.get(found, to_string(key)) || Map.get(found, key))}
-        end)
-
-      tries > 0 ->
-        Process.sleep(150)
-        row_bounds!(row_id, tries - 1)
-
-      true ->
-        raise "menu row #{inspect(row_id)} is not registered — is its menu open?"
-    end
+  defp row_bounds!(row) do
+    {left, top, width, height} = AppReset.element_rect!({:main_menu_row, row})
+    %{left: round(left), top: round(top), width: round(width), height: round(height)}
   end
 
   # The brightest channel in the label's half of the row: the shortcut on the

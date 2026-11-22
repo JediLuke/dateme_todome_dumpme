@@ -1,6 +1,7 @@
 defmodule TodoMe.WheelOverOpenListSpex do
   @moduledoc """
-  An open toolbar list (Filter) or menubar menu (TODO) owns the pointer:
+  An open toolbar list (Filter) or menubar menu, or the one menu behind the
+  three dots (T-97), owns the pointer:
   the wheel turned over it leaves the TODO list behind it where it was.
 
   From QA B-278 (shift 20261016-113001): the toolbar captured the press,
@@ -12,7 +13,6 @@ defmodule TodoMe.WheelOverOpenListSpex do
   """
   use SexySpex
 
-  alias ScenicMcp.Probes
   alias TodoMe.TestHelpers.{AppReset, Keyboard, MemexSeeder}
 
   @bulk 40
@@ -49,15 +49,15 @@ defmodule TodoMe.WheelOverOpenListSpex do
       end
     end
 
-    scenario "the wheel over the open TODO menu moves no row" do
-      when_ "the TODO menu is opened by mouse and the wheel turns over its rows", context do
+    scenario "the wheel over the open one menu moves no row" do
+      when_ "the one menu is opened by mouse and the wheel turns over its rows", context do
         AppReset.reset_view!()
         before = AppReset.row_owner_at(@probe_point)
         AppReset.reset_view!()
 
-        Probes.click_element("icon_menu_todo")
-        %{left: x, top: y, width: w, height: h} = row_bounds!("icon_menu_todo_menu_edit_todo")
-        AppReset.scroll_list(-10, x: round(x + w / 2), y: round(y + h / 2))
+        AppReset.press_element!(:main_menu_button)
+        {x, y} = AppReset.element_point!({:main_menu_row, :edit_todo})
+        AppReset.scroll_list(-10, x: round(x), y: round(y))
 
         Keyboard.chord(:key_esc)
         Process.sleep(300)
@@ -65,7 +65,7 @@ defmodule TodoMe.WheelOverOpenListSpex do
       end
 
       then_ "the same row is under the probe point", context do
-        assert_same_row!(context.before, "the open TODO menu")
+        assert_same_row!(context.before, "the open one menu")
         {:ok, context}
       end
     end
@@ -79,29 +79,5 @@ defmodule TodoMe.WheelOverOpenListSpex do
     assert owner == before,
            "the wheel over #{over} scrolled the list behind it: " <>
              "#{inspect(todo && todo.title)} is now where the first row was"
-  end
-
-  defp row_bounds!(row_id, tries \\ 20) do
-    {:ok, %{elements: elements}} = ScenicMcp.Tools.find_clickable_elements(%{})
-
-    found =
-      Enum.find_value(elements, fn element ->
-        id = Map.get(element, "raw_id") || Map.get(element, :raw_id)
-        if to_string(id) == row_id, do: Map.get(element, "bounds") || Map.get(element, :bounds)
-      end)
-
-    cond do
-      found ->
-        Map.new(~w(left top width height)a, fn key ->
-          {key, Map.get(found, to_string(key)) || Map.get(found, key)}
-        end)
-
-      tries > 0 ->
-        Process.sleep(50)
-        row_bounds!(row_id, tries - 1)
-
-      true ->
-        raise "the TODO menu never showed #{row_id}"
-    end
   end
 end

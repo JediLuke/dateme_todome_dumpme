@@ -111,40 +111,16 @@ defmodule TodoMe.QuitQuestionClosesPopupsSpex do
     assert quits() == []
   end
 
-  defp row_bounds!(row_id, tries \\ 10) do
-    {:ok, %{elements: elements}} = ScenicMcp.Tools.find_clickable_elements(%{})
-
-    found =
-      Enum.find_value(elements, fn element ->
-        id = Map.get(element, "raw_id") || Map.get(element, :raw_id)
-        if to_string(id) == row_id, do: Map.get(element, "bounds") || Map.get(element, :bounds)
-      end)
-
-    cond do
-      found ->
-        Map.new(~w(left top width height)a, fn key ->
-          {key, Map.get(found, to_string(key)) || Map.get(found, key)}
-        end)
-
-      tries > 0 ->
-        Process.sleep(150)
-        row_bounds!(row_id, tries - 1)
-
-      true ->
-        flunk("menu row #{inspect(row_id)} is not registered: is its menu open?")
-    end
-  end
-
-  spex "Quit TodoMe? closes a menubar menu under it",
-    description: "the TODO menu's Delete row, pressed through the question",
+  spex "Quit TodoMe? closes the one menu under it",
+    description: "the one menu's Delete row, pressed through the question",
     tags: [:shell, :close, :menubar] do
-    scenario "the TODO menu's Delete row, pressed through the question, does nothing" do
-      given_ "a half-typed subtask and the TODO menu open", context do
+    scenario "the one menu's Delete row, pressed through the question, does nothing" do
+      given_ "a half-typed subtask and the one menu open", context do
         todo = half_typed_subtask!()
-        Probes.click_element("icon_menu_todo")
+        AppReset.press_element!(:main_menu_button)
         Process.sleep(400)
-        %{left: x, top: y, width: w, height: h} = row_bounds!("icon_menu_todo_menu_delete_todo")
-        {:ok, Map.merge(context, %{todo: todo, row: {x + w / 2, y + h / 2}})}
+        row = AppReset.element_point!({:main_menu_row, :delete_todo})
+        {:ok, Map.merge(context, %{todo: todo, row: row})}
       end
 
       when_ "the window is closed and the Delete row's place is pressed", context do

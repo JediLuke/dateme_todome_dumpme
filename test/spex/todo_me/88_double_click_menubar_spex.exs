@@ -22,7 +22,7 @@ defmodule TodoMe.DoubleClickMenubarSpex do
   spex "A double-clicked menubar icon is one click",
     description: "the second press does not close the menu the first opened",
     tags: [:menubar, :mouse] do
-    scenario "the TODO menu stays open and its rows work" do
+    scenario "the one menu stays open and its rows work" do
       given_ "the bare list", context do
         AppReset.reset!()
         AppReset.reset_view!()
@@ -30,19 +30,23 @@ defmodule TodoMe.DoubleClickMenubarSpex do
         {:ok, context}
       end
 
-      when_ "the TODO icon is double-clicked", context do
-        double_click_icon!("icon_menu_todo")
+      when_ "the three dots are double-clicked", context do
+        {x, y} = AppReset.element_point!(:main_menu_button)
+        Probes.click(x, y)
+        Process.sleep(60)
+        Probes.click(x, y)
         Process.sleep(600)
         {:ok, context}
       end
 
-      and_ "its New TODO row is clicked", context do
-        click_row!("icon_menu_todo_menu_new_todo")
+      and_ "its Keyboard shortcuts row is clicked", context do
+        {x, y} = AppReset.element_point!({:main_menu_row, :help})
+        Probes.click(x, y)
         {:ok, context}
       end
 
-      then_ "the New TODO dialog opens", context do
-        assert AppReset.wait_for_view(&(&1.dialog == :new_todo)),
+      then_ "the shortcuts open", context do
+        assert AppReset.wait_for_view(&(&1.dialog == :help)),
                "the menu was not open to take the row's click: " <>
                  inspect(Map.take(AppReset.view(), [:dialog, :focus, :selected_uuid]))
 

@@ -36,12 +36,12 @@ defmodule TodoMe.MenuGivesSearchBackSpex do
         {:ok, context}
       end
 
-      when_ "the TODO menu is opened by mouse and shut with Esc, and e is typed", context do
-        Probes.click_element("icon_menu_todo")
-        assert AppReset.wait_for_text?("Complete / reopen"), "the TODO menu did not open"
+      when_ "the one menu is opened by mouse and shut with Esc, and e is typed", context do
+        AppReset.press_element!(:main_menu_button)
+        assert AppReset.wait_for_text?("Mark done"), "the one menu did not open"
         Process.sleep(200)
         Keyboard.chord(:key_esc)
-        assert AppReset.wait_for_no_text?("Complete / reopen"), "Esc left the menu open"
+        assert AppReset.wait_for_no_text?("Mark done"), "Esc left the menu open"
         Process.sleep(200)
         Keyboard.type("e")
         {:ok, context}
