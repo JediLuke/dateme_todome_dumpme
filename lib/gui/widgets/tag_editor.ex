@@ -61,15 +61,47 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
     end
   end
 
-  @doc "The labels on offer: none while the band is closed."
+  @doc """
+  The labels on offer: none while the band is closed. Typed text that names
+  no label yet comes last, drawn as "+ new tag #…" (`new_label/2`), so a
+  mouse user sees it will be kept and can press it (T-101).
+  """
   def suggestions(%{tag_query: nil}, _tags), do: []
 
-  def suggestions(%{tag_query: query}, tags) do
+  def suggestions(%{tag_query: query} = state, tags) do
     needle = String.downcase(String.trim(query))
 
-    vocabulary()
-    |> Enum.reject(&(&1 in tags))
-    |> Enum.filter(&(needle == "" or String.contains?(String.downcase(&1), needle)))
+    matches =
+      vocabulary()
+      |> Enum.reject(&(&1 in tags))
+      |> Enum.filter(&(needle == "" or String.contains?(String.downcase(&1), needle)))
+
+    case new_label(state, tags) do
+      nil -> matches
+      label -> matches ++ [label]
+    end
+  end
+
+  @doc """
+  The typed text as `add/2` would keep it, when it is no label on any TODO
+  (in any spelling) and not already chosen; else nil. The band offers it as
+  a new tag (T-101).
+  """
+  def new_label(%{tag_query: nil}, _tags), do: nil
+
+  def new_label(%{tag_query: query}, tags) do
+    with {:added, added} when added != tags <- add(tags, query),
+         label = List.last(added),
+         false <- known?(label, tags) do
+      label
+    else
+      _blank_chosen_or_known -> nil
+    end
+  end
+
+  defp known?(label, tags) do
+    folded = String.downcase(label)
+    Enum.any?(vocabulary() ++ tags, &(String.downcase(&1) == folded))
   end
 
   @doc """
@@ -156,11 +188,12 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
 
   defp scroll_to_highlight(state, tags, geometry, index) do
     labels = suggestions(state, tags)
-    {_tag, _x, _w, row} = labels |> chip_rows(geometry.width - 12) |> Enum.at(index)
+    new = new_label(state, tags)
+    {_tag, _x, _w, row} = labels |> chip_rows(geometry.width - 12, new) |> Enum.at(index)
     top = row * @chip_row
     bottom = top + @chip_h + 12
     band_h = band_h(geometry, tags)
-    max_offset = max(band_content_height(labels, geometry) - band_h, 0)
+    max_offset = max(band_content_height(labels, geometry, new) - band_h, 0)
 
     cond do
       top < state.tag_scroll -> top
@@ -183,7 +216,7 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
         py <= top + band_h
 
     if over? do
-      max_offset = max(band_content_height(labels, geometry) - band_h, 0)
+      max_offset = max(band_content_height(labels, geometry, new_label(state, tags)) - band_h, 0)
       offset = state.tag_scroll - dy * @chip_row
       clamped = offset |> max(0) |> min(max_offset)
       if clamped == state.tag_scroll, do: nil, else: clamped
@@ -288,7 +321,8 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
         graph
 
       labels ->
-        rows = chip_rows(labels, geometry.width - 12)
+        new = new_label(state, tags)
+        rows = chip_rows(labels, geometry.width - 12, new)
         top = y + band_dy(geometry, tags)
         band_h = band_h(geometry, tags)
 
@@ -320,7 +354,7 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
                 input: [:cursor_button],
                 translate: {6 + cx, cy - state.tag_scroll}
               )
-              |> Scenic.Primitives.text(fit(tag, cw - 16, geometry.width - 12),
+              |> Scenic.Primitives.text(fit(bubble_text(tag, new), cw - 16, geometry.width - 12),
                 font: Theme.font_name(),
                 font_size: Theme.font_size(:small),
                 fill: Theme.color(:text),
@@ -384,16 +418,20 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
   # A bubble may be as wide as the band: the 150px cap is for the chosen
   # chips beside the field, and in the band it cut two labels sharing a long
   # prefix to the same bubble (QA B-216).
-  defp chip_rows(tags, max_w) do
+  defp chip_rows(tags, max_w, new) do
     tags
     |> Enum.reduce({[], 0, 0}, fn tag, {acc, cx, row} ->
-      cw = band_chip_width(tag, max_w)
+      cw = band_chip_width(bubble_text(tag, new), max_w)
       {cx, row} = if cx > 0 and cx + cw > max_w, do: {0, row + 1}, else: {cx, row}
       {[{tag, cx, cw, row} | acc], cx + cw + 6, row}
     end)
     |> elem(0)
     |> Enum.reverse()
   end
+
+  # The band's bubble for the typed text that is no label yet (T-101).
+  defp bubble_text(tag, tag), do: "+ new tag #" <> tag
+  defp bubble_text(tag, _new), do: tag
 
   defp chip_width(tag, cap), do: min(String.length(tag) * 8 + 22, cap)
 
@@ -432,8 +470,8 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
     end
   end
 
-  defp band_content_height(labels, geometry) do
-    case chip_rows(labels, geometry.width - 12) do
+  defp band_content_height(labels, geometry, new) do
+    case chip_rows(labels, geometry.width - 12, new) do
       [] -> 0
       rows -> (rows |> List.last() |> elem(3)) * @chip_row + @chip_row + 6
     end

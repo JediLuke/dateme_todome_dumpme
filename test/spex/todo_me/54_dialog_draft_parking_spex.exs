@@ -59,6 +59,16 @@ defmodule TodoMe.DialogDraftParkingSpex do
       end
 
       when_ "Esc closes it, n reopens it, a click outside closes it, n again", context do
+        # The half-typed tag is no label yet, so the band under Tags offers
+        # it as new (T-101): the first Esc hides the band, as with any open
+        # list (B-139), and the dialog stays.
+        assert AppReset.wait_for_text?("+ new tag #half"), "the band offers no new tag"
+        Keyboard.chord(:key_esc)
+        Process.sleep(300)
+
+        assert AppReset.view().dialog == :new_todo,
+               "the first Esc closed the dialog, not the band"
+
         Keyboard.chord(:key_esc)
         assert_closed!("Esc")
         open_dialog!()
