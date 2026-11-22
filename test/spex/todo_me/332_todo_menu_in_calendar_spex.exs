@@ -106,11 +106,14 @@ defmodule TodoMe.TodoMenuInCalendarSpex do
     AppReset.element_rect!({:main_menu_row, :open_details})
   end
 
-  # The band's bare right end, right of the menubar's last icon (the title
-  # bar it used to press went in T-95 part 2): nothing there takes a press,
-  # so it only shuts the menu.
+  # The band's bare stretch between the view switch and + New TODO, found
+  # from their bounds (T-97 2b-2c put + New TODO where a fixed (1580, 26)
+  # used to be bare): nothing there takes a press, so it only shuts the
+  # menu.
   defp shut_menu do
-    Probes.click(1580, 26)
+    {seg_left, seg_top, seg_width, seg_height} = AppReset.element_rect!(:view_seg_calendar)
+    {new_left, _top, _width, _height} = AppReset.element_rect!(:new_todo)
+    Probes.click((seg_left + seg_width + new_left) / 2, seg_top + seg_height / 2)
     Process.sleep(300)
   end
 

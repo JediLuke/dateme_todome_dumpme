@@ -2,7 +2,8 @@ defmodule TodoMe.MainMenuGreyRowAndScrimSpex do
   @moduledoc """
   The one menu behind the three dots (T-97 part 1a): a grey row is never
   lit under the pointer, while a live one is, and under a dialog's scrim a
-  press on the dots opens nothing.
+  press on the dots opens nothing. Like any press on New TODO's scrim it
+  closes the dialog and parks the draft (shell spec §4, U-154; Q-006).
 
   T-42 (DESIGN.md "Menu"): a row that would do nothing is drawn
   `text_faint`, takes no hover fill and ignores its press, so it never
@@ -13,7 +14,9 @@ defmodule TodoMe.MainMenuGreyRowAndScrimSpex do
   use SexySpex
 
   alias ScenicMcp.Probes
-  alias TodoMe.TestHelpers.{AppReset, Screenshot}
+  alias TodoMe.TestHelpers.{AppReset, Keyboard, Screenshot}
+
+  @draft "Parked under the dots"
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -80,8 +83,8 @@ defmodule TodoMe.MainMenuGreyRowAndScrimSpex do
       end
     end
 
-    scenario "under New TODO's scrim the dots open nothing" do
-      given_ "the New TODO dialog is open", context do
+    scenario "under New TODO's scrim the dots open nothing and park the draft" do
+      given_ "the New TODO dialog is open with a typed title", context do
         AppReset.reset!()
         AppReset.reset_view!()
         Process.sleep(300)
@@ -91,6 +94,12 @@ defmodule TodoMe.MainMenuGreyRowAndScrimSpex do
                "the press on New TODO did not open its dialog"
 
         Process.sleep(400)
+        Keyboard.type(@draft)
+        assert AppReset.wait_for_text?(@draft), "the dialog's title did not take the typing"
+        # Past the dialog's opening-press guard (500 ms after it opens, a
+        # scrim press is taken for the opening double-click and ignored):
+        # this press must be read as the press it is.
+        Process.sleep(700)
         {:ok, context}
       end
 
@@ -101,13 +110,36 @@ defmodule TodoMe.MainMenuGreyRowAndScrimSpex do
         {:ok, context}
       end
 
-      then_ "no menu opened and the dialog is still up", context do
+      then_ "no menu opened, and the dialog closed as any scrim press closes it", context do
         refute AppReset.wait_for_text?("Keyboard shortcuts", 300),
                "the dots opened the one menu under the New TODO dialog"
 
-        assert AppReset.view().dialog == :new_todo,
-               "the press on the dots closed the dialog: #{inspect(AppReset.view().dialog)}"
+        assert AppReset.wait_for_view(&(&1.dialog == nil)),
+               "the press on the dots left the dialog up: #{inspect(AppReset.view().dialog)}"
 
+        refute Enum.any?(AppReset.todos().all, &(&1.title == @draft)),
+               "the press on the dots created the draft"
+
+        {:ok, context}
+      end
+
+      then_ "the draft was parked: New TODO brings it back and Create writes it", context do
+        Process.sleep(300)
+        AppReset.click_element_at!(:new_todo)
+
+        assert AppReset.wait_for_view(&(&1.dialog == :new_todo)),
+               "the second press on New TODO did not open its dialog"
+
+        Process.sleep(500)
+        Probes.click_element("create_todo")
+
+        assert AppReset.wait_for_todos(fn todos ->
+                 Enum.any?(todos.all, &(&1.title == @draft))
+               end),
+               "the draft did not come back after the press on the dots: " <>
+                 inspect(Enum.map(AppReset.todos().all, & &1.title))
+
+        AppReset.reset!()
         AppReset.reset_view!()
         {:ok, context}
       end

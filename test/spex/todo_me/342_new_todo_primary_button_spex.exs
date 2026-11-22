@@ -37,8 +37,16 @@ defmodule TodoMe.NewTodoPrimaryButtonSpex do
     assert AppReset.wait_for_view(&(&1.dialog == :new_todo)),
            "a press on + New TODO in #{mode} did not open the dialog"
 
+    # The view names the dialog before the dialog has drawn and asked for
+    # the keyboard (`NewTodoDialog` requests keys after its push): under a
+    # busy night's load an Esc sent at once went to nobody (U-154). Wait
+    # for its buttons, as a user's eye would, then press it.
+    assert AppReset.wait_for_on_screen?([:cancel_todo, :create_todo]),
+           "New TODO's buttons never drew in #{mode}"
+
+    Process.sleep(300)
     Keyboard.chord(:key_esc)
-    assert AppReset.wait_for_view(&(&1.dialog == nil)), "Esc did not close New TODO"
+    assert AppReset.wait_for_view(&(&1.dialog == nil)), "Esc did not close New TODO in #{mode}"
   end
 
   spex "+ New TODO opens the dialog by mouse",
