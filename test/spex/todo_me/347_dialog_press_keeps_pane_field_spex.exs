@@ -24,6 +24,11 @@ defmodule TodoMe.DialogPressKeepsPaneFieldSpex do
   # must lie over it, or the scenario proves nothing.
   @subtask_width 240
   @subtask_height 32
+  # The editor's Tags field (`todo_details_pane.ex`, 170 × control_h) and the
+  # TODO the T-124 scenario edits; nothing else here uses it.
+  @edited "Old idea"
+  @tags_width 170
+  @tags_height 32
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -68,6 +73,14 @@ defmodule TodoMe.DialogPressKeepsPaneFieldSpex do
   # top, the tick 20 in.
   defp subtask_field_at! do
     {lx, ly} = AppReset.element_origin!(:subtask_field)
+    {_x, close_top, _w, _h} = AppReset.element_rect!(:close_details)
+    {tick_left, _y, _w2, _h2} = AppReset.element_rect!(:complete_todo)
+    {tick_left - 20 + lx, close_top - 12 + ly}
+  end
+
+  # The editor's Tags field's window rect, from the same corner.
+  defp tags_field_at! do
+    {lx, ly} = AppReset.element_origin!(:tag_editor)
     {_x, close_top, _w, _h} = AppReset.element_rect!(:close_details)
     {tick_left, _y, _w2, _h2} = AppReset.element_rect!(:complete_todo)
     {tick_left - 20 + lx, close_top - 12 + ly}
@@ -257,6 +270,87 @@ defmodule TodoMe.DialogPressKeepsPaneFieldSpex do
         assert length(AppReset.todos().all) == context.before
 
         if AppReset.view().dialog == :confirm_quit, do: Keyboard.chord(:key_esc)
+        {:ok, context}
+      end
+    end
+  end
+
+  spex "Under Quit TodoMe?, Keep editing pressed over the editor's Tags only keeps editing",
+    description: "960×640, the details editor open with an unsaved title (QA F-033, T-124)",
+    tags: [:shell, :close, :details, :resize] do
+    scenario "a press on Keep editing where it lies over Tags, letters, Save" do
+      given_ "the editor open on a TODO with letters typed into its title, and the × asking",
+             context do
+        AppReset.reset_view!()
+        ViewportResizer.resize(960, 640)
+        Process.sleep(600)
+        Application.put_env(:todo_me, :spex_quits, [])
+        todo = AppReset.todo!(@edited)
+        AppReset.click_todo!(@edited)
+        assert AppReset.wait_for_on_screen?([:edit_todo]), "the pane is not drawn"
+        Process.sleep(400)
+        AppReset.press_element!(:edit_todo)
+        assert AppReset.wait_for_on_screen?([:tag_editor]), "Edit did not open the editor"
+        Process.sleep(400)
+        Keyboard.type(" zz")
+        assert AppReset.wait_for_text?("#{@edited} zz"), "the title did not take the letters"
+        Process.sleep(300)
+
+        close_window!()
+
+        assert AppReset.wait_for_view(&(&1.dialog == :confirm_quit)),
+               "the × didn't ask: #{inspect(AppReset.view().dialog)}"
+
+        assert AppReset.wait_for_text?("Quit TodoMe?"), "the question is not drawn"
+        Process.sleep(400)
+
+        # Keep editing's window rect against the Tags field's (pane-local
+        # origin + the pane's corner, its frame 170 × control_h): press where
+        # they overlap, and check the question is what is drawn there.
+        {kx, ky, kw, kh} = AppReset.element_rect!(:confirm_quit_keep)
+        {tx, ty} = tags_field_at!()
+        left = max(kx, tx)
+        right = min(kx + kw, tx + @tags_width)
+        top = max(ky, ty)
+        bottom = min(ky + kh, ty + @tags_height)
+
+        assert left < right and top < bottom,
+               "Keep editing at #{inspect({kx, ky, kw, kh})} does not lie over Tags at " <>
+                 "#{inspect({tx, ty})}: the layout moved and this proves nothing"
+
+        point = {round((left + right) / 2), round((top + bottom) / 2)}
+        {:ok, viewport} = Scenic.ViewPort.info(:main_viewport)
+
+        assert {:ok, _pid, :confirm_quit_keep} = Scenic.ViewPort.find_point(viewport, point),
+               "#{inspect(point)} is not on Keep editing"
+
+        {:ok, Map.merge(context, %{todo: todo, point: point})}
+      end
+
+      when_ "Keep editing is pressed there, QR typed and Save pressed", context do
+        {x, y} = context.point
+        ScenicMcp.Probes.click(x, y)
+        assert AppReset.wait_for_view(&(&1.dialog == nil)), "Keep editing did not answer"
+        Process.sleep(600)
+        Keyboard.type("QR")
+        Process.sleep(400)
+        AppReset.press_element!(:save_todo)
+        Process.sleep(800)
+        {:ok, context}
+      end
+
+      then_ "the letters are in the title and the stored tags are unchanged", context do
+        stored = Enum.find(AppReset.todos().all, &(&1.uuid == context.todo.uuid))
+        assert stored, "the edited TODO is gone from the store"
+
+        assert stored.tags == context.todo.tags,
+               "the press on Keep editing gave the keyboard to Tags: stored tags " <>
+                 "#{inspect(stored.tags)}, were #{inspect(context.todo.tags)}"
+
+        assert stored.title == "#{@edited} zzQR",
+               "the letters after Keep editing did not reach the title: #{inspect(stored.title)}"
+
+        assert quits() == []
         {:ok, context}
       end
     end
