@@ -1488,8 +1488,11 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   defp main_hover(_state, _coords), do: nil
 
+  # The menu holds the keyboard and the wheel. The list pane requests the
+  # wheel for the whole window, so the rows slid under an open menu (QA
+  # B-278); a captured turn falls to this bar's catch-all and is dropped.
   defp open_main_menu(scene) do
-    :ok = capture_input(scene, [:key])
+    :ok = capture_input(scene, [:key, :cursor_scroll])
     state = scene.assigns.state
     from_search? = state.view.focus == :search or search_just_blurred?(scene)
 

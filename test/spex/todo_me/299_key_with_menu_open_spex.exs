@@ -11,7 +11,6 @@ defmodule TodoMe.KeyWithMenuOpenSpex do
   """
   use SexySpex
 
-  alias ScenicMcp.Probes
   alias TodoMe.RadixCache.ViewStore
   alias TodoMe.TestHelpers.{AppReset, Keyboard}
 
@@ -25,8 +24,8 @@ defmodule TodoMe.KeyWithMenuOpenSpex do
   spex "A key with a menubar menu open",
     description: "closes the menu and is not lost",
     tags: [:menubar, :keyboard] do
-    scenario "n with the TODO menu open" do
-      given_ "the TODO menu is open", context do
+    scenario "n with the one menu open" do
+      given_ "the one menu is open", context do
         AppReset.reset!()
         open_todo_menu!()
         {:ok, context}
@@ -42,14 +41,14 @@ defmodule TodoMe.KeyWithMenuOpenSpex do
                "n was swallowed by the open menu (view: " <>
                  "#{inspect(Map.take(ViewStore.sync(), [:focus, :dialog]))})"
 
-        assert AppReset.wait_for_no_text?("Complete / reopen"), "the menu stayed open"
+        assert AppReset.wait_for_no_text?("Mark done"), "the menu stayed open"
         AppReset.reset!()
         {:ok, context}
       end
     end
 
-    scenario "/ and a search with the TODO menu open" do
-      given_ "the TODO menu is open", context do
+    scenario "/ and a search with the one menu open" do
+      given_ "the one menu is open", context do
         AppReset.reset!()
         open_todo_menu!()
         {:ok, context}
@@ -67,7 +66,7 @@ defmodule TodoMe.KeyWithMenuOpenSpex do
                "the search is not \"cobalt\" (view: " <>
                  "#{inspect(Map.take(ViewStore.sync(), [:focus, :dialog]))})"
 
-        assert AppReset.wait_for_no_text?("Complete / reopen"), "the menu stayed open"
+        assert AppReset.wait_for_no_text?("Mark done"), "the menu stayed open"
         AppReset.reset!()
         {:ok, context}
       end
@@ -75,8 +74,8 @@ defmodule TodoMe.KeyWithMenuOpenSpex do
   end
 
   defp open_todo_menu! do
-    Probes.click_element("icon_menu_todo")
-    assert AppReset.wait_for_text?("Complete / reopen"), "the TODO menu did not open"
+    AppReset.press_element!(:main_menu_button)
+    assert AppReset.wait_for_text?("Mark done"), "the one menu did not open"
     Process.sleep(200)
   end
 end
