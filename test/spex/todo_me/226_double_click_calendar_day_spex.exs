@@ -8,6 +8,11 @@ defmodule TodoMe.DoubleClickCalendarDaySpex do
   day and closed the calendar; the second, 200 ms later, pressed New
   subtask… and opened the dialog. B-045 was the same press clicking
   through; this is the double-click's tail.
+
+  Since the title bar went (T-95 part 2) the pane starts 56 px higher while
+  its foot stays put, so the window is 1280×644: there the calendar's last
+  row lies over New subtask… as it did at 1280×700 before (spex 227 moved
+  the same way).
   """
   use SexySpex
 
@@ -76,10 +81,10 @@ defmodule TodoMe.DoubleClickCalendarDaySpex do
   spex "A double-clicked calendar day sets the date and presses nothing under it",
     description: "the second press is held, not sent to what the calendar uncovered",
     tags: [:dates, :details, :double_click, :resize] do
-    scenario "at 1280×700, Planned's last-row day over New subtask… double-clicked" do
-      given_ "a 1280×700 window and \"#{@title}\" open with its Planned calendar down",
+    scenario "at 1280×644, Planned's last-row day over New subtask… double-clicked" do
+      given_ "a 1280×644 window and \"#{@title}\" open with its Planned calendar down",
              context do
-        ViewportResizer.resize(1280, 700)
+        ViewportResizer.resize(1280, 644)
         Process.sleep(1_200)
         AppReset.reset!()
         AppReset.click_todo!(@title)
