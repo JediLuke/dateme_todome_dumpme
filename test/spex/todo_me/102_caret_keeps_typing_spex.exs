@@ -417,8 +417,12 @@ defmodule TodoMe.CaretKeepsTypingSpex do
         Process.sleep(600)
         Keyboard.type(" C")
         Process.sleep(300)
-        # Right of the menubar's last icon: nothing is drawn there.
-        Probes.click(w - 100, @chrome_top - 26)
+        # The band's bare stretch between the view switch and + New TODO:
+        # nothing but the band's background is drawn there. Found from the
+        # controls' bounds, since T-97 2b-2c put + New TODO where a fixed
+        # w - 100 used to be bare.
+        {bare_x, bare_y} = bare_band_point!()
+        Probes.click(bare_x, bare_y)
         Process.sleep(600)
         Keyboard.type(" D")
         Process.sleep(300)
@@ -491,5 +495,13 @@ defmodule TodoMe.CaretKeepsTypingSpex do
 
     bounds = Map.get(element, "bounds") || Map.get(element, :bounds)
     Map.get(bounds, "top") || Map.get(bounds, :top)
+  end
+
+  # Halfway between the view switch's right edge and + New TODO's left
+  # edge, at the band's middle.
+  defp bare_band_point! do
+    {seg_left, seg_top, seg_width, seg_height} = AppReset.element_rect!(:view_seg_calendar)
+    {new_left, _top, _width, _height} = AppReset.element_rect!(:new_todo)
+    {(seg_left + seg_width + new_left) / 2, seg_top + seg_height / 2}
   end
 end
