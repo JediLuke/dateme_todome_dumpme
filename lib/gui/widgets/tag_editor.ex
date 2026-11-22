@@ -6,9 +6,10 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
   A pure module, like the cards' `draw/2`, not a component: a component
   would be a second capture layer under a host that already requests `:key`
   and `:cursor_scroll`. The host keeps the `:tag_field` TextField, its focus
-  and Tab ring, and the clicks on `{:tag_remove, tag}` and
-  `{:tag_suggestion, tag}`; this module does the layout, the drawing and the
-  arithmetic.
+  and Tab ring, and the clicks on `{:tag_remove, tag}`,
+  `{:tag_suggestion, tag}` and `:tag_new` (the "+ new tag" row, whose label
+  is `new_label/2` at the press); this module does the layout, the drawing
+  and the arithmetic.
 
   The host's state carries the editor's UI keys: `tag_query` (nil while the
   band is closed, the typed filter while it is open), `tag_scroll` and
@@ -348,7 +349,7 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
 
               acc
               |> Scenic.Primitives.rrect({cw, @chip_h, Theme.radius()},
-                id: {:tag_suggestion, tag},
+                id: bubble_id(tag, new),
                 fill: Theme.color(if highlighted?, do: :cursor, else: :surface_raised),
                 stroke: {1, Theme.color(if highlighted?, do: :accent, else: :border)},
                 input: [:cursor_button],
@@ -432,6 +433,14 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
   # The band's bubble for the typed text that is no label yet (T-101).
   defp bubble_text(tag, tag), do: "+ new tag #" <> tag
   defp bubble_text(tag, _new), do: tag
+
+  # That bubble's id names no label: the host reads `new_label/2` at the
+  # press. Scenic sends a scene's input list only when its drawing changes,
+  # and past the band's width the row draws the same cut text key after
+  # key, so an id holding the label kept the one from the first keystroke
+  # that overflowed, and a press stored it cut (QA F-035, T-130).
+  defp bubble_id(tag, tag), do: :tag_new
+  defp bubble_id(tag, _new), do: {:tag_suggestion, tag}
 
   defp chip_width(tag, cap), do: min(String.length(tag) * 8 + 22, cap)
 

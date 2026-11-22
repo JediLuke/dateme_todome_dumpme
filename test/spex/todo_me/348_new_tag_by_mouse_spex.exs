@@ -85,7 +85,7 @@ defmodule TodoMe.NewTagByMouseSpex do
   end
 
   defp press_row_type_and_create! do
-    AppReset.press_element!({:tag_suggestion, @new_tag})
+    AppReset.press_element!(:tag_new)
     Process.sleep(700)
 
     # The chip is a shape with an id: it raises if no chip is drawn.
