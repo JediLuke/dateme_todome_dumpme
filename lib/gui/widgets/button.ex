@@ -46,8 +46,9 @@ defmodule TodoMe.GUI.Widgets.Button do
 
   Required: `:id`, `:label`, `:at` (`{x, y}`), `:width`.
   Optional: `:height` (defaults to `Theme.height(:control)`), `:variant`
-  (`:default` | `:primary` | `:danger`) and `:font_size` (defaults to the
-  label size; the X close glyph draws larger).
+  (`:default` | `:primary` | `:danger`), `:font_size` (defaults to the
+  label size; the X close glyph draws larger) and `:label_id` (an id for
+  the label, for a host that moves the button in place).
   """
   def draw(graph, opts) do
     id = Keyword.fetch!(opts, :id)
@@ -67,6 +68,7 @@ defmodule TodoMe.GUI.Widgets.Button do
       translate: {x, y}
     )
     |> text(label,
+      id: Keyword.get(opts, :label_id),
       font: Theme.font_name(),
       font_size: font_size,
       fill: text_color(variant),
