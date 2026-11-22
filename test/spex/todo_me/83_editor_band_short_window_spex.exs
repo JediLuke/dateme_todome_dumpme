@@ -9,6 +9,10 @@ defmodule TodoMe.EditorBandShortWindowSpex do
   "ctrl+s saves" hint and the Cancel and Save buttons, which were drawn over
   it. A press on the bottom of a visible label pressed the button beneath:
   Save stored the edit without the label, Cancel threw the typed title away.
+
+  Since the title bar went (T-95 part 2) the pane is 56 px taller in the
+  same window, so the window is 800×444: there the band reaches Cancel and
+  Save as it did at 800×500 before.
   """
   use SexySpex
 
@@ -39,11 +43,11 @@ defmodule TodoMe.EditorBandShortWindowSpex do
   spex "The editor's label band in a short window",
     description: "a label drawn over Cancel or Save is the label, not the button",
     tags: [:edit, :tags, :resize] do
-    scenario "a press on a label's lower edge at 800×500" do
-      given_ "labels on offer and a TODO whose chips wrap, in a 500px window", context do
+    scenario "a press on a label's lower edge at 800×444" do
+      given_ "labels on offer and a TODO whose chips wrap, in a 444px window", context do
         MemexSeeder.write_as_another_client!("Old idea", "", @vocabulary)
         MemexSeeder.write_as_another_client!(@title, "kitchen", @chosen)
-        ViewportResizer.resize(800, 500)
+        ViewportResizer.resize(800, 444)
         Process.sleep(900)
         AppReset.reset_view!()
         Process.sleep(300)
