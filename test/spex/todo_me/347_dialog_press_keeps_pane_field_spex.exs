@@ -73,6 +73,18 @@ defmodule TodoMe.DialogPressKeepsPaneFieldSpex do
     {tick_left - 20 + lx, close_top - 12 + ly}
   end
 
+  # Esc parks the draft, but with similar titles listed the first Esc only
+  # hides them (`new_todo_dialog.ex`, U-003): press until the dialog closes.
+  defp park_draft!(tries \\ 3) do
+    Keyboard.chord(:key_esc)
+
+    cond do
+      AppReset.wait_for_view(&(&1.dialog == nil and &1.new_todo_unsaved?), 1_000) -> :ok
+      tries > 1 -> park_draft!(tries - 1)
+      true -> flunk("the draft was not parked: #{inspect(AppReset.view())}")
+    end
+  end
+
   defp children_of(uuid) do
     AppReset.todos().all
     |> Enum.filter(fn todo ->
@@ -197,13 +209,10 @@ defmodule TodoMe.DialogPressKeepsPaneFieldSpex do
         Keyboard.type("n")
         assert AppReset.wait_for_view(&(&1.dialog == :new_todo)), "New TODO did not open"
         Process.sleep(600)
-        Keyboard.type("Zed parked")
-        assert AppReset.wait_for_text?("Zed parked"), "the title was not typed"
+        Keyboard.type("Kumquat parcel")
+        assert AppReset.wait_for_text?("Kumquat parcel"), "the title was not typed"
         Process.sleep(300)
-        Keyboard.chord(:key_esc)
-
-        assert AppReset.wait_for_view(&(&1.dialog == nil and &1.new_todo_unsaved?)),
-               "the draft was not parked: #{inspect(AppReset.view())}"
+        park_draft!()
 
         close_window!()
 
