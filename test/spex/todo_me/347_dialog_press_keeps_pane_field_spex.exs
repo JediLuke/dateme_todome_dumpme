@@ -78,12 +78,14 @@ defmodule TodoMe.DialogPressKeepsPaneFieldSpex do
     {tick_left - 20 + lx, close_top - 12 + ly}
   end
 
-  # The editor's Tags field's window rect, from the same corner.
+  # The editor's Tags field's window rect. The editor draws neither the ×
+  # nor the tick, so its corner is the editor's own panel, a pressable rect
+  # the size of the pane drawn at its origin (T-130: the × and tick rows the
+  # semantic table still held were view mode's, left behind).
   defp tags_field_at! do
     {lx, ly} = AppReset.element_origin!(:tag_editor)
-    {_x, close_top, _w, _h} = AppReset.element_rect!(:close_details)
-    {tick_left, _y, _w2, _h2} = AppReset.element_rect!(:complete_todo)
-    {tick_left - 20 + lx, close_top - 12 + ly}
+    {pane_left, pane_top, _w, _h} = AppReset.element_rect!(:editor_panel)
+    {pane_left + lx, pane_top + ly}
   end
 
   # Esc parks the draft, but with similar titles listed the first Esc only
