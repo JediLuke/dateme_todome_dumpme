@@ -4,11 +4,12 @@ defmodule TodoMe.ResizeKeepsTodoMenuLiveSpex do
   are rows of the one menu behind the band's three dots, which the bar draws
   itself; this spex keeps the route.
 
-  The tools bar handed its IconMenu the rows as first built (at boot, with
-  no cursor, the cursor rows greyed), and a resize that moved the menubar
-  re-initialised the widget from them: with a TODO open, Open, Edit,
-  Complete / reopen and Delete stayed greyed and a press on Edit TODO did
-  nothing (QA B-457, shift 20261019-072001).
+  The bug it was written for (QA B-457, shift 20261019-072001) was in the
+  icon menu the dots replaced: a resize re-initialised it from the rows it
+  was first built with (at boot, no cursor, so greyed), and with a TODO open
+  Open, Edit, Complete / reopen and Delete stayed greyed and a press on Edit
+  did nothing. The one menu draws its rows from the current cursor each time it opens; the route stays
+  so a resize can never bring that back.
   """
   use SexySpex
 

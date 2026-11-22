@@ -252,9 +252,11 @@ defmodule TodoMe.GUI.Widgets.Dropdown do
   end
 
   @doc """
-  The same hold after a press opened a menubar menu: contrib's `IconMenu`
-  toggles on every press of its icon, so the second press of a double-click
-  closed the menu the first had opened (QA B-156). `area` is the icon,
+  The same hold after a press opened a menu: the tools bar's three dots
+  toggle the one menu on every press, so the second press of a double-click
+  would close the menu the first had opened (QA B-156, found on the icon
+  menus the dots replaced in T-97); the details pane holds its date picker's
+  area the same way. `area` is the control that opened it,
   `{left, top, right, bottom}` in the parent's coordinates.
   """
   def hold_after_open(scene, area), do: hold_pointer(scene, area)
