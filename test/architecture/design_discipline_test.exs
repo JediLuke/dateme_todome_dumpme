@@ -51,12 +51,8 @@ defmodule TodoMe.DesignDisciplineTest do
   #
   # The allow-list: {file, line, why}. Each entry must still match a literal,
   # so a fixed one cannot linger here.
-  @literal_allow_list [
-    # The contrib IconMenu's glyph size for the toolbar's "≡" menu: a widget
-    # option with no Theme size of the same value (18 sits between :body 16
-    # and :heading 20). A token for it is the designer's call.
-    {"lib/gui/components/tools_bar.ex", "icon_font_size", "contrib IconMenu glyph size"}
-  ]
+  # Empty since T-97 part 2 took the toolbar's IconMenu (its 18-px glyph).
+  @literal_allow_list []
 
   @colour_keys ~w(fill stroke color colour bg background border text cursor focus thumb active)
   @spacing_keys ~w(padding margin gap spacing)

@@ -40,12 +40,13 @@ defmodule TodoMe.MenubarSpex do
         {:ok, context}
       end
 
-      then_ "the band draws no View and no Help icon", context do
+      then_ "the band draws no View, Help or Settings icon", context do
         for icon <- ~w(icon_menu_view icon_menu_help) do
           refute row_bounds(icon), "the band still draws #{icon}"
         end
 
-        assert row_bounds("icon_menu_settings"), "the Settings icon is not drawn"
+        # T-97 part 2: nor a Settings icon; the time zone is the one menu's.
+        refute row_bounds("icon_menu_settings"), "the band still draws the Settings icon"
         {:ok, context}
       end
 
