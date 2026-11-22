@@ -575,6 +575,7 @@ defmodule TodoMe.TestHelpers.AppReset do
   """
   def element_rect!(id, tries \\ 10) do
     {:ok, viewport} = Scenic.ViewPort.info(:main_viewport)
+    input_ids = input_ids(viewport)
 
     rects =
       viewport.semantic_table
@@ -584,6 +585,11 @@ defmodule TodoMe.TestHelpers.AppReset do
         {_key, %{id: ^id, screen_bounds: %{}} = entry} -> not Map.get(entry, :hidden, false)
         _other -> false
       end)
+      # Nor is a row its scene stopped drawing (see `input_ids/1`): the
+      # details pane's label band, closed, left `:tag_new` behind, which made
+      # New TODO's own row "drawn 2 times" once that id stopped naming the
+      # label (T-130).
+      |> Enum.reject(fn {{scene, _entry_id}, entry} -> undrawn?(input_ids, scene, entry) end)
       |> Enum.map(fn {{scene, _entry_id}, entry} -> window_rect(viewport, scene, entry) end)
       # A dialog, confirm or pane that is shut is not removed: it is parked
       # off screen (`@parked -20_000` in `confirm_delete.ex`, `confirm_complete.ex`,
@@ -594,11 +600,6 @@ defmodule TodoMe.TestHelpers.AppReset do
       |> Enum.reject(fn {_kind, {_scene, {left, top, _w, _h}}} ->
         left <= -10_000 or top <= -10_000
       end)
-      # Nor is a shape wholly outside the window: the details pane, shut at
-      # a wide window, keeps its graph (and an open label band's `:tag_new`)
-      # off the right edge, which made New TODO's own row "drawn 2 times"
-      # once that id stopped naming the label (T-130).
-      |> Enum.reject(fn {_kind, {_scene, rect}} -> outside_window?(viewport, rect) end)
       |> drop_detached()
 
     case rects do
@@ -618,8 +619,28 @@ defmodule TodoMe.TestHelpers.AppReset do
     end
   end
 
-  defp outside_window?(%Scenic.ViewPort{size: {vw, vh}}, {left, top, width, height}),
-    do: left >= vw or top >= vh or left + width <= 0 or top + height <= 0
+  # Scenic's semantic table only ever inserts a scene's rows, keyed
+  # `{scene, id}`: a push that no longer draws an id leaves its last row in
+  # place (`store_semantic_entries/3` in `view_port.ex`). The scene's input
+  # list, which hit-testing reads, is replaced whenever its drawing changes,
+  # so a pressable shape whose id it no longer holds is not drawn. Read
+  # before the table: a row pushed in between has not sent its list yet, and
+  # reads as undrawn for one try.
+  defp input_ids(%Scenic.ViewPort{pid: pid}) do
+    for {scene, {input, _types, _caller}} <- :sys.get_state(pid).input_lists, into: %{} do
+      {scene, MapSet.new(input, &elem(&1, 5))}
+    end
+  end
+
+  defp undrawn?(input_ids, scene, %{clickable: true, module: module, id: id})
+       when module != Scenic.Primitive.Component do
+    case Map.fetch(input_ids, scene) do
+      {:ok, ids} -> not MapSet.member?(ids, id)
+      :error -> false
+    end
+  end
+
+  defp undrawn?(_input_ids, _scene, _entry), do: false
 
   # What `Scenic.ViewPort.Semantic.click_element/3` does to find its point:
   # the semantic bounds are in the scene's frame. A scene with no transform is
