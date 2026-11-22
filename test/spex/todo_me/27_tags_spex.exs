@@ -133,11 +133,12 @@ defmodule TodoMe.TagsSpex do
         Keyboard.type("urg")
         Process.sleep(400)
 
-        # If narrowing failed, the first bubble is "home" (alphabetical)
-        # and the record assertion below catches the wrong tag — the honest
-        # form of "typing narrows". The first bubble sits at the band's
-        # top-left: 6px in, 22px tall.
-        Probes.click(bx + 24 + 6 + 20, by + @band_y + 6 + 11)
+        # The first match, pressed by what it is: since T-131 the band's
+        # first bubble is "+ new tag urg", so the old press at its top-left
+        # corner adds "urg". If narrowing failed, "urgent" is not drawn in
+        # the band's first rows and the press raises; the record assertion
+        # below still catches "home".
+        AppReset.press_element!({:tag_suggestion, "urgent"})
         Process.sleep(400)
 
         # Straight into the title field — escape here would close the whole
@@ -280,6 +281,10 @@ defmodule TodoMe.TagsSpex do
         focus_tag_field!(bx, by)
         TodoMe.TestHelpers.Keyboard.type("urg")
         Process.sleep(300)
+
+        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the match.
+        TodoMe.TestHelpers.Keyboard.chord(:key_down)
+        Process.sleep(200)
         TodoMe.TestHelpers.Keyboard.chord(:key_down)
         Process.sleep(300)
         TodoMe.TestHelpers.Keyboard.chord(:key_enter)
@@ -565,6 +570,10 @@ defmodule TodoMe.TagsSpex do
         Process.sleep(400)
         Keyboard.chord(:key_esc)
         Process.sleep(500)
+
+        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the match.
+        Keyboard.chord(:key_down)
+        Process.sleep(200)
         Keyboard.chord(:key_down)
         Process.sleep(300)
         Keyboard.chord(:key_enter)
