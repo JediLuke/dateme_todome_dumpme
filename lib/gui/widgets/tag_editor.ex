@@ -191,15 +191,13 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
   defp scroll_to_highlight(state, _tags, _geometry, nil), do: state.tag_scroll
 
   defp scroll_to_highlight(state, tags, geometry, index) do
-    labels = suggestions(state, tags)
-    new = new_label(state, tags)
-    {_tag, _x, _w, row} = labels |> chip_rows(geometry.width - 12, new) |> Enum.at(index)
+    %{rows: rows, band_h: band_h} = layout(state, tags, geometry)
+    {_tag, _x, _w, row} = Enum.at(rows, index)
     top = row * @chip_row
-    # A row's bottom as `band_content_height/3` counts it, so the lit row
+    # A row's bottom as `content_height/1` counts it, so the lit row
     # lands on a whole-row offset like the wheel's (T-131 A2, spec (e)).
     bottom = top + @chip_row + 6
-    band_h = band_h(geometry, tags)
-    max_offset = max(band_content_height(labels, geometry, new) - band_h, 0)
+    max_offset = max(content_height(rows) - band_h, 0)
 
     cond do
       top < state.tag_scroll -> top
@@ -213,21 +211,43 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
   pointer is elsewhere, the band is closed, or nothing would move.
   """
   def band_scroll(state, tags, geometry, {x, y}, {px, py}, dy) do
-    labels = suggestions(state, tags)
+    %{labels: labels, rows: rows, band_h: band_h} = layout(state, tags, geometry)
     top = y + band_dy(geometry, tags)
-    band_h = band_h(geometry, tags)
 
     over? =
       labels != [] and px >= x and px <= x + geometry.width and py >= top and
         py <= top + band_h
 
     if over? do
-      max_offset = max(band_content_height(labels, geometry, new_label(state, tags)) - band_h, 0)
+      max_offset = max(content_height(rows) - band_h, 0)
       offset = state.tag_scroll - dy * @chip_row
       clamped = offset |> max(0) |> min(max_offset)
       if clamped == state.tag_scroll, do: nil, else: clamped
     else
       nil
+    end
+  end
+
+  @doc """
+  The new scroll offset for a press on the band's "+N more" pill
+  (`:tag_band_more`), or nil while every bubble fits: down by the band's
+  rows less one, whole rows like the wheel's, at least one, clamped to the
+  end; at the end the pill reads "↑ top" and a press goes back to the first
+  row, where "+ new tag …" is (T-131 A2b; new-todo spec ticket 5 (b), (c),
+  (e)). The mouse route where the wheel does nothing (the details editor).
+  """
+  def more_press(state, tags, geometry) do
+    case layout(state, tags, geometry) do
+      %{gutter: 0} ->
+        nil
+
+      %{rows: rows, band_h: band_h} ->
+        max_offset = max(content_height(rows) - band_h, 0)
+        step = max(div(band_h - 6, @chip_row) - 1, 1) * @chip_row
+
+        if state.tag_scroll >= max_offset,
+          do: 0,
+          else: min(state.tag_scroll + step, max_offset)
     end
   end
 
@@ -334,11 +354,9 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
       [] ->
         graph
 
-      labels ->
-        new = new_label(state, tags)
-        rows = chip_rows(labels, geometry.width - 12, new)
+      _labels ->
+        %{new: new, rows: rows, band_h: band_h, gutter: gutter} = layout(state, tags, geometry)
         top = y + band_dy(geometry, tags)
-        band_h = band_h(geometry, tags)
 
         graph
         |> Scenic.Primitives.rect({geometry.width, band_h},
@@ -370,7 +388,8 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
                 input: [:cursor_button],
                 translate: {6 + cx, cy - state.tag_scroll}
               )
-              |> Scenic.Primitives.text(fit(bubble_text(tag, new), cw - 16, geometry.width - 12),
+              |> Scenic.Primitives.text(
+                fit(bubble_text(tag, new), cw - 16, geometry.width - 12 - gutter),
                 font: Theme.font_name(),
                 font_size: Theme.font_size(:small),
                 fill: Theme.color(:text),
@@ -381,7 +400,68 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
           translate: {x, top},
           scissor: {geometry.width, band_h}
         )
+        |> draw_more_pill(rows, band_h, gutter, state.tag_scroll, {x + geometry.width, top})
     end
+  end
+
+  # The pinned pill in the gutter's foot, 6 from the band's right edge, its
+  # top level with the last whole row's (T-131 A2b, spec ticket 5 (b)).
+  # Outside the scissored group: it does not scroll, and covers no bubble.
+  defp draw_more_pill(graph, _rows, _band_h, 0, _scroll, _right_top), do: graph
+
+  defp draw_more_pill(graph, rows, band_h, _gutter, scroll, {right, top}) do
+    label =
+      case hidden_count(rows, band_h, scroll) do
+        0 -> "↑ top"
+        count -> more_label(count)
+      end
+
+    pill_w = more_width(label)
+    px = right - 6 - pill_w
+    py = top + band_h - 4 - @chip_h
+
+    graph
+    |> Scenic.Primitives.rrect({pill_w, @chip_h, Theme.radius()},
+      id: :tag_band_more,
+      fill: Theme.color(:panel),
+      stroke: {1, Theme.color(:border)},
+      input: [:cursor_button],
+      translate: {px, py}
+    )
+    |> Scenic.Primitives.text(label,
+      font: Theme.font_name(),
+      font_size: Theme.font_size(:small),
+      fill: Theme.color(:text_muted),
+      translate: {px + 8, py + 15}
+    )
+  end
+
+  # The band's labels laid out as drawn: when they run past its bottom, the
+  # bubbles wrap short of a right-hand gutter as wide as the "+N more" pill
+  # for the count at the first scroll, plus 6; it stays while the query
+  # does, so the layout does not jump as the band scrolls (T-131 A2b).
+  defp layout(state, tags, geometry) do
+    labels = suggestions(state, tags)
+    new = new_label(state, tags)
+    band_h = band_h(geometry, tags)
+    full = chip_rows(labels, geometry.width - 12, new)
+
+    if content_height(full) <= band_h do
+      %{labels: labels, new: new, rows: full, band_h: band_h, gutter: 0}
+    else
+      first = gutter_for(full, band_h)
+      # Narrower rows may hide more: a wider count keeps its own width.
+      gutter = max(first, gutter_for(chip_rows(labels, geometry.width - 12 - first, new), band_h))
+      rows = chip_rows(labels, geometry.width - 12 - gutter, new)
+      %{labels: labels, new: new, rows: rows, band_h: band_h, gutter: gutter}
+    end
+  end
+
+  defp gutter_for(rows, band_h), do: more_width(more_label(hidden_count(rows, band_h, 0))) + 6
+
+  # Bubbles not wholly in sight below the band's bottom at `scroll`.
+  defp hidden_count(rows, band_h, scroll) do
+    Enum.count(rows, fn {_tag, _x, _w, row} -> 6 + row * @chip_row - scroll + @chip_h > band_h end)
   end
 
   # `{chips, hidden}`: each chip as `{tag, x, width, row}`, x relative to the
@@ -497,8 +577,8 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
     end
   end
 
-  defp band_content_height(labels, geometry, new) do
-    case chip_rows(labels, geometry.width - 12, new) do
+  defp content_height(rows) do
+    case rows do
       [] -> 0
       rows -> (rows |> List.last() |> elem(3)) * @chip_row + @chip_row + 6
     end

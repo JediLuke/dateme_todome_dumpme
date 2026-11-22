@@ -475,7 +475,10 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # After a label is picked from the band by mouse (QA B-143): the field
   # types again and the band offers the rest, unless something else has
   # taken the keyboard since (the search bar: QA B-426).
-  def handle_info(:keep_tag_typing, %{assigns: %{state: state}} = scene) do
+  def handle_info(:keep_tag_typing, scene), do: handle_info({:keep_tag_typing, 0}, scene)
+
+  # `scroll`: where the band's "+N more" pill left it (T-131 A2b).
+  def handle_info({:keep_tag_typing, scroll}, %{assigns: %{state: state}} = scene) do
     case state do
       %{
         view: %{editing?: true, focus: :details},
@@ -490,7 +493,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
             # What was typed, so a press on the band's empty space keeps the
             # query; after a pick it is "" (QA B-374).
             tag_query: state.tag_text,
-            tag_scroll: 0,
+            tag_scroll: scroll,
             tag_highlight: nil
         }
 
@@ -748,6 +751,26 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       when id in [:editor_panel, :tag_more] do
     Process.send_after(self(), :keep_typing, @keep_typing_ms)
     {:noreply, scene}
+  end
+
+  # The band's own "+N more" / "↑ top" pill scrolls it, by whole rows, to
+  # its end and back: the editor's band ignores the wheel, so this is the
+  # mouse's way down it (T-131 A2b). The press blurs Tags, which closes the
+  # band (its scroll kept), so the band opens again where the pill took it.
+  def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, :tag_band_more, scene) do
+    state = scene.assigns.state
+    shown = %{state | tag_query: state.tag_text}
+
+    case is_map(state.draft) &&
+           TagEditor.more_press(shown, state.draft.tags, editor_tag_geometry(state)) do
+      scroll when is_integer(scroll) ->
+        Process.send_after(self(), {:keep_tag_typing, scroll}, @keep_typing_ms)
+        {:noreply, rerender(scene, %{state | tag_scroll: scroll})}
+
+      _no_pill ->
+        Process.send_after(self(), :keep_tag_typing, @keep_typing_ms)
+        {:noreply, scene}
+    end
   end
 
   # The band's empty space is part of the band, not a request to stop
@@ -1386,6 +1409,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     {:halt, rerender(scene, state)}
   end
 
+  # The scroll is kept while the band is shut (every route that opens it
+  # again sets its own): a press on the band's "+N more" pill blurs Tags
+  # first, and it scrolls on from there (T-131 A2b).
   def handle_event({:focus_lost, :tag_editor}, _from, scene) do
     Scenic.Scene.put_child(scene, :tag_editor, :blur)
 
@@ -1393,7 +1419,6 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       scene.assigns.state
       | blurred_field: :tag_editor,
         tag_query: nil,
-        tag_scroll: 0,
         tag_highlight: nil
     }
 

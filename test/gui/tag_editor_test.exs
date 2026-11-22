@@ -110,6 +110,21 @@ defmodule TodoMe.GUI.Widgets.TagEditorTest do
     assert width == trunc(FontMetrics.width(more, 12, metrics)) + 17
   end
 
+  # The cap itself, apart from the room: two rows of chips and the rest on
+  # "+N more" (reviewer 064801's nit on T-131 A2a).
+  test "chip rows stop at max_rows" do
+    tags = for n <- 1..30, do: String.duplicate("y", 20) <> "#{n}"
+    assert TagEditor.extra_rows(%{@geometry | max_rows: 2}, tags) == 1
+  end
+
+  # T-131 A2b: a closed band has no "+N more" pill to press. (An open one
+  # reads the vocabulary from the app's PubSub, which `--no-start` lacks:
+  # spex 356 drives the pill.)
+  test "a closed band has no pill scroll" do
+    closed = %{tag_query: nil, tag_scroll: 0, tag_highlight: nil}
+    assert TagEditor.more_press(closed, [], @geometry) == nil
+  end
+
   test "a closed band offers nothing and highlights nothing" do
     closed = %{tag_query: nil, tag_scroll: 0, tag_highlight: nil}
     assert TagEditor.suggestions(closed, []) == []
