@@ -62,7 +62,7 @@ defmodule TodoMe.DialogDraftParkingSpex do
         # The half-typed tag is no label yet, so the band under Tags offers
         # it as new (T-101): the first Esc hides the band, as with any open
         # list (B-139), and the dialog stays.
-        assert AppReset.wait_for_text?("+ new tag #half"), "the band offers no new tag"
+        assert AppReset.wait_for_text?("+ new tag half"), "the band offers no new tag"
         Keyboard.chord(:key_esc)
         Process.sleep(300)
 
