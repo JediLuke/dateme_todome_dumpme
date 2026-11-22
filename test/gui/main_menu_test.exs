@@ -31,13 +31,22 @@ defmodule TodoMe.GUI.Components.MainMenuTest do
              "Mark done",
              "Delete…",
              :divider,
+             "Time zone",
+             :divider,
              "Keyboard shortcuts"
            ]
 
     assert Enum.map(Enum.reject(model.rows, &(&1 == :divider)), & &1.key) ==
-             ["enter", "e", "space", "x", "?"]
+             ["enter", "e", "space", "x", "System clock", "?"]
 
-    assert live(model) == [:open_details, :edit_todo, :toggle_complete, :delete_todo, :help]
+    assert live(model) == [
+             :open_details,
+             :edit_todo,
+             :toggle_complete,
+             :delete_todo,
+             :time_zone,
+             :help
+           ]
   end
 
   test "with no cursor the heading says so and only Keyboard shortcuts is live" do
@@ -45,7 +54,7 @@ defmodule TodoMe.GUI.Components.MainMenuTest do
     model = MainMenu.model(todos, view)
 
     assert model.heading == "NO TODO HIGHLIGHTED"
-    assert live(model) == [:help]
+    assert live(model) == [:time_zone, :help]
   end
 
   test "a done TODO's row reads Reopen" do
@@ -67,7 +76,83 @@ defmodule TodoMe.GUI.Components.MainMenuTest do
     {todos, view} = snapshots([water, cobalt], "w", %{mode: :calendar})
     model = MainMenu.model(todos, view)
     assert model.heading == "NO TODO OPEN"
-    assert live(model) == [:help]
+    assert live(model) == [:time_zone, :help]
+  end
+
+  describe "time zone (T-97 part 2)" do
+    alias TodoMe.Core.Clock
+
+    test "the Time zone row prints the zone in force at its right" do
+      {todos, view} = snapshots([], nil, %{})
+      todos = Map.put(todos, :time_zone, "Pacific/Honolulu")
+      row = Enum.find(MainMenu.model(todos, view).rows, &match?(%{id: :time_zone}, &1))
+
+      assert row.label == "Time zone"
+      assert row.key == "Pacific/Honolulu"
+      assert row.kind == :zones
+    end
+
+    test "the zone list is the system clock then every zone, the one in force ticked" do
+      zones = MainMenu.zone_rows("Europe/Berlin")
+
+      assert Enum.map(zones, & &1.zone) == [:system | Clock.zones()]
+      assert hd(zones).label == "System clock"
+      assert for(%{ticked?: true, zone: zone} <- zones, do: zone) == ["Europe/Berlin"]
+
+      assert for(%{ticked?: true, zone: zone} <- MainMenu.zone_rows(:system), do: zone) == [
+               :system
+             ]
+    end
+
+    test "the list is capped at the room it is given and scrolls inside it" do
+      rows = MainMenu.zone_rows(:system)
+      full = 32 * length(rows)
+
+      assert MainMenu.zone_list_height(rows, 2000) == full
+      assert MainMenu.zone_list_height(rows, 300) == 300
+
+      # It never scrolls past its first row or its last.
+      assert MainMenu.clamp_zone_scroll(rows, 300, -50) == 0
+      assert MainMenu.clamp_zone_scroll(rows, 300, 10_000) == full - 300
+      assert MainMenu.clamp_zone_scroll(rows, 2000, 40) == 0
+    end
+
+    test "a point picks the zone drawn under it, after scrolling" do
+      rows = MainMenu.zone_rows(:system)
+      # The list's top-right corner at {1000, 46}: 240 wide, so from x 760.
+      assert MainMenu.zone_at(rows, {1000, 46}, 300, 0, {800, 46 + 5}) == :system
+
+      assert MainMenu.zone_at(rows, {1000, 46}, 300, 0, {800, 46 + 32 + 5}) ==
+               Enum.at(Clock.zones(), 0)
+
+      assert MainMenu.zone_at(rows, {1000, 46}, 300, 64, {800, 46 + 5}) ==
+               Enum.at(Clock.zones(), 1)
+
+      # Outside it, or below its cap, nothing.
+      assert MainMenu.zone_at(rows, {1000, 46}, 300, 0, {700, 60}) == nil
+      assert MainMenu.zone_at(rows, {1000, 46}, 300, 0, {800, 46 + 301}) == nil
+    end
+
+    test "the zone list draws each visible zone as a pressable shape and a check on the one in force" do
+      rows = MainMenu.zone_rows("Pacific/Honolulu")
+      full = 32 * length(rows)
+      graph = MainMenu.draw_zone_list(Scenic.Graph.build(), rows, {1000, 46}, full, 0, nil)
+
+      for %{zone: zone} <- rows do
+        assert [%{styles: %{input: [:cursor_button]}}] =
+                 Scenic.Graph.get(graph, {:main_menu_zone, zone})
+      end
+
+      assert [_] = Scenic.Graph.get(graph, :main_menu_zone_list)
+      assert [_] = Scenic.Graph.get(graph, :main_menu_zone_check)
+
+      # Capped and scrolled to the end, the first rows are not drawn at all.
+      graph =
+        MainMenu.draw_zone_list(Scenic.Graph.build(), rows, {1000, 46}, 300, full - 300, nil)
+
+      assert Scenic.Graph.get(graph, {:main_menu_zone, :system}) == []
+      assert [_] = Scenic.Graph.get(graph, {:main_menu_zone, "Pacific/Honolulu"})
+    end
   end
 
   describe "drawing" do

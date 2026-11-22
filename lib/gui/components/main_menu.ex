@@ -15,11 +15,12 @@ defmodule TodoMe.GUI.Components.MainMenu do
   the keyboard (QA B-042).
   """
 
+  alias TodoMe.Core.Clock
   alias TodoMe.GUI.{Commands, Keymap, Theme}
 
   @typedoc "A row: a command, its label, the key printed at its right."
   @type row :: %{
-          kind: :command,
+          kind: :command | :zones,
           id: atom(),
           label: String.t(),
           key: String.t(),
@@ -63,7 +64,27 @@ defmodule TodoMe.GUI.Components.MainMenu do
 
     help = %{kind: :command, id: :help, label: "Keyboard shortcuts", key: "?", enabled?: true}
 
-    %{heading: heading(context, named), rows: rows ++ [:divider, help]}
+    %{
+      heading: heading(context, named),
+      rows: rows ++ [:divider, zone_row(todos), :divider, help]
+    }
+  end
+
+  # Time zone, the zone in force printed where a key would be; a press opens
+  # the zone list beside the menu (shell spec §2 "The menu", T-97 part 2).
+  defp zone_row(todos) do
+    zone = Map.get(todos, :time_zone, :system)
+    %{kind: :zones, id: :time_zone, label: "Time zone", key: Clock.label(zone), enabled?: true}
+  end
+
+  @typedoc "A zone in the list: `:system` or a zone name, ticked when in force."
+  @type zone_row :: %{zone: :system | String.t(), label: String.t(), ticked?: boolean()}
+
+  @doc "The zone list: the system clock, then every zone, the one in force ticked."
+  @spec zone_rows(:system | String.t()) :: [zone_row()]
+  def zone_rows(current) do
+    for zone <- [:system | Clock.zones()],
+        do: %{zone: zone, label: Clock.label(zone), ticked?: zone == current}
   end
 
   defp named_todo(%{mode: :calendar} = context), do: find(context, context.selected_uuid)
@@ -90,6 +111,8 @@ defmodule TodoMe.GUI.Components.MainMenu do
   @row_h 32
   @divider_h 9
   @dot 2
+  @zone_width 240
+  @zone_gap 4
 
   @doc "The menu button's side: it is square."
   def button_size, do: @button
@@ -182,6 +205,100 @@ defmodule TodoMe.GUI.Components.MainMenu do
     end
   end
 
+  # ── the zone list ────────────────────────────────────────────────────────
+  #
+  # Beside the menu: 240 wide, its right edge 4 left of the menu's left, the
+  # same top. `max_h` is the room the host gives it (the window less the
+  # band, the status bar and 8); taller than that, it scrolls by `scroll`
+  # pixels and draws only the rows inside it (shell spec §2).
+
+  @doc "The zone list's width."
+  def zone_width, do: @zone_width
+
+  @doc "The zone list's top-right corner, for a menu whose top-right is `{right, top}`."
+  def zone_corner({right, top}), do: {right - @width - @zone_gap, top}
+
+  @doc "The zone list's height: every row, or `max_h` when they don't fit."
+  def zone_list_height(rows, max_h), do: min(length(rows) * @row_h, max_h)
+
+  @doc "`scroll` held between the first row and the last one in view."
+  def clamp_zone_scroll(rows, max_h, scroll) do
+    most = length(rows) * @row_h - zone_list_height(rows, max_h)
+    scroll |> max(0) |> min(max(most, 0))
+  end
+
+  @doc "The zone drawn under `{px, py}`, or nil."
+  def zone_at(rows, {right, top}, max_h, scroll, {px, py}) do
+    height = zone_list_height(rows, max_h)
+
+    if px >= right - @zone_width and px < right and py >= top and py < top + height do
+      case Enum.at(rows, div(trunc(py - top + scroll), @row_h)) do
+        %{zone: zone} -> zone
+        nil -> nil
+      end
+    end
+  end
+
+  @doc """
+  The zone list, its top-right corner at `{right, top}`, `max_h` high at
+  most and scrolled by `scroll`. The panel is `:main_menu_zone_list`, each
+  zone `{:main_menu_zone, zone}`; the zone in force carries a drawn check
+  (`:main_menu_zone_check`: the font has no check mark). A row cut by the
+  list's edge is not drawn, so nothing is pressable outside it.
+  """
+  def draw_zone_list(graph, rows, {right, top}, max_h, scroll, hover) do
+    left = right - @zone_width
+    height = zone_list_height(rows, max_h)
+    size = Theme.font_size(:small)
+
+    graph =
+      Scenic.Primitives.rect(graph, {@zone_width, height},
+        id: :main_menu_zone_list,
+        input: [:cursor_button],
+        fill: Theme.color(:panel),
+        stroke: {1, Theme.color(:border)},
+        translate: {left, top}
+      )
+
+    rows
+    |> Enum.with_index()
+    |> Enum.reduce(graph, fn {row, i}, graph ->
+      y = top + i * @row_h - scroll
+
+      if y < top or y + @row_h > top + height do
+        graph
+      else
+        baseline = y + @row_h / 2 + size * 0.36
+
+        graph
+        |> Scenic.Primitives.rect({@zone_width - 2, @row_h},
+          id: {:main_menu_zone, row.zone},
+          input: [:cursor_button],
+          fill: if(hover == row.zone, do: Theme.color(:card_hover), else: :clear),
+          translate: {left + 1, y}
+        )
+        |> Scenic.Primitives.text(row.label,
+          font: Theme.font_name(),
+          font_size: size,
+          fill: Theme.color(:text),
+          translate: {left + 32, baseline}
+        )
+        |> draw_check(row.ticked?, {left + 12, y + @row_h / 2})
+      end
+    end)
+  end
+
+  defp draw_check(graph, false, _at), do: graph
+
+  defp draw_check(graph, true, {x, y}) do
+    Scenic.Primitives.path(
+      graph,
+      [:begin, {:move_to, x, y}, {:line_to, x + 4, y + 4}, {:line_to, x + 11, y - 5}],
+      id: :main_menu_zone_check,
+      stroke: {2, Theme.color(:text)}
+    )
+  end
+
   defp row_height(:divider), do: @divider_h
   defp row_height(_row), do: @row_h
 
@@ -219,9 +336,23 @@ defmodule TodoMe.GUI.Components.MainMenu do
       font_size: size,
       fill: key,
       text_align: :right,
-      translate: {left + @width - 12, baseline}
+      translate: {left + @width - 12 - key_inset(row), baseline}
+    )
+    |> draw_triangle(row, {left + @width - 12, y + @row_h / 2}, key)
+  end
+
+  # Time zone's list opens to the menu's left: a 5 × 8 triangle pointing
+  # there, right of the zone (shell spec §2), drawn since the font has none.
+  defp key_inset(%{kind: :zones}), do: 5 + Theme.space(:sm)
+  defp key_inset(_row), do: 0
+
+  defp draw_triangle(graph, %{kind: :zones}, {right, mid}, fill) do
+    Scenic.Primitives.triangle(graph, {{right, mid - 4}, {right, mid + 4}, {right - 5, mid}},
+      fill: fill
     )
   end
+
+  defp draw_triangle(graph, _row, _at, _fill), do: graph
 
   # Plex Mono advances 0.6 em, so a cut is arithmetic (DESIGN.md "Type").
   defp cut(text, width, size) do

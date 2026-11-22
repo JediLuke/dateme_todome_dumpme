@@ -193,7 +193,12 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       # The one menu behind the three dots (T-97): whether it is open, and
       # the live row under the pointer.
       main_menu?: false,
-      main_hover: nil
+      main_hover: nil,
+      # Its zone list (T-97 part 2): open, scrolled by so many pixels, and
+      # the zone under the pointer.
+      zone_list?: false,
+      zone_scroll: 0,
+      zone_hover: nil
     }
 
     graph = render(state)
@@ -304,7 +309,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     scene =
       if state.main_menu? and view.dialog != nil and old.dialog != view.dialog do
         :ok = release_input(scene)
-        assign(scene, state: %{state | main_menu?: false, main_hover: nil})
+        assign(scene, state: shut_zone_list(%{state | main_menu?: false, main_hover: nil}))
       else
         scene
       end
@@ -827,11 +832,29 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       translate: {-4000, -4000}
     )
     |> MainMenu.draw_button({x, main_button_y(state)}, true)
-    |> MainMenu.draw_panel(main_model(state), main_corner(state), state.main_hover)
+    |> MainMenu.draw_panel(main_model(state), main_corner(state), main_lit_row(state))
+    |> draw_zone_list(state)
   end
 
   defp draw_main_menu(graph, state, %{dots_x: x}),
     do: MainMenu.draw_button(graph, {x, main_button_y(state)}, main_lit?(state, x))
+
+  # While the zone list is open its row stays lit (DESIGN.md "Menu").
+  defp main_lit_row(%{zone_list?: true}), do: :time_zone
+  defp main_lit_row(state), do: state.main_hover
+
+  defp draw_zone_list(graph, %{zone_list?: true} = state) do
+    MainMenu.draw_zone_list(
+      graph,
+      zone_rows(state),
+      zone_corner(state),
+      zone_room(state),
+      state.zone_scroll,
+      state.zone_hover
+    )
+  end
+
+  defp draw_zone_list(graph, _state), do: graph
 
   defp main_button_y(state), do: (state.frame.size.height - MainMenu.button_size()) / 2
 
@@ -1171,6 +1194,46 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   # A live row runs its command as its key would, and the menu closes; a
   # grey row does nothing and the menu stays (DESIGN.md "Menu", T-42).
+  # Time zone opens its list beside the menu, or shuts it; the menu stays.
+  def handle_input(
+        {:cursor_button, {:btn_left, 1, _mods, _coords}},
+        {:main_menu_row, :time_zone},
+        %{assigns: %{state: %{main_menu?: true} = state}} = scene
+      ) do
+    state =
+      if state.zone_list?,
+        do: shut_zone_list(state),
+        else: %{state | zone_list?: true, zone_scroll: 0}
+
+    {:noreply, rerender(scene, state)}
+  end
+
+  # A zone applies, saves itself (T-96's cast) and closes both lists.
+  def handle_input(
+        {:cursor_button, {:btn_left, 1, _mods, _coords}},
+        {:main_menu_zone, zone},
+        %{assigns: %{state: %{main_menu?: true, zone_list?: true} = state}} = scene
+      ) do
+    # The second press of a double-click lands where the list was (QA B-224).
+    {zr, zt} = zone_corner(state)
+
+    zone_area =
+      {zr - MainMenu.zone_width(), zt, zr,
+       zt + MainMenu.zone_list_height(zone_rows(state), zone_room(state))}
+
+    TodoStore.set_time_zone(zone)
+
+    scene =
+      scene
+      |> close_main_menu()
+      |> Dropdown.hold_after_menu_pick(zone_area)
+
+    ViewStore.keep_typing()
+    {:noreply, scene}
+  end
+
+  def handle_input({:cursor_button, _press}, :main_menu_zone_list, scene), do: {:noreply, scene}
+
   def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, {:main_menu_row, id}, scene) do
     state = scene.assigns.state
 
@@ -1235,6 +1298,27 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   def handle_input({:key, _key}, _context, %{assigns: %{state: %{main_menu?: true}}} = scene),
     do: {:noreply, scene}
+
+  # The wheel scrolls the open zone list, a row a notch; Scenic's wheel is
+  # positive-up (shell spec §2: 20 rows don't fit a 640-high window).
+  def handle_input(
+        {:cursor_scroll, {{_dx, dy}, coords}},
+        _context,
+        %{assigns: %{state: %{main_menu?: true, zone_list?: true} = state}} = scene
+      )
+      when dy != 0 do
+    step = if dy > 0, do: -32 * max(round(dy), 1), else: 32 * max(round(-dy), 1)
+
+    scroll =
+      MainMenu.clamp_zone_scroll(zone_rows(state), zone_room(state), state.zone_scroll + step)
+
+    if scroll == state.zone_scroll do
+      {:noreply, scene}
+    else
+      state = %{state | zone_scroll: scroll}
+      {:noreply, rerender(scene, %{state | zone_hover: zone_hover(state, coords)})}
+    end
+  end
 
   # Nothing in the band answers under a dialog (shell spec §3). The scrim
   # normally takes the press, but it is drawn after the store says the dialog
@@ -1512,11 +1596,20 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     state = %{state | pointer: coords}
     hover = resting_seg_hover(state)
     main_hover = main_hover(state, coords)
+    zone_hover = zone_hover(state, coords)
 
     if hover == state.seg_hover and main_hover == state.main_hover and
+         zone_hover == state.zone_hover and
          was_lit? == main_lit?(state, layout(state.frame).dots_x),
        do: {:noreply, assign(scene, state: state)},
-       else: {:noreply, rerender(scene, %{state | seg_hover: hover, main_hover: main_hover})}
+       else:
+         {:noreply,
+          rerender(scene, %{
+            state
+            | seg_hover: hover,
+              main_hover: main_hover,
+              zone_hover: zone_hover
+          })}
   end
 
   def handle_input(_input, _context, scene), do: {:noreply, scene}
@@ -1565,8 +1658,30 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   defp close_main_menu(scene) do
     :ok = release_input(scene)
     send_parent_event(scene, {:menu_closed})
-    rerender(scene, %{scene.assigns.state | main_menu?: false, main_hover: nil})
+    rerender(scene, shut_zone_list(%{scene.assigns.state | main_menu?: false, main_hover: nil}))
   end
+
+  defp shut_zone_list(state), do: %{state | zone_list?: false, zone_scroll: 0, zone_hover: nil}
+
+  # The zone list's rows, its top-right corner and the room it may take: the
+  # window less the band, the status bar and 8 (shell spec §2).
+  defp zone_rows(state), do: MainMenu.zone_rows(Map.get(state.todos, :time_zone, :system))
+  defp zone_corner(state), do: MainMenu.zone_corner(main_corner(state))
+
+  defp zone_room(%{room_below: room}) when is_number(room) and room > 8, do: room - 8
+  defp zone_room(_state), do: 608
+
+  defp zone_hover(%{main_menu?: true, zone_list?: true} = state, coords),
+    do:
+      MainMenu.zone_at(
+        zone_rows(state),
+        zone_corner(state),
+        zone_room(state),
+        state.zone_scroll,
+        coords
+      )
+
+  defp zone_hover(_state, _coords), do: nil
 
   # The segment under the last pointer position, while nothing (a scrim, an
   # open list) stands between the pointer and the band.
