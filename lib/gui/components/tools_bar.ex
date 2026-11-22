@@ -845,6 +845,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   defp main_lit?(%{pointer: {_px, _py} = point} = state, _x), do: over_dots?(state, point)
   defp main_lit?(_state, _x), do: false
 
+  defp in_band?(%{frame: frame}, {cx, cy}),
+    do: cx >= 0 and cx < frame.size.width and cy >= 0 and cy < frame.size.height
+
   # Whether a point in this bar's coordinates is on the three dots.
   defp over_dots?(state, {px, py}) do
     x = layout(state.frame).dots_x
@@ -1144,8 +1147,15 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       do: {:noreply, Dropdown.held_press(scene, press)}
 
   # The three dots (T-97). Under a dialog they do nothing, as the segments
-  # (T-103's guard, shell spec §7 item 7).
-  def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, :main_menu_button, scene) do
+  # (T-103's guard, shell spec §7 item 7). Only while every list is shut: a
+  # captured press still arrives with its id, and this clause opened the menu
+  # over a Sort list that stayed open (QA B-420). With a list open the
+  # captured clause below shuts it and sends the press on.
+  def handle_input(
+        {:cursor_button, {:btn_left, 1, _mods, _coords}},
+        :main_menu_button,
+        %{assigns: %{state: %{open_dropdown: nil}}} = scene
+      ) do
     state = scene.assigns.state
 
     cond do
@@ -1176,9 +1186,28 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   def handle_input({:cursor_button, _press}, :main_menu_panel, scene), do: {:noreply, scene}
 
-  # A press outside the open menu closes it and does nothing else.
-  def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, :main_menu_outside, scene),
-    do: {:noreply, shut_main_menu(scene)}
+  # A press outside the open menu closes it and does nothing else, unless it
+  # is on another band control: that one closes the menu and acts, in one
+  # press (shell spec §4, QA B-420). The shield is over the whole band, so
+  # the press goes on to the viewport once the shield is gone, in screen
+  # coordinates; the redraw and the re-send are casts from this one process,
+  # so they land in order.
+  def handle_input(
+        {:cursor_button, {:btn_left, 1, mods, {cx, cy} = coords}},
+        :main_menu_outside,
+        scene
+      ) do
+    state = scene.assigns.state
+
+    if in_band?(state, coords) do
+      scene = close_main_menu(scene)
+      screen = {cx + state.frame.pin.x, cy + state.frame.pin.y}
+      Scenic.ViewPort.Input.send(scene.viewport, {:cursor_button, {:btn_left, 1, mods, screen}})
+      {:noreply, scene}
+    else
+      {:noreply, shut_main_menu(scene)}
+    end
+  end
 
   def handle_input({:cursor_button, _press}, :main_menu_outside, scene), do: {:noreply, scene}
 
