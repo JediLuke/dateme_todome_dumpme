@@ -21,7 +21,8 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
     * `chips_x` — where the first chip row starts, beside the field;
     * `width` — the row and band width, from the field's left edge;
     * `band_dy` — the band's top below the field's top, with one chip row;
-    * `band_h` — the band's height with one chip row;
+    * `band_h` — the room for the band with one chip row (it takes the
+      whole label rows that fit);
     * `max_rows` — chip rows before the rest become "+N more".
 
   Every `origin` is the tag field's top-left corner.
@@ -194,7 +195,9 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
     new = new_label(state, tags)
     {_tag, _x, _w, row} = labels |> chip_rows(geometry.width - 12, new) |> Enum.at(index)
     top = row * @chip_row
-    bottom = top + @chip_h + 12
+    # A row's bottom as `band_content_height/3` counts it, so the lit row
+    # lands on a whole-row offset like the wheel's (T-131 A2, spec (e)).
+    bottom = top + @chip_row + 6
     band_h = band_h(geometry, tags)
     max_offset = max(band_content_height(labels, geometry, new) - band_h, 0)
 
@@ -238,11 +241,19 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
   # edge, so it gives up height rather than covering the host's controls.
   def band_dy(geometry, tags), do: geometry.band_dy + extra_rows(geometry, tags) * @chip_pitch
 
+  # A whole number of label rows, 6 + n × `@chip_row` (n ≥ 1), the most
+  # that fit the room the host gives: the room itself let the next row's
+  # tops show under the band's edge (QA 061202, T-131; new-todo spec ticket
+  # 5 (e)). What is left of the room stays empty below, so the host's
+  # controls do not move, and the wheel's clamp is whole rows from here.
   def band_h(geometry, tags) do
-    case extra_rows(geometry, tags) do
-      0 -> geometry.band_h
-      extra -> geometry.band_h - extra * @chip_pitch + 8
-    end
+    room =
+      case extra_rows(geometry, tags) do
+        0 -> geometry.band_h
+        extra -> geometry.band_h - extra * @chip_pitch + 8
+      end
+
+    6 + max(div(room - 6, @chip_row), 1) * @chip_row
   end
 
   @doc """
@@ -342,8 +353,10 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
             rows
             |> Enum.with_index()
             |> Enum.filter(fn {{_tag, _cx, _cw, row}, _index} ->
+              # Whole bubbles only: the row scrolled past showed its
+              # bottoms under the band's top edge (T-131 A2, spec (e)).
               cy = 6 + row * @chip_row - state.tag_scroll
-              cy + @chip_h > 0 and cy < band_h
+              cy >= 0 and cy + @chip_h <= band_h
             end)
             |> Enum.reduce(g, fn {{tag, cx, cw, row}, _index}, acc ->
               cy = 6 + row * @chip_row

@@ -63,12 +63,28 @@ defmodule TodoMe.GUI.Widgets.TagEditorTest do
     tags = for n <- 1..5, do: String.duplicate("x", 15) <> "#{n}"
     assert TagEditor.extra_rows(@geometry, tags) == 1
     assert TagEditor.band_dy(@geometry, tags) == 38 + 28
-    assert TagEditor.band_h(@geometry, tags) == 84 - 28 + 8
+    # The room is 84 - 28 + 8 = 64; the band takes the two whole rows of it
+    # (T-131 A2, new-todo spec ticket 5 (e)).
+    assert TagEditor.band_h(@geometry, tags) == 6 + 2 * 26
   end
 
-  test "chip rows stop at max_rows" do
-    tags = for n <- 1..30, do: String.duplicate("y", 20) <> "#{n}"
-    assert TagEditor.extra_rows(@geometry, tags) == 2
+  # T-131 A2 (QA 061202, new-todo spec ticket 5 (e)): the band was the room
+  # the host gave it, so with one row of chosen chips it was 64 high and the
+  # third row of labels showed its tops for 6 px under the band's edge.
+  test "the band is a whole number of label rows tall, in any room" do
+    for room <- 20..200, extra <- [0, 1] do
+      tags =
+        if extra == 0, do: ["a"], else: for(n <- 1..5, do: String.duplicate("x", 15) <> "#{n}")
+
+      geometry = %{@geometry | band_h: room}
+      band_h = TagEditor.band_h(geometry, tags)
+      given = if extra == 0, do: room, else: room - 28 + 8
+
+      assert rem(band_h - 6, 26) == 0, "room #{given}: band #{band_h}"
+      assert band_h >= 6 + 26
+      assert band_h <= max(given, 6 + 26)
+      assert band_h + 26 > given
+    end
   end
 
   # QA B-372: the dialog in a short window squeezes the band by 28px, and a
@@ -77,7 +93,8 @@ defmodule TodoMe.GUI.Widgets.TagEditorTest do
     squeezed = %{@geometry | band_h: 84 - 28}
     tags = for n <- 1..30, do: String.duplicate("y", 20) <> "#{n}"
     assert TagEditor.extra_rows(squeezed, tags) == 1
-    assert TagEditor.band_h(squeezed, tags) >= 6 + 22 + 6
+    # One whole row of labels: 6 above the bubble, 4 below it (T-131 A2).
+    assert TagEditor.band_h(squeezed, tags) == 6 + 26
     assert TagEditor.extra_rows(%{@geometry | band_h: 82}, tags) == 2
   end
 
