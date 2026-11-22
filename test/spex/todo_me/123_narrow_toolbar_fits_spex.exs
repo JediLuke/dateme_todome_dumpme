@@ -1,7 +1,7 @@
 defmodule TodoMe.NarrowToolbarFitsSpex do
   @moduledoc """
-  The toolbar in a narrow window: New TODO, the Settings icon and the three dots stay
-  inside the window, and both still work by mouse.
+  The toolbar in a narrow window: New TODO and the three dots stay inside the
+  window, and both still work by mouse.
 
   From QA B-043 (shift 20261013-130001, fixed shift 20261015-124001 per the
   user's Q-009 answer): the controls were laid out at fixed widths that need
@@ -64,8 +64,7 @@ defmodule TodoMe.NarrowToolbarFitsSpex do
   end
 
   spex "The toolbar fits a 960-px window",
-    description:
-      "New TODO, the Settings icon and the dots are inside the window and answer a press",
+    description: "New TODO and the dots are inside the window and answer a press",
     tags: [:toolbar, :menubar, :resize] do
     scenario "at 960×700 nothing in the toolbar runs off the window" do
       given_ "the list in a 960×700 window", context do
@@ -76,14 +75,14 @@ defmodule TodoMe.NarrowToolbarFitsSpex do
         {:ok, context}
       end
 
-      then_ "New TODO, the Settings icon and the three dots end inside the window", context do
+      then_ "New TODO, the view switch, Sort, Filter and the three dots end inside the window",
+            context do
         assert settles?(fn -> right_edge(:main_menu_button) <= @width end, 20),
                "the three dots end at x #{right_edge(:main_menu_button)}, " <>
                  "past the #{@width}-px window"
 
         for id <- [
               :new_todo,
-              :icon_menu_settings,
               :view_seg_calendar,
               :sort_select,
               :filter_select

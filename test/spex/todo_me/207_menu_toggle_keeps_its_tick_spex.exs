@@ -9,10 +9,12 @@ defmodule TodoMe.MenuToggleKeepsItsTickSpex do
   unticked it for good: the next open said no zone, or no view, was in
   force, while the store still held it.
 
-  The tick is genuinely visual, so it is read off the screen: the inside
-  of a ticked row's box is lit by the mark's two strokes, an unticked box's
-  inside is the menu's own fill. Rows are found by their registered bounds,
-  as in spex 32.
+  Since T-97 part 2 the zones are the one menu's zone list, which draws the
+  check from the store rather than flipping a widget's own; this spex holds
+  it there. The tick is genuinely visual, so it is read off the screen: a
+  ticked row's check lights the pixels near its left edge, an unticked
+  row's are the list's own fill. Zones are found by their ids
+  (`{:main_menu_zone, zone}`), as in spex 32 and 352.
   """
   use SexySpex
 
@@ -20,8 +22,7 @@ defmodule TodoMe.MenuToggleKeepsItsTickSpex do
   alias TodoMe.RadixCache.TodoStore
   alias TodoMe.TestHelpers.{AppReset, Png, Screenshot}
 
-  @zone_rows ~w(icon_menu_settings_tz:system icon_menu_settings_tz:UTC
-                icon_menu_settings_tz:Pacific/Auckland icon_menu_settings_tz:Pacific/Honolulu)
+  @zone_rows [:system, "UTC", "Pacific/Auckland", "Pacific/Honolulu"]
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -35,36 +36,39 @@ defmodule TodoMe.MenuToggleKeepsItsTickSpex do
       "re-picking the current zone leaves it ticked; the lit List segment keeps the list (QA B-310)",
     tags: [:menubar, :mouse, :qa_b310] do
     scenario "System clock, pressed under the system clock" do
-      given_ "the system clock is the zone, and the Settings menu shows it ticked", context do
+      given_ "the system clock is the zone, and the zone list shows it ticked", context do
         AppReset.reset_view!()
         TodoStore.set_time_zone(:system)
         assert AppReset.wait_for_todos(fn todos -> todos.time_zone == :system end)
 
-        open_menu!("icon_menu_settings")
+        open_zone_list!()
         ticks = ticks!(@zone_rows, "/tmp/spex207_zone_before.png")
 
-        assert ticked(ticks) == ["icon_menu_settings_tz:system"],
+        assert ticked(ticks) == [:system],
                "before any press, the ticked zone rows were #{inspect(ticked(ticks))}"
 
         {:ok, context}
       end
 
       when_ "System clock is pressed, and the menu opened again", context do
-        click_row!("icon_menu_settings_tz:system")
-        assert AppReset.wait_for_todos(fn todos -> todos.time_zone == :system end)
+        {x, y} = AppReset.element_point!({:main_menu_zone, :system})
+        Probes.click(x, y)
+        assert AppReset.wait_for_no_text?("Keyboard shortcuts"), "the pick left the menu open"
+        assert AppReset.todos().time_zone == :system
         Process.sleep(300)
-        open_menu!("icon_menu_settings")
+        open_zone_list!()
         {:ok, context}
       end
 
       then_ "System clock is still the one ticked", context do
         ticks = ticks!(@zone_rows, "/tmp/spex207_zone_after.png")
 
-        assert ticked(ticks) == ["icon_menu_settings_tz:system"],
+        assert ticked(ticks) == [:system],
                "after a press on the ticked System clock the ticked zone rows were " <>
                  "#{inspect(ticked(ticks))}, though the zone is still the system clock"
 
         Probes.send_keys("escape", [])
+        assert AppReset.wait_for_no_text?("Keyboard shortcuts"), "Esc left the menu open"
         {:ok, context}
       end
     end
@@ -97,15 +101,17 @@ defmodule TodoMe.MenuToggleKeepsItsTickSpex do
 
   defp ticked(ticks), do: for({id, true} <- ticks, do: id)
 
-  # Each row's box sits 6-18 px into the row, centred on it; its inside is
-  # 9×9 px. The mark lights about 19 of those 81 pixels, an empty box none
-  # (measured shift 20261017-023001), so 6 is a tick and not anti-aliasing.
-  defp ticks!(row_ids, path) do
-    bounds = Enum.map(row_ids, &{&1, wait_for_row!(&1)})
+  # The check starts 11 px into the zone's row, centred on it, and runs
+  # down 4 px and up 9 (`MainMenu.draw_zone_list/6`); the 9×9 window from 8
+  # to 16 px in holds most of its first stroke. The row's fill (`:clear`, or
+  # `card_hover` under the pointer) lights none of it, so 6 is a tick and
+  # not anti-aliasing.
+  defp ticks!(zones, path) do
+    bounds = Enum.map(zones, &{&1, AppReset.element_rect!({:main_menu_zone, &1})})
     {:ok, _} = Screenshot.take!(path, 150)
     {width, _height, channels, pixels} = Png.decode!(path)
 
-    Enum.map(bounds, fn {id, %{left: left, top: top, height: height}} ->
+    Enum.map(bounds, fn {zone, {left, top, _width, height}} ->
       cy = trunc(top + height / 2)
 
       lit =
@@ -116,53 +122,19 @@ defmodule TodoMe.MenuToggleKeepsItsTickSpex do
             if r + g + b > 300, do: n + 1, else: n
         end
 
-      {id, lit >= 6}
+      {zone, lit >= 6}
     end)
   end
 
-  # ── driving the widget (as spex 32) ───────────────────────────────────────
+  # ── driving the one menu (as spex 32 and 352) ─────────────────────────────
 
-  defp open_menu!(icon_id) do
-    Probes.click_element(icon_id)
-    Process.sleep(400)
-  end
-
-  defp click_row!(row_id) do
-    %{left: x, top: y, width: w, height: h} = wait_for_row!(row_id)
-    Probes.click(x + w / 2, y + h / 2)
-    Process.sleep(500)
-  end
-
-  defp wait_for_row!(row_id, tries \\ 10) do
-    case row_bounds(row_id) do
-      %{} = bounds ->
-        bounds
-
-      nil when tries > 0 ->
-        Process.sleep(150)
-        wait_for_row!(row_id, tries - 1)
-
-      nil ->
-        raise "menu row #{inspect(row_id)} is not registered — is its menu open?"
-    end
-  end
-
-  defp row_bounds(row_id) do
-    {:ok, %{elements: elements}} = ScenicMcp.Tools.find_clickable_elements(%{})
-
-    Enum.find_value(elements, fn element ->
-      id = Map.get(element, "raw_id") || Map.get(element, :raw_id)
-
-      if to_string(id) == row_id do
-        bounds = Map.get(element, "bounds") || Map.get(element, :bounds)
-
-        %{
-          left: Map.get(bounds, "left") || Map.get(bounds, :left),
-          top: Map.get(bounds, "top") || Map.get(bounds, :top),
-          width: Map.get(bounds, "width") || Map.get(bounds, :width),
-          height: Map.get(bounds, "height") || Map.get(bounds, :height)
-        }
-      end
-    end)
+  defp open_zone_list! do
+    {x, y} = AppReset.element_point!(:main_menu_button)
+    Probes.click(x, y)
+    assert AppReset.wait_for_text?("Keyboard shortcuts"), "the dots opened no menu"
+    {x, y} = AppReset.element_point!({:main_menu_row, :time_zone})
+    Probes.click(x, y)
+    assert AppReset.wait_for_text?("Europe/London"), "Time zone opened no zone list"
+    Process.sleep(300)
   end
 end
