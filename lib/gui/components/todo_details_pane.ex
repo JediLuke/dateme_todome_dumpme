@@ -3399,7 +3399,6 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   defp subtasks_hidden(1), do: "1 subtask hidden: window too short"
   defp subtasks_hidden(count), do: "#{count} subtasks hidden: window too short"
 
-  # On the Description label's line, right-aligned: the only free row left.
   # Right-aligned on the "Description" label's line; a note too long to
   # clear the label by `space(:sm)` says only that something is hidden, as
   # at 960 the longer one ran into it ("Descriptionhistory and…", T-121).

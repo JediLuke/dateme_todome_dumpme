@@ -16,8 +16,7 @@ defmodule TodoMe.BlockerFieldMiddleBandSpex do
   """
   use SexySpex
 
-  alias TodoMe.RadixCache.TodoStore
-  alias TodoMe.TestHelpers.{AppReset, Keyboard, ViewportResizer}
+  alias TodoMe.TestHelpers.{AppReset, Keyboard, Png, Screenshot, ViewportResizer}
 
   @open "Fix the leaking tap"
   @blocker "Pay the electricity bill"
@@ -200,6 +199,73 @@ defmodule TodoMe.BlockerFieldMiddleBandSpex do
     end
   end
 
+  # #{@open} by its list row. A detached subtask opened in the pane scrolls
+  # the list to its own row, which can put #{@open}'s under the tools bar:
+  # the wheel brings the list back to its top first.
+  defp reopen! do
+    open = AppReset.todo!(@open)
+    AppReset.scroll_list(12, x: 200, y: 300)
+    AppReset.click_todo!(@open)
+    assert AppReset.wait_for_view(&(&1.selected_uuid == open.uuid)), "#{@open} did not reopen"
+    Process.sleep(300)
+  end
+
+  # Open a subtask of #{@open} from its row in the pane's Subtasks section,
+  # press the × on its "↳ #{@open}" line, and leave the pane on it.
+  defp detach_by_mouse!(title) do
+    open = AppReset.todo!(@open)
+
+    unless AppReset.view().selected_uuid == open.uuid, do: reopen!()
+
+    child = AppReset.todo!(title)
+    AppReset.click_element_at!(inspect({:subtask_open, child.uuid}))
+    assert AppReset.wait_for_view(&(&1.selected_uuid == child.uuid)), "\"#{title}\" did not open"
+    assert AppReset.wait_for_on_screen?([:detach_parent]), "\"#{title}\" has no parent ×"
+    Process.sleep(300)
+    AppReset.click_element_at!(:detach_parent)
+
+    assert AppReset.wait_for_todos(fn _todos -> linked(title, "subtask_of") == [] end),
+           "the × did not detach \"#{title}\""
+
+    Process.sleep(300)
+  end
+
+  # The Description label's last lit column and the first lit column after
+  # it, on the label's line, read from a shot. The pane's corner comes from
+  # its × (12 px in from the top) and Complete (20 px in from the left); the
+  # pane's right edge 12 px past the ×; the label's baseline is 264 px under the pane's top, and its eleven
+  # characters are 7.2 px each at the small size (Plex Mono: 0.6 em).
+  defp label_and_note_columns! do
+    {close_x, close_top, close_w, _h} = AppReset.element_rect!(:close_details)
+    {label_x, _y, _w2, _h2} = AppReset.element_rect!(:complete_todo)
+    baseline = round(close_top) - 12 + 264
+    {:ok, path} = Screenshot.take!("/tmp/spex346_note.png", 300)
+    png = Png.decode!(path)
+    background = pixel(png, {round(label_x) - 8, baseline - 4})
+
+    lit? = fn x ->
+      Enum.any?((baseline - 10)..(baseline - 1), fn y ->
+        {r, g, b} = pixel(png, {x, y})
+        {br, bg, bb} = background
+        abs(r - br) + abs(g - bg) + abs(b - bb) > 60
+      end)
+    end
+
+    first = round(label_x) - 2
+    label_last = round(label_x + 11 * 7.2)
+    pane_right = round(close_x + close_w) + 12
+    lit = Enum.filter(first..pane_right, lit?)
+    label_end = lit |> Enum.filter(&(&1 <= label_last)) |> Enum.max()
+    note_start = Enum.find(lit, &(&1 > label_last)) || raise "no note drawn on the label's line"
+    {label_end, note_start}
+  end
+
+  defp pixel({width, _height, channels, pixels}, {x, y}) do
+    offset = (round(y) * width + round(x)) * channels
+    <<_skip::binary-size(^offset), r, g, b, _rest::binary>> = pixels
+    {r, g, b}
+  end
+
   spex "+ blocked by… parks under four subtasks at 960×640 and comes back under two",
     description: "four subtasks fill the section: the field parks and the note names it",
     tags: [:links, :details, :resize] do
@@ -214,15 +280,28 @@ defmodule TodoMe.BlockerFieldMiddleBandSpex do
         assert AppReset.wait_for_text?("Tap step 4")
         assert AppReset.wait_for_text?("history, + blocked by… hidden: window too short")
         refute AppReset.wait_for_on_screen?([:blocker_pick_field], 600)
+
+        {label_end, note_start} = label_and_note_columns!()
+
+        assert note_start - label_end >= 8,
+               "the note starts #{note_start - label_end} px after the Description " <>
+                 "label (#{label_end} → #{note_start}); the design asks for 8"
+
         {:ok, context}
       end
 
-      when_ "two of the subtasks leave it", context do
-        # Setup, not the gesture under test: what is tested is the pane
-        # following the count.
-        for i <- [3, 4], do: TodoStore.set_parent(AppReset.todo!("Tap step #{i}").uuid, nil)
+      when_ "two subtasks are opened and detached by the × on their parent line", context do
+        # Tap step 4 by its row in the Subtasks section and its ×; Tap step 3
+        # the same way, from #{@open} opened again by its list row.
+        for i <- [4, 3], do: detach_by_mouse!("Tap step #{i}")
 
-        assert AppReset.wait_for_todos(fn _todos -> linked("Tap step 4", "subtask_of") == [] end)
+        assert AppReset.wait_for_todos(fn _todos ->
+                 linked("Tap step 3", "subtask_of") == [] and
+                   linked("Tap step 4", "subtask_of") == []
+               end),
+               "the × did not detach both subtasks"
+
+        reopen!()
         {:ok, context}
       end
 
