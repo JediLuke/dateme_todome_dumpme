@@ -1778,8 +1778,10 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     do: state.main_menu? or state.zone_list? or state.open_dropdown != nil
 
   # + New TODO and the dots follow the band's right edge by translate alone,
-  # so the search field keeps its focus and its text (AGENTS.md: a reframe
-  # that only moved things rebuilds nothing).
+  # and nothing is rebuilt (AGENTS.md: a reframe that only moved things
+  # rebuilds nothing). The search field keeps its focus and its text on the
+  # full redraw too (the reviewer of 2b-2c turned this path off and spex 354
+  # still passed), so 354 checks that outcome, not which path ran.
   defp move_right_end(graph, %{new_x: x, dots_x: dx}, %{new_x: x, dots_x: dx}), do: graph
 
   defp move_right_end(graph, old, new) do

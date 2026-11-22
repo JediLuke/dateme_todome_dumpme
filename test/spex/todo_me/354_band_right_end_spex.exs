@@ -3,9 +3,10 @@ defmodule TodoMe.BandRightEndSpex do
   + New TODO and the dots sit at the band's right end (T-97 2b-2c; shell
   spec §2, §7 item 8): the dots' right edge as far from the window's right
   edge as search is from its left, + New TODO's right edge 12 left of the
-  dots, at 1680, 1280 and 960. A resize that only moves them leaves the
-  search field alone: it keeps the keyboard and its text (AGENTS.md: a
-  reframe that only moved things rebuilds nothing).
+  dots, at 1680, 1280 and 960. Across the resizes the search field keeps
+  the keyboard and its text. That holds whether the bar only moved them
+  (1680 → 1280, by translate) or drew itself again (to 960, where the band
+  squeezes), so this checks the outcome, not which path ran.
 
   Controls are found by their registered bounds, not by fixed points.
   """
