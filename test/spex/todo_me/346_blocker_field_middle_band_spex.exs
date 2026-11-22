@@ -8,8 +8,11 @@ defmodule TodoMe.BlockerFieldMiddleBandSpex do
 
   At 960×640 and 960×700 the field is drawn, a press on it takes the
   keyboard, and a press on a candidate stores the link. The field takes
-  the Subtasks section's first row, so where a subtask is drawn there it
-  stays parked, and the note that names History names it too.
+  the Subtasks section's first row, and under one to three subtasks the
+  row after the last one, its box under it below one subtask and above it
+  below two or three (T-121's design answer: it parked under one subtask
+  over 88 px of empty pane). Four fill the section: it parks, and the note
+  that names History names it too.
   """
   use SexySpex
 
@@ -18,7 +21,6 @@ defmodule TodoMe.BlockerFieldMiddleBandSpex do
 
   @open "Fix the leaking tap"
   @blocker "Pay the electricity bill"
-  @child "Buy a tap washer"
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -99,44 +101,136 @@ defmodule TodoMe.BlockerFieldMiddleBandSpex do
     end
   end
 
-  spex "+ blocked by… gives way to a subtask at 960×640",
-    description: "with a subtask on the section's first row the field parks and the note says so",
+  defp dates(title) do
+    case AppReset.todo!(title).meta do
+      [meta | _rest] when is_map(meta) -> Map.take(meta, ["due_date", "planned_date"])
+      _none -> %{}
+    end
+  end
+
+  # A subtask added by a press on "+ add a subtask…", typing and Enter.
+  defp add_subtask!(title) do
+    AppReset.focus_field!(:subtask_field)
+    Keyboard.type(title)
+    Keyboard.chord(:key_enter)
+    open_uuid = AppReset.todo!(@open).uuid
+
+    assert AppReset.wait_for_todos(fn todos ->
+             Enum.any?(todos.all, &(&1.title == title)) and
+               linked(title, "subtask_of") == [open_uuid]
+           end),
+           "\"#{title}\" was not added as a subtask"
+
+    Process.sleep(300)
+  end
+
+  defp open_in_960!(height) do
+    ViewportResizer.resize(960, height)
+    Process.sleep(900)
+    AppReset.reset!()
+    todo = AppReset.todo!(@open)
+    assert AppReset.wait_for_text?(@open)
+    AppReset.click_todo!(@open)
+    assert AppReset.wait_for_view(&(&1.selected_uuid == todo.uuid)), "the TODO did not open"
+    Process.sleep(300)
+  end
+
+  # "+ blocked by…" sits 26 px a subtask under "↳ make subtask of…", which
+  # stays beside the first subtask row, plus 4 px clear of the last row.
+  defp field_gap do
+    {_px, py} = AppReset.element_origin!(:parent_pick_field)
+    {_bx, by} = AppReset.element_origin!(:blocker_pick_field)
+    by - py
+  end
+
+  for {height, count} <- [{640, 1}, {720, 1}, {640, 2}, {640, 3}] do
+    @height height
+    @count count
+
+    spex "+ blocked by… under #{@count} subtask(s) at 960×#{@height}",
+      description: "the field takes the first free row under the subtasks and a pick links",
+      tags: [:links, :details, :mouse, :resize] do
+      scenario "#{@open} with #{@count} subtask(s) added by mouse, 960×#{@height}" do
+        given_ "#{@open} open, with #{@count} subtask(s) added through its field", context do
+          open_in_960!(@height)
+          due = dates(@open)
+          for i <- 1..@count, do: add_subtask!("Tap step #{i}")
+
+          assert AppReset.wait_for_on_screen?([:blocker_pick_field]),
+                 "\"+ blocked by…\" is not drawn under #{@count} subtask(s)"
+
+          assert field_gap() == 26 * @count + 4,
+                 "\"+ blocked by…\" is not on the row after the last subtask"
+
+          {:ok, Map.put(context, :due, due)}
+        end
+
+        when_ "the field is pressed, \"elec\" typed and the candidate pressed", context do
+          AppReset.click_element_at!(:blocker_pick_field)
+
+          assert AppReset.wait_for_view(&(&1.focus == :blocker_pick)),
+                 "a press on \"+ blocked by…\" did not take the keyboard"
+
+          Process.sleep(200)
+          Keyboard.type("elec")
+          assert AppReset.wait_for_on_screen?([:blocker_pick_0]), "\"elec\" listed nothing"
+          Process.sleep(300)
+          {_x, field_y} = AppReset.element_origin!(:blocker_pick_field)
+          {_x, pick_y} = AppReset.element_origin!(:blocker_pick_0)
+
+          # Two rows fit under one subtask; under two or three it opens above.
+          if @count == 1,
+            do: assert(pick_y > field_y, "the box did not open under the field"),
+            else: assert(pick_y < field_y, "the box did not open above the field")
+
+          AppReset.click_element_at!(:blocker_pick_0)
+          {:ok, context}
+        end
+
+        then_ "#{@open} is blocked by #{@blocker}, its dates untouched", context do
+          blocker = AppReset.todo!(@blocker)
+
+          assert AppReset.wait_for_todos(fn _todos -> blocker_uuids(@open) == [blocker.uuid] end),
+                 "no blocked-by link was stored"
+
+          assert dates(@open) == context.due, "a pick on the box changed a date"
+          {:ok, context}
+        end
+      end
+    end
+  end
+
+  spex "+ blocked by… parks under four subtasks at 960×640 and comes back under two",
+    description: "four subtasks fill the section: the field parks and the note names it",
     tags: [:links, :details, :resize] do
-    scenario "#{@open} with one subtask, in a 960×640 window" do
-      given_ "#{@open} has a subtask", context do
-        ViewportResizer.resize(960, 640)
-        Process.sleep(900)
-        AppReset.reset!()
-        # Setup, not the gesture under test.
-        TodoStore.create_todo(%{title: @child})
-
-        assert AppReset.wait_for_todos(fn todos ->
-                 Enum.any?(todos.all, &(&1.title == @child))
-               end)
-
-        TodoStore.set_parent(AppReset.todo!(@child).uuid, AppReset.todo!(@open).uuid)
-
-        open_uuid = AppReset.todo!(@open).uuid
-
-        assert AppReset.wait_for_todos(fn _todos ->
-                 linked(@child, "subtask_of") == [open_uuid]
-               end)
-
+    scenario "#{@open} with four subtasks, then two, in a 960×640 window" do
+      given_ "#{@open} open, with four subtasks added through its field", context do
+        open_in_960!(640)
+        for i <- 1..4, do: add_subtask!("Tap step #{i}")
         {:ok, context}
       end
 
-      when_ "#{@open} is opened by a press on its row", context do
-        todo = AppReset.todo!(@open)
-        assert AppReset.wait_for_text?(@open)
-        AppReset.click_todo!(@open)
-        assert AppReset.wait_for_view(&(&1.selected_uuid == todo.uuid)), "the TODO did not open"
-        {:ok, context}
-      end
-
-      then_ "the subtask has its row and the note names the parked field", context do
-        assert AppReset.wait_for_text?(@child)
-        assert AppReset.wait_for_text?("history and blocker field hidden: window too short")
+      then_ "the field parks and the note names it, clear of the Description label", context do
+        assert AppReset.wait_for_text?("Tap step 4")
+        assert AppReset.wait_for_text?("history, + blocked by… hidden: window too short")
         refute AppReset.wait_for_on_screen?([:blocker_pick_field], 600)
+        {:ok, context}
+      end
+
+      when_ "two of the subtasks leave it", context do
+        # Setup, not the gesture under test: what is tested is the pane
+        # following the count.
+        for i <- [3, 4], do: TodoStore.set_parent(AppReset.todo!("Tap step #{i}").uuid, nil)
+
+        assert AppReset.wait_for_todos(fn _todos -> linked("Tap step 4", "subtask_of") == [] end)
+        {:ok, context}
+      end
+
+      then_ "the field is back, on the row after the second subtask", context do
+        assert AppReset.wait_for_on_screen?([:blocker_pick_field]),
+               "\"+ blocked by…\" did not come back under two subtasks"
+
+        assert field_gap() == 26 * 2 + 4
         {:ok, context}
       end
     end
