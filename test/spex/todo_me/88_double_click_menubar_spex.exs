@@ -56,13 +56,15 @@ defmodule TodoMe.DoubleClickMenubarSpex do
     end
 
     scenario "a deliberate press on the icon later still closes it" do
-      given_ "the View menu, double-clicked open", context do
+      # T-97 part 1b: Settings is the band's last icon menu (View went).
+      given_ "the Settings menu, double-clicked open", context do
         AppReset.reset!()
         AppReset.reset_view!()
         Process.sleep(300)
-        point = double_click_icon!("icon_menu_view")
+        zone = AppReset.todos().time_zone
+        point = double_click_icon!("icon_menu_settings")
         Process.sleep(600)
-        {:ok, Map.put(context, :point, point)}
+        {:ok, Map.merge(context, %{point: point, zone: zone})}
       end
 
       when_ "the icon is pressed once more", context do
@@ -72,16 +74,17 @@ defmodule TodoMe.DoubleClickMenubarSpex do
         {:ok, context}
       end
 
-      and_ "the spot where its Keyboard shortcuts row was is clicked", context do
-        click_row!("icon_menu_view_menu_help")
+      and_ "the spot where its Pacific/Honolulu row was is clicked", context do
+        click_row!("icon_menu_settings_tz:Pacific/Honolulu")
         {:ok, context}
       end
 
-      then_ "the shortcuts did not open: the menu had closed", context do
+      then_ "the time zone did not change: the menu had closed", context do
         Process.sleep(300)
 
-        assert AppReset.view().dialog == nil,
-               "the icon's press did not close the menu: its Keyboard shortcuts row took the click"
+        assert AppReset.todos().time_zone == context.zone,
+               "the icon's press did not close the menu: its Honolulu row took the click " <>
+                 "(time zone now #{inspect(AppReset.todos().time_zone)})"
 
         AppReset.reset_view!()
         {:ok, context}

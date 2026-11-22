@@ -42,10 +42,12 @@ defmodule TodoMe.HelpAndResizeSpex do
         :ok
       end
 
-      when_ "the Help menu is opened and Keyboard shortcuts chosen", context do
-        Probes.click_element("icon_menu_help")
+      when_ "the one menu is opened and Keyboard shortcuts chosen", context do
+        {x, y} = AppReset.element_point!(:main_menu_button)
+        Probes.click(x, y)
         Process.sleep(400)
-        click_row!("icon_menu_help_menu_help")
+        {x, y} = AppReset.element_point!({:main_menu_row, :help})
+        Probes.click(x, y)
         {:ok, context}
       end
 
@@ -125,41 +127,5 @@ defmodule TodoMe.HelpAndResizeSpex do
         :ok
       end
     end
-  end
-
-  # Menubar rows register under string ids with screen bounds; click the
-  # centre (the element table resolves names as atoms). As in spex 32.
-  defp click_row!(row_id, tries \\ 10) do
-    case row_bounds(row_id) do
-      %{left: x, top: y, width: w, height: h} ->
-        Probes.click(x + w / 2, y + h / 2)
-        Process.sleep(500)
-
-      nil when tries > 0 ->
-        Process.sleep(150)
-        click_row!(row_id, tries - 1)
-
-      nil ->
-        raise "menu row #{inspect(row_id)} is not registered — is its menu open?"
-    end
-  end
-
-  defp row_bounds(row_id) do
-    {:ok, %{elements: elements}} = ScenicMcp.Tools.find_clickable_elements(%{})
-
-    Enum.find_value(elements, fn element ->
-      id = Map.get(element, "raw_id") || Map.get(element, :raw_id)
-
-      if to_string(id) == row_id do
-        bounds = Map.get(element, "bounds") || Map.get(element, :bounds)
-
-        %{
-          left: Map.get(bounds, "left") || Map.get(bounds, :left),
-          top: Map.get(bounds, "top") || Map.get(bounds, :top),
-          width: Map.get(bounds, "width") || Map.get(bounds, :width),
-          height: Map.get(bounds, "height") || Map.get(bounds, :height)
-        }
-      end
-    end)
   end
 end

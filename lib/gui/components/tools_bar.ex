@@ -41,7 +41,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   alias Scenic.Graph
   alias ScenicWidgets.TextField
   alias ScenicWidgets.IconMenu
-  alias ScenicWidgets.Menu.Model.{Item, Section, Toggle}
+  alias ScenicWidgets.Menu.Model.{Section, Toggle}
   alias TodoMe.Core.{Clock, Subtasks, Tags, Validate}
   alias TodoMe.GUI.{Commands, Keymap, NamedComponent, Theme}
   alias TodoMe.GUI.Components.{MainMenu, NewTodoDialog}
@@ -100,7 +100,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   @segment_inset 3
   @button_width 120
   @menu_icon 35
-  @menu_count 3
+  @menu_count 1
   # How far a narrow window may squeeze the search field, then the Filter and
   # Sort boxes, so the toolbar and menubar fit down to about 950 px (QA B-043,
   # Q-009). A squeezed box shortens its label with "…"; its list keeps the
@@ -627,11 +627,6 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   end
 
   # ── the menubar ───────────────────────────────────────────────────────────
-
-  def handle_event({:menu_item_clicked, "menu_" <> item}, _from, scene) do
-    menu_action(item, scene.assigns.state)
-    {:halt, remember_menu_pick(scene)}
-  end
 
   # Toggle rows report a value change, not a click, and leave the menu open;
   # a zone is a choice, so the menu closes on it.
@@ -1687,20 +1682,12 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   # ── the menubar ───────────────────────────────────────────────────────────
 
-  # Three menus; the TODO rows moved to the one menu behind the three dots
-  # (T-97). Rows that are commands take their label and shortcut from the
-  # command table; the rest are the settings that have no key.
+  # One menu, Settings. The TODO rows and Keyboard shortcuts moved to the
+  # one menu behind the three dots, and the View and Help icons went with
+  # them (T-97, shell spec §5, §7 item 8). Help has no key of its own: the
+  # user ruled that `?` must never open it (QA B-011).
   defp build_menus(todos) do
     [
-      %{
-        id: :view,
-        icon: :view,
-        tooltip: "View",
-        # The view is chosen on the band's switch alone (T-95, shell spec
-        # §5: the toggles are merged into it); this menu keeps Keyboard
-        # shortcuts until the one menu takes it (T-97).
-        items: [command_item(:help)]
-      },
       %{
         id: :settings,
         icon: "*",
@@ -1711,26 +1698,8 @@ defmodule TodoMe.GUI.Components.ToolsBar do
             zone_row(:system, todos.time_zone)
           ] ++
             Enum.map(Clock.zones(), &zone_row(&1, todos.time_zone))
-      },
-      # Help has no key: the user ruled that `?` must never open it (QA B-011).
-      %{
-        id: :help,
-        icon: "?",
-        tooltip: "Help",
-        items: [command_item(:help)]
       }
     ]
-  end
-
-  defp command_item(id) do
-    command = Commands.fetch!(id)
-
-    %Item{
-      id: "menu_#{id}",
-      label: command.label,
-      shortcut: command.shortcut,
-      tooltip: command.description
-    }
   end
 
   # The open one menu is drawn again when a snapshot changes what its rows

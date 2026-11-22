@@ -37,7 +37,7 @@ defmodule TodoMe.HelpFitsShortWindowSpex do
   spex "Help fits a short window",
     description: "the shortcut panel closes up its lines to stay inside the window (QA B-314)",
     tags: [:help, :resize, :mouse, :qa_b314] do
-    scenario "Keyboard shortcuts from the Help menu in a 1000×500 window" do
+    scenario "Keyboard shortcuts from the one menu in a 1000×500 window" do
       given_ "a 1000×500 window", context do
         AppReset.reset_view!()
         ViewportResizer.resize(@width, @height)
@@ -45,10 +45,12 @@ defmodule TodoMe.HelpFitsShortWindowSpex do
         {:ok, context}
       end
 
-      when_ "the Help menu's Keyboard shortcuts is chosen", context do
-        Probes.click_element("icon_menu_help")
+      when_ "the one menu's Keyboard shortcuts is chosen", context do
+        {x, y} = AppReset.element_point!(:main_menu_button)
+        Probes.click(x, y)
         Process.sleep(400)
-        click_row!("icon_menu_help_menu_help")
+        {x, y} = AppReset.element_point!({:main_menu_row, :help})
+        Probes.click(x, y)
         assert AppReset.wait_for_view(fn view -> view.dialog == :help end)
         {:ok, context}
       end
@@ -89,40 +91,5 @@ defmodule TodoMe.HelpFitsShortWindowSpex do
     <<_skip::binary-size(^offset), r, g, b, _rest::binary>> = pixels
     {pr, pg, pb} = @panel_fill
     abs(r - pr) <= 3 and abs(g - pg) <= 3 and abs(b - pb) <= 3
-  end
-
-  # Menubar rows register under string ids with screen bounds (as spex 12).
-  defp click_row!(row_id, tries \\ 10) do
-    case row_bounds(row_id) do
-      %{left: x, top: y, width: w, height: h} ->
-        Probes.click(x + w / 2, y + h / 2)
-        Process.sleep(500)
-
-      nil when tries > 0 ->
-        Process.sleep(150)
-        click_row!(row_id, tries - 1)
-
-      nil ->
-        raise "menu row #{inspect(row_id)} is not registered — is its menu open?"
-    end
-  end
-
-  defp row_bounds(row_id) do
-    {:ok, %{elements: elements}} = ScenicMcp.Tools.find_clickable_elements(%{})
-
-    Enum.find_value(elements, fn element ->
-      id = Map.get(element, "raw_id") || Map.get(element, :raw_id)
-
-      if to_string(id) == row_id do
-        bounds = Map.get(element, "bounds") || Map.get(element, :bounds)
-
-        %{
-          left: Map.get(bounds, "left") || Map.get(bounds, :left),
-          top: Map.get(bounds, "top") || Map.get(bounds, :top),
-          width: Map.get(bounds, "width") || Map.get(bounds, :width),
-          height: Map.get(bounds, "height") || Map.get(bounds, :height)
-        }
-      end
-    end)
   end
 end
