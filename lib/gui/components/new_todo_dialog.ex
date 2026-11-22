@@ -583,6 +583,16 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
     {:halt, submit(scene)}
   end
 
+  # The press that opened the calendar blurred the field typed in, and the
+  # open calendar held the keyboard: once it has closed, by any route, that
+  # field gets the keyboard back, as after any other press in the panel (QA
+  # B-125). It said nothing on Esc or a press outside, so every letter after
+  # it was dropped until a field was pressed (T-136, QA F-039).
+  defp do_handle_event({:date_picker_closed, :dialog_due_date}, _from, scene) do
+    Process.send_after(self(), :keep_typing, @keep_typing_ms)
+    {:halt, scene}
+  end
+
   defp do_handle_event({:date_selected, :dialog_due_date, date}, _from, scene) do
     {:noreply, updated} = rerender(scene, put_in_draft(scene, :due_date, date))
     {:halt, updated}
