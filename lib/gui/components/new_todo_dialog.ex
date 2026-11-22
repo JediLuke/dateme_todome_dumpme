@@ -1435,6 +1435,9 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
         hit_test_press: true,
         undo_keys: true,
         initial_text: "",
+        # Says a label can be typed here, new or not (T-101). Drawn in the
+        # field's placeholder grey, as the pane's "+ add a subtask…" is.
+        placeholder: "+ tag",
         font: Theme.font(Theme.font_size(:body)),
         colors: Theme.field_colors(:sunken)
       },
