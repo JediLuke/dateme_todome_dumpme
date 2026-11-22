@@ -23,9 +23,6 @@ defmodule TodoMe.MenuToggleKeepsItsTickSpex do
   @zone_rows ~w(icon_menu_settings_tz:system icon_menu_settings_tz:UTC
                 icon_menu_settings_tz:Pacific/Auckland icon_menu_settings_tz:Pacific/Honolulu)
 
-  @view_rows ~w(icon_menu_view_menu_view_list icon_menu_view_menu_view_kanban
-                icon_menu_view_menu_view_calendar)
-
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
     Process.sleep(1_500)
@@ -34,7 +31,8 @@ defmodule TodoMe.MenuToggleKeepsItsTickSpex do
   end
 
   spex "A menu row already in force keeps its tick when pressed",
-    description: "re-picking the current zone or view leaves it ticked (QA B-310)",
+    description:
+      "re-picking the current zone leaves it ticked; the lit List segment keeps the list (QA B-310)",
     tags: [:menubar, :mouse, :qa_b310] do
     scenario "System clock, pressed under the system clock" do
       given_ "the system clock is the zone, and the Settings menu shows it ticked", context do
@@ -71,20 +69,14 @@ defmodule TodoMe.MenuToggleKeepsItsTickSpex do
       end
     end
 
-    # T-95 part 1b-2: the View menu's view rows are gone (the band's switch
-    # is the one place a view is chosen), so there is no view tick to lose.
-    # The same press now lands on the switch's lit segment.
+    # T-95 part 1b-2 took the view rows out of the View menu and T-97 part
+    # 1b took the View menu away: the band's switch is the one place a view
+    # is chosen, so there is no view tick to lose. The same press now lands
+    # on the switch's lit segment.
     scenario "List, pressed in the list" do
-      given_ "the list is showing, and the View menu offers no view rows", context do
+      given_ "the list is showing", context do
         AppReset.reset_view!()
         assert AppReset.wait_for_view(fn view -> view.mode == :list end)
-
-        open_menu!("icon_menu_view")
-        wait_for_row!("icon_menu_view_menu_help")
-        rows = Enum.filter(@view_rows, &row_bounds/1)
-        assert rows == [], "the View menu still offers views: #{inspect(rows)}"
-        Probes.send_keys("escape", [])
-        Process.sleep(300)
         {:ok, context}
       end
 

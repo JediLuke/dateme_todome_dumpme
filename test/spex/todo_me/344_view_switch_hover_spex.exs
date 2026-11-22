@@ -141,8 +141,10 @@ defmodule TodoMe.ViewSwitchHoverSpex do
         {:ok, Map.put(context, :at, {x, y})}
       end
 
-      when_ "the window is made 1280 wide, the pointer not moving", context do
-        ViewportResizer.resize(1280, 800)
+      # 1200, not 1280: since T-97 1b the band is 70 px narrower and fits
+      # 1280 almost whole, so the switch moved too little to leave Board.
+      when_ "the window is made 1200 wide, the pointer not moving", context do
+        ViewportResizer.resize(1200, 800)
         Process.sleep(900)
         {:ok, shot} = screenshot("/tmp/spex344_resize_after.png")
         {:ok, Map.put(context, :shot, shot)}

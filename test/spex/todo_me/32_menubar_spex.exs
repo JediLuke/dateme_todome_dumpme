@@ -1,6 +1,7 @@
 defmodule TodoMe.MenubarSpex do
   @moduledoc """
-  The menubar beside New TODO: three icons, each a dropdown of rows.
+  The menubar beside New TODO: the Settings icon (a dropdown of rows) and
+  the one menu behind the three dots (T-97).
 
   From the 2026-09-28 request: "next to the 'new todo' it would be nice to
   get a menubar, then we can hide stuff like these settings behind one of
@@ -28,42 +29,56 @@ defmodule TodoMe.MenubarSpex do
   end
 
   spex "Menubar",
-    description: "commands, views and the time zone, from dropdowns",
+    description: "commands from the one menu, the time zone from Settings",
     tags: [:journey, :menubar] do
-    # T-95 part 1b-2: the view is chosen in one place, the band's switch
-    # (shell spec §5: the View menu's toggles are merged into it). The View
-    # menu keeps "Keyboard shortcuts" until the one menu (T-97) takes it.
-    scenario "the View menu holds Keyboard shortcuts and no view rows" do
-      when_ "the View menu is opened over the list", context do
+    # T-97 part 1b: the View and Help icons are gone; Keyboard shortcuts is
+    # the one menu's last row, and it opens the shortcuts from the list, the
+    # board and the calendar (shell spec §7 item 8).
+    scenario "no View or Help icon; Keyboard shortcuts from the one menu in every view" do
+      given_ "the list, with the band drawn", context do
         AppReset.reset_view!()
-        open_menu!("icon_menu_view")
+        AppReset.element_rect!(:main_menu_button)
         {:ok, context}
       end
 
-      then_ "its only row is Keyboard shortcuts", context do
-        assert wait_for_row?("icon_menu_view_menu_help"),
-               "the View menu has no Keyboard shortcuts row"
+      then_ "the band draws no View and no Help icon", context do
+        for icon <- ~w(icon_menu_view icon_menu_help) do
+          refute row_bounds(icon), "the band still draws #{icon}"
+        end
 
-        rows =
-          for id <- ~w(list kanban calendar),
-              row_bounds("icon_menu_view_menu_view_" <> id),
-              do: id
-
-        assert rows == [], "the View menu still offers views: #{inspect(rows)}"
+        assert row_bounds("icon_menu_settings"), "the Settings icon is not drawn"
         {:ok, context}
       end
 
-      when_ "Keyboard shortcuts is pressed", context do
-        click_row!("icon_menu_view_menu_help")
-        {:ok, context}
-      end
+      then_ "Keyboard shortcuts opens the shortcuts from the list, the board and the calendar",
+            context do
+        for {segment, mode} <- [
+              view_seg_list: :list,
+              view_seg_kanban: :kanban,
+              view_seg_calendar: :calendar
+            ] do
+          AppReset.press_element!(segment)
 
-      then_ "the shortcuts open, and no TODO was opened under the row", context do
-        assert AppReset.wait_for_view(fn view -> view.dialog == :help end),
-               "the View menu's Keyboard shortcuts row did not open the shortcuts"
+          assert AppReset.wait_for_view(fn view -> view.mode == mode end),
+                 "#{inspect(segment)} did not show #{mode}"
 
-        assert AppReset.view().selected_uuid == nil,
-               "the menu row's click fell through to the card underneath it"
+          press_dots!()
+          {x, y} = AppReset.element_point!({:main_menu_row, :help})
+          Probes.click(x, y)
+
+          assert AppReset.wait_for_view(fn view -> view.dialog == :help end),
+                 "in #{mode}, the one menu's Keyboard shortcuts did not open the shortcuts"
+
+          assert AppReset.view().selected_uuid == nil,
+                 "in #{mode}, the row's press fell through to what is under it"
+
+          Keyboard.chord(:key_esc)
+
+          assert AppReset.wait_for_view(fn view -> view.dialog == nil end),
+                 "in #{mode}, Esc did not close the shortcuts"
+
+          Process.sleep(300)
+        end
 
         AppReset.reset_view!()
         {:ok, context}
@@ -127,23 +142,6 @@ defmodule TodoMe.MenubarSpex do
                "with no menu open, Esc no longer closed the details pane"
 
         {:ok, context}
-      end
-    end
-
-    scenario "the one menu runs commands" do
-      when_ "Keyboard shortcuts is chosen from the one menu", context do
-        AppReset.reset_view!()
-        press_dots!()
-        {x, y} = AppReset.element_point!({:main_menu_row, :help})
-        Probes.click(x, y)
-        {:ok, context}
-      end
-
-      then_ "the shortcuts open" do
-        assert AppReset.wait_for_view(fn view -> view.dialog == :help end)
-        Probes.send_keys("escape", [])
-        assert AppReset.wait_for_view(fn view -> view.dialog == nil end)
-        :ok
       end
     end
 

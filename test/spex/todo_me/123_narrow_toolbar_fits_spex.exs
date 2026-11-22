@@ -1,6 +1,6 @@
 defmodule TodoMe.NarrowToolbarFitsSpex do
   @moduledoc """
-  The toolbar in a narrow window: New TODO and all four menubar icons stay
+  The toolbar in a narrow window: New TODO, the Settings icon and the three dots stay
   inside the window, and both still work by mouse.
 
   From QA B-043 (shift 20261013-130001, fixed shift 20261015-124001 per the
@@ -63,24 +63,9 @@ defmodule TodoMe.NarrowToolbarFitsSpex do
     end
   end
 
-  # Rows register under string ids with screen bounds; click the centre.
-  defp click_row!(row_id, tries \\ 10) do
-    case bounds(row_id) do
-      {x, y, w, h} ->
-        Probes.click(x + w / 2, y + h / 2)
-        Process.sleep(500)
-
-      nil when tries > 0 ->
-        Process.sleep(150)
-        click_row!(row_id, tries - 1)
-
-      nil ->
-        raise "menu row #{inspect(row_id)} is not registered — is its menu open?"
-    end
-  end
-
   spex "The toolbar fits a 960-px window",
-    description: "New TODO and every menubar icon are inside the window and answer a press",
+    description:
+      "New TODO, the Settings icon and the dots are inside the window and answer a press",
     tags: [:toolbar, :menubar, :resize] do
     scenario "at 960×700 nothing in the toolbar runs off the window" do
       given_ "the list in a 960×700 window", context do
@@ -91,12 +76,18 @@ defmodule TodoMe.NarrowToolbarFitsSpex do
         {:ok, context}
       end
 
-      then_ "New TODO and all four menubar icons end inside the window", context do
-        assert settles?(fn -> right_edge(:icon_menu_help) <= @width end, 20),
-               "the Help menu's icon ends at x #{right_edge(:icon_menu_help)}, " <>
+      then_ "New TODO, the Settings icon and the three dots end inside the window", context do
+        assert settles?(fn -> right_edge(:main_menu_button) <= @width end, 20),
+               "the three dots end at x #{right_edge(:main_menu_button)}, " <>
                  "past the #{@width}-px window"
 
-        for id <- [:new_todo, :main_menu_button, :view_seg_calendar, :sort_select, :filter_select] do
+        for id <- [
+              :new_todo,
+              :icon_menu_settings,
+              :view_seg_calendar,
+              :sort_select,
+              :filter_select
+            ] do
           assert right_edge(id) <= @width,
                  "#{inspect(id)} ends at x #{right_edge(id)}, past the #{@width}-px window"
         end
@@ -119,16 +110,18 @@ defmodule TodoMe.NarrowToolbarFitsSpex do
         {:ok, context}
       end
 
-      when_ "the Help menu is opened and Keyboard shortcuts chosen", context do
-        Probes.click_element("icon_menu_help")
+      when_ "the one menu is opened and Keyboard shortcuts chosen", context do
+        {x, y} = AppReset.element_point!(:main_menu_button)
+        Probes.click(x, y)
         Process.sleep(400)
-        click_row!("icon_menu_help_menu_help")
+        {x, y} = AppReset.element_point!({:main_menu_row, :help})
+        Probes.click(x, y)
         {:ok, context}
       end
 
       then_ "the shortcuts overlay is up", context do
         assert AppReset.wait_for_view(fn view -> view.dialog == :help end),
-               "the Help menu at #{@width} px opened #{inspect(AppReset.view().dialog)}"
+               "the one menu's Keyboard shortcuts at #{@width} px opened #{inspect(AppReset.view().dialog)}"
 
         AppReset.reset_view!()
         {:ok, context}
