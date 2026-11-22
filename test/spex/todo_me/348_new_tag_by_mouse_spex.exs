@@ -7,7 +7,7 @@ defmodule TodoMe.NewTagByMouseSpex do
   The dialog always kept a typed tag (Enter, or Create with it still typed:
   QA B-018), but nothing said so: the empty Tags field was blank, and typing
   a label no TODO carried drew nothing under it. Now the empty field reads
-  "+ tag", and the band under it ends with "+ new tag #<typed>", which a
+  "+ tag", and the band under it ends with "+ new tag <typed>", which a
   press adds as a chip. Done by presses alone at 1680×1005 and 960×640; only
   the new TODO is written.
   """
@@ -80,8 +80,12 @@ defmodule TodoMe.NewTagByMouseSpex do
     Keyboard.type(@new_tag)
     Process.sleep(500)
 
-    assert AppReset.wait_for_text?("+ new tag ##{@new_tag}"),
+    assert AppReset.wait_for_text?("+ new tag #{@new_tag}"),
            "typing a label no TODO carries drew no \"+ new tag\" row"
+
+    # Spelled as the chip it makes: no "#" (QA F-034, T-129).
+    assert AppReset.wait_for_no_text?("+ new tag ##{@new_tag}"),
+           "the row spells the label with a \"#\" its chip doesn't draw"
   end
 
   defp press_row_type_and_create! do
@@ -108,7 +112,7 @@ defmodule TodoMe.NewTagByMouseSpex do
   end
 
   spex "A new tag is offered by name, by mouse",
-    description: "\"+ tag\" in the empty field; \"+ new tag #…\" in the band, a press adds it",
+    description: "\"+ tag\" in the empty field; \"+ new tag …\" in the band, a press adds it",
     tags: [:tags, :create, :new_todo] do
     scenario "at 1680×1005" do
       given_ "a 1680×1005 window, New TODO opened by its button, a title, Tags pressed",
@@ -126,7 +130,7 @@ defmodule TodoMe.NewTagByMouseSpex do
         {:ok, context}
       end
 
-      when_ "its \"+ new tag #…\" row is pressed, another typed, and Create pressed", context do
+      when_ "its \"+ new tag …\" row is pressed, another typed, and Create pressed", context do
         press_row_type_and_create!()
         {:ok, context}
       end
@@ -152,7 +156,7 @@ defmodule TodoMe.NewTagByMouseSpex do
         {:ok, context}
       end
 
-      when_ "its \"+ new tag #…\" row is pressed, another typed, and Create pressed", context do
+      when_ "its \"+ new tag …\" row is pressed, another typed, and Create pressed", context do
         press_row_type_and_create!()
         {:ok, context}
       end

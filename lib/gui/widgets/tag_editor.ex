@@ -64,7 +64,7 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
 
   @doc """
   The labels on offer: none while the band is closed. Typed text that names
-  no label yet comes last, drawn as "+ new tag #…" (`new_label/2`), so a
+  no label yet comes last, drawn as "+ new tag …" (`new_label/2`), so a
   mouse user sees it will be kept and can press it (T-101).
   """
   def suggestions(%{tag_query: nil}, _tags), do: []
@@ -430,8 +430,11 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
     |> Enum.reverse()
   end
 
-  # The band's bubble for the typed text that is no label yet (T-101).
-  defp bubble_text(tag, tag), do: "+ new tag #" <> tag
+  # The band's bubble for the typed text that is no label yet (T-101),
+  # spelled as the chip it makes draws it: with a "#" in front, a stored
+  # "#shed" and a new "shed" read the same, and "#shed" typed read "##shed"
+  # (QA F-034, T-129; new-todo spec §8 ticket 5, amended 2026-11-22).
+  defp bubble_text(tag, tag), do: "+ new tag " <> tag
   defp bubble_text(tag, _new), do: tag
 
   # That bubble's id names no label: the host reads `new_label/2` at the
