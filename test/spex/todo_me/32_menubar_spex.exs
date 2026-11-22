@@ -98,21 +98,21 @@ defmodule TodoMe.MenubarSpex do
     # dropdowns if they're active". The menu used to close and the root's
     # Back ran on the same press, closing the details pane underneath.
     scenario "Esc closes an open menu, and only the menu" do
-      when_ "a TODO is open, the TODO menu is opened, and Esc is pressed", context do
+      when_ "a TODO is open, the one menu is opened, and Esc is pressed", context do
         AppReset.reset_view!()
         todo = AppReset.todo!("Water the plants")
         AppReset.click_todo!(todo.title)
         assert AppReset.wait_for_view(fn view -> view.selected_uuid == todo.uuid end)
 
-        open_menu!("icon_menu_todo")
-        assert AppReset.wait_for_text?("Complete / reopen"), "the TODO menu did not open"
+        press_dots!()
+        assert AppReset.wait_for_text?("Mark done"), "the one menu did not open"
         Keyboard.chord(:key_esc)
         Process.sleep(400)
         {:ok, Map.put(context, :todo, todo)}
       end
 
       then_ "the menu is closed and the details pane is still open", context do
-        assert AppReset.wait_for_no_text?("Complete / reopen"), "Esc did not close the menu"
+        assert AppReset.wait_for_no_text?("Mark done"), "Esc did not close the menu"
 
         assert AppReset.view().selected_uuid == context.todo.uuid,
                "Esc closed the details pane underneath the menu as well"
@@ -130,16 +130,17 @@ defmodule TodoMe.MenubarSpex do
       end
     end
 
-    scenario "the TODO menu runs commands" do
-      when_ "New TODO is chosen from the TODO menu", context do
+    scenario "the one menu runs commands" do
+      when_ "Keyboard shortcuts is chosen from the one menu", context do
         AppReset.reset_view!()
-        open_menu!("icon_menu_todo")
-        click_row!("icon_menu_todo_menu_new_todo")
+        press_dots!()
+        {x, y} = AppReset.element_point!({:main_menu_row, :help})
+        Probes.click(x, y)
         {:ok, context}
       end
 
-      then_ "the dialog opens" do
-        assert AppReset.wait_for_view(fn view -> view.dialog == :new_todo end)
+      then_ "the shortcuts open" do
+        assert AppReset.wait_for_view(fn view -> view.dialog == :help end)
         Probes.send_keys("escape", [])
         assert AppReset.wait_for_view(fn view -> view.dialog == nil end)
         :ok
@@ -262,6 +263,13 @@ defmodule TodoMe.MenubarSpex do
   end
 
   # ── driving the widget ────────────────────────────────────────────────────
+
+  # The one menu opens from the three dots (T-97).
+  defp press_dots! do
+    {x, y} = AppReset.element_point!(:main_menu_button)
+    Probes.click(x, y)
+    Process.sleep(400)
+  end
 
   defp open_menu!(icon_id) do
     Probes.click_element(icon_id)

@@ -848,6 +848,13 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   defp in_band?(%{frame: frame}, {cx, cy}),
     do: cx >= 0 and cx < frame.size.width and cy >= 0 and cy < frame.size.height
 
+  defp dots_area(state) do
+    x = layout(state.frame).dots_x
+    y = main_button_y(state)
+    size = MainMenu.button_size()
+    {x, y, x + size, y + size}
+  end
+
   # Whether a point in this bar's coordinates is on the three dots.
   defp over_dots?(state, {px, py}) do
     x = layout(state.frame).dots_x
@@ -1161,7 +1168,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     cond do
       state.view.dialog != nil -> {:noreply, scene}
       state.main_menu? -> {:noreply, close_main_menu(scene)}
-      true -> {:noreply, open_main_menu(scene)}
+      # The second press of a double-click on the dots would shut the menu
+      # the first opened, as on a menubar icon (QA B-156).
+      true -> {:noreply, scene |> open_main_menu() |> Dropdown.hold_after_open(dots_area(state))}
     end
   end
 
@@ -1531,8 +1540,12 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   # The menu holds the keyboard and the wheel. The list pane requests the
   # wheel for the whole window, so the rows slid under an open menu (QA
   # B-278); a captured turn falls to this bar's catch-all and is dropped.
+  #
+  # The root hears it open and close, as for a menubar menu: the press on the
+  # dots blurred the editor's field, and the close hands it back (QA B-099).
   defp open_main_menu(scene) do
     :ok = capture_input(scene, [:key, :cursor_scroll])
+    send_parent_event(scene, {:menu_opened})
     state = scene.assigns.state
     from_search? = state.view.focus == :search or search_just_blurred?(scene)
 
@@ -1556,6 +1569,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   defp close_main_menu(scene) do
     :ok = release_input(scene)
+    send_parent_event(scene, {:menu_closed})
     rerender(scene, %{scene.assigns.state | main_menu?: false, main_hover: nil})
   end
 
