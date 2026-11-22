@@ -1665,13 +1665,12 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   # The zone list's rows, its top-right corner and the room it may take: the
   # window less the band, the status bar and 8 (shell spec §2). Before the
-  # bar has heard the room below it, nineteen whole rows.
-  @zone_room_unknown 19 * 32
+  # bar has heard the room below it, every row whole.
   defp zone_rows(state), do: MainMenu.zone_rows(Map.get(state.todos, :time_zone, :system))
   defp zone_corner(state), do: MainMenu.zone_corner(main_corner(state))
 
   defp zone_room(%{room_below: room}) when is_number(room) and room > 8, do: room - 8
-  defp zone_room(_state), do: @zone_room_unknown
+  defp zone_room(state), do: length(zone_rows(state)) * MainMenu.row_height()
 
   defp zone_hover(%{main_menu?: true, zone_list?: true} = state, coords),
     do:

@@ -150,7 +150,6 @@ defmodule TodoMe.TestHelpers.AppReset do
   # theme's row height changes; prefer `element_point!/2` or `row_y!/1`.
   # No title bar above the tools bar since T-95 part 2 (shell spec §2): the
   # list starts right under the band.
-  @title_bar_height 0
   @tools_bar_height 52
   @row_height 56
   @row_gap 4
@@ -172,7 +171,7 @@ defmodule TodoMe.TestHelpers.AppReset do
   """
   def bottom_row_owner(opts \\ []) do
     from = Keyword.get(opts, :from, @viewport_height - @status_bar_height - 6)
-    to = Keyword.get(opts, :to, @title_bar_height + @tools_bar_height)
+    to = Keyword.get(opts, :to, @tools_bar_height)
 
     from
     |> Stream.iterate(&(&1 - 12))
@@ -188,7 +187,7 @@ defmodule TodoMe.TestHelpers.AppReset do
   @doc "The screen point at the centre of visible row `index` (0-based)."
   def row_point(index) when is_integer(index) and index >= 0 do
     y =
-      @title_bar_height + @tools_bar_height + index * (@row_height + @row_gap) + @row_height / 2
+      @tools_bar_height + index * (@row_height + @row_gap) + @row_height / 2
 
     {@row_text_x, y}
   end
