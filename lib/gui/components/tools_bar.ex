@@ -44,7 +44,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   alias ScenicWidgets.Menu.Model.{Divider, Item, Section, Toggle}
   alias TodoMe.Core.{Clock, Subtasks, Tags, Validate}
   alias TodoMe.GUI.{Commands, Keymap, NamedComponent, Theme}
-  alias TodoMe.GUI.Components.NewTodoDialog
+  alias TodoMe.GUI.Components.{MainMenu, NewTodoDialog}
   alias TodoMe.GUI.Widgets.{Button, Dropdown, FieldText}
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
 
@@ -189,7 +189,11 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       # close that follows (QA B-224).
       menu_pick: nil,
       # A key that shut the menu, sent on when the menu says it has closed.
-      menu_key: nil
+      menu_key: nil,
+      # The one menu behind the three dots (T-97): whether it is open, and
+      # the live row under the pointer.
+      main_menu?: false,
+      main_hover: nil
     }
 
     graph = render(state)
@@ -807,8 +811,38 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     )
     |> bar_hint(state, search_x, search_width, y, height)
     |> bar_suggestions(state, search_x, y + height + 2)
+    |> draw_main_menu(state, at)
     |> Dropdown.draw_overlay(open_dropdown_opts(state))
   end
+
+  # The three dots at the band's right edge and, open, the one menu under
+  # them, right edges aligned (T-97, shell spec §2).
+  defp draw_main_menu(graph, state, %{dots_x: x}) do
+    graph = MainMenu.draw_button(graph, {x, main_button_y(state)}, main_lit?(state, x))
+
+    if state.main_menu?,
+      do: MainMenu.draw_panel(graph, main_model(state), main_corner(state), state.main_hover),
+      else: graph
+  end
+
+  defp main_button_y(state), do: (state.frame.size.height - MainMenu.button_size()) / 2
+
+  defp main_lit?(%{main_menu?: true}, _x), do: true
+
+  defp main_lit?(%{pointer: {px, py}} = state, x) do
+    y = main_button_y(state)
+    size = MainMenu.button_size()
+    px >= x and px < x + size and py >= y and py < y + size
+  end
+
+  defp main_lit?(_state, _x), do: false
+
+  defp main_model(state), do: MainMenu.model(state.todos, state.view)
+
+  # The menu's top-right corner, in this bar's coordinates: on the button's
+  # right edge, 46 from the window's top (shell spec §2).
+  defp main_corner(state),
+    do: {layout(state.frame).dots_x + MainMenu.button_size(), 46 - state.frame.pin.y}
 
   # A muted prompt in the empty bar — the first breadcrumb toward the query
   # language for anyone who has never opened the popup.
@@ -1093,6 +1127,34 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       ),
       do: {:noreply, Dropdown.held_press(scene, press)}
 
+  # The three dots (T-97). Under a dialog they do nothing, as the segments
+  # (T-103's guard, shell spec §7 item 7).
+  def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, :main_menu_button, scene) do
+    state = scene.assigns.state
+
+    if state.view.dialog != nil,
+      do: {:noreply, scene},
+      else: {:noreply, rerender(scene, %{state | main_menu?: not state.main_menu?})}
+  end
+
+  # A live row runs its command as its key would, and the menu closes; a
+  # grey row does nothing and the menu stays (DESIGN.md "Menu", T-42).
+  def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, {:main_menu_row, id}, scene) do
+    state = scene.assigns.state
+
+    case Enum.find(main_model(state).rows, &match?(%{id: ^id}, &1)) do
+      %{enabled?: true} ->
+        menu_action(Atom.to_string(id), state)
+        ViewStore.keep_typing()
+        {:noreply, rerender(scene, %{state | main_menu?: false, main_hover: nil})}
+
+      _grey ->
+        {:noreply, scene}
+    end
+  end
+
+  def handle_input({:cursor_button, _press}, :main_menu_panel, scene), do: {:noreply, scene}
+
   # Nothing in the band answers under a dialog (shell spec §3). The scrim
   # normally takes the press, but it is drawn after the store says the dialog
   # is up, and a press in that gap reached the segment and switched the view
@@ -1365,15 +1427,23 @@ defmodule TodoMe.GUI.Components.ToolsBar do
         _context,
         %{assigns: %{state: %{open_dropdown: nil} = state}} = scene
       ) do
+    was_lit? = main_lit?(state, layout(state.frame).dots_x)
     state = %{state | pointer: coords}
     hover = resting_seg_hover(state)
+    main_hover = main_hover(state, coords)
 
-    if hover == state.seg_hover,
-      do: {:noreply, assign(scene, state: state)},
-      else: {:noreply, rerender(scene, %{state | seg_hover: hover})}
+    if hover == state.seg_hover and main_hover == state.main_hover and
+         was_lit? == main_lit?(state, layout(state.frame).dots_x),
+       do: {:noreply, assign(scene, state: state)},
+       else: {:noreply, rerender(scene, %{state | seg_hover: hover, main_hover: main_hover})}
   end
 
   def handle_input(_input, _context, scene), do: {:noreply, scene}
+
+  defp main_hover(%{main_menu?: true} = state, coords),
+    do: MainMenu.row_at(main_model(state), main_corner(state), coords)
+
+  defp main_hover(_state, _coords), do: nil
 
   # The segment under the last pointer position, while nothing (a scrim, an
   # open list) stands between the pointer and the band.
@@ -1755,7 +1825,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     natural =
       pad + @search_width + 2 + clear_width + gap * 2 + @dropdown_width + gap +
         @dropdown_width + gap * 2 + switch_width() + gap + @button_width + 20 + gap * 2 +
-        @menu_icon * @menu_count + pad
+        @menu_icon * @menu_count + gap + MainMenu.button_size() + pad
 
     short = max(natural - frame.size.width, 0)
     search_width = max(@search_width - short, @search_min)
@@ -1779,7 +1849,8 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       sort_width: dropdown_width,
       view_x: view_x,
       new_x: new_x,
-      menu_x: new_x + @button_width + 20 + gap * 2
+      menu_x: new_x + @button_width + 20 + gap * 2,
+      dots_x: new_x + @button_width + 20 + gap * 2 + @menu_icon * @menu_count + gap
     }
   end
 

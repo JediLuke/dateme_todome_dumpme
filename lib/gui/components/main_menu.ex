@@ -157,6 +157,31 @@ defmodule TodoMe.GUI.Components.MainMenu do
     graph
   end
 
+  @doc """
+  The live row under `{px, py}` for a panel whose top-right corner is
+  `{right, top}`, or nil: what the pointer would light. A disabled row,
+  the heading and a divider light nothing.
+  """
+  def row_at(model, {right, top}, {px, py}) do
+    if px < right - @width or px >= right do
+      nil
+    else
+      model.rows
+      |> Enum.reduce_while(top + @heading_h, fn row, y ->
+        h = row_height(row)
+
+        cond do
+          py >= y and py < y + h -> {:halt, {:hit, row}}
+          true -> {:cont, y + h}
+        end
+      end)
+      |> case do
+        {:hit, %{enabled?: true, id: id}} -> id
+        _ -> nil
+      end
+    end
+  end
+
   defp row_height(:divider), do: @divider_h
   defp row_height(_row), do: @row_h
 
