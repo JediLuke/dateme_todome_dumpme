@@ -749,6 +749,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
         id: :search_field,
         mode: :single_line,
         input_mode: :direct,
+        # Focused only by a press the hit test gives it, never one on a
+        # dialog or scrim drawn over it (T-122, T-123, T-85, T-110).
+        hit_test_press: true,
         initial_text: state.search_seed,
         font: Theme.font(Theme.font_size(:body)),
         colors: Theme.field_colors(:sunken)

@@ -2231,6 +2231,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         id: :subtask_field,
         mode: :single_line,
         input_mode: :direct,
+        # Focused only by a press the hit test gives it, never one on a
+        # dialog or scrim drawn over it (T-122, T-123, T-85, T-110).
+        hit_test_press: true,
         initial_text: "",
         # Says what the blank field is for (QA Q-015's last half).
         placeholder: "+ add a subtask…",
@@ -2247,6 +2250,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         id: :parent_pick_field,
         mode: :single_line,
         input_mode: :direct,
+        hit_test_press: true,
         initial_text: "",
         placeholder: "\u21b3 make subtask of\u2026",
         font: Theme.font(Theme.font_size(:small)),
@@ -2262,6 +2266,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         id: :blocker_pick_field,
         mode: :single_line,
         input_mode: :direct,
+        hit_test_press: true,
         initial_text: "",
         # No ⛓: the field font has no such glyph, and drew a box.
         placeholder: "+ blocked by\u2026",
@@ -4174,6 +4179,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         id: :title_editor,
         mode: :single_line,
         input_mode: :direct,
+        hit_test_press: true,
         initial_text: seed.title,
         # Caret at the end, so typing adds to the title rather than
         # prefixing it (QA B-008). Columns are 1-based characters.
@@ -4198,6 +4204,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         frame: Widgex.Frame.new(%{pin: {0, 0}, size: born.description_editor}),
         id: :description_editor,
         input_mode: :direct,
+        hit_test_press: true,
         initial_text: seed.description,
         font: Theme.font(Theme.font_size(:body)),
         colors: Theme.field_colors(:sunken)
@@ -4218,6 +4225,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         id: :tag_editor,
         mode: :single_line,
         input_mode: :direct,
+        hit_test_press: true,
         initial_text: "",
         font: Theme.font(Theme.font_size(:body)),
         colors: Theme.field_colors(:sunken)
