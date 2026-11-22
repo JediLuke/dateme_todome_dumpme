@@ -5,7 +5,7 @@ defmodule TodoMe.TodoMenuInCalendarSpex do
   show.
 
   From QA F-009 (T-74, shift 20261120-171401): with the list's cursor on
-  "Cancelled thing", `c`, then TODO menu → "Complete / reopen" marked it Done
+  "Cancelled thing", `c`, then the one menu → "Complete / reopen" marked it Done
   over an unchanged month, and "Delete TODO" offered to delete it. The rows
   are clicked by their registered bounds; the check is the store.
   """
@@ -15,7 +15,7 @@ defmodule TodoMe.TodoMenuInCalendarSpex do
   alias TodoMe.RadixCache.{TodoStore, ViewStore}
   alias TodoMe.TestHelpers.{AppReset, Keyboard}
 
-  @rows ~w(toggle_complete delete_todo open_details edit_todo)
+  @rows [:toggle_complete, :delete_todo, :open_details, :edit_todo]
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -48,7 +48,7 @@ defmodule TodoMe.TodoMenuInCalendarSpex do
         # and shut by a press on the band's bare right end, harmless either way.
         for row <- @rows do
           open_todo_menu!()
-          click_row!("icon_menu_todo_menu_" <> row)
+          click_row!(row)
           Process.sleep(300)
           TodoStore.sync()
           ViewStore.sync()
@@ -85,7 +85,7 @@ defmodule TodoMe.TodoMenuInCalendarSpex do
         Keyboard.type("c")
         assert AppReset.wait_for_view(&(&1.mode == :list)), "`c` no longer leaves the calendar"
         open_todo_menu!()
-        click_row!("icon_menu_todo_menu_toggle_complete")
+        click_row!(:toggle_complete)
 
         assert AppReset.wait_for_todos(fn todos ->
                  Enum.any?(todos.all, &(&1.uuid == context.cursor and &1.status == "done"))
@@ -99,10 +99,11 @@ defmodule TodoMe.TodoMenuInCalendarSpex do
     end
   end
 
+  # The TODO rows live in the one menu behind the band's three dots (T-97).
   defp open_todo_menu! do
-    Probes.click_element("icon_menu_todo")
+    AppReset.press_element!(:main_menu_button)
     Process.sleep(400)
-    row_bounds!("icon_menu_todo_menu_open_details")
+    AppReset.element_rect!({:main_menu_row, :open_details})
   end
 
   # The band's bare right end, right of the menubar's last icon (the title
@@ -113,40 +114,8 @@ defmodule TodoMe.TodoMenuInCalendarSpex do
     Process.sleep(300)
   end
 
-  defp click_row!(row_id) do
-    %{left: x, top: y, width: w, height: h} = row_bounds!(row_id)
-    Probes.click(x + w / 2, y + h / 2)
+  defp click_row!(row) do
+    AppReset.press_element!({:main_menu_row, row})
     Process.sleep(300)
-  end
-
-  defp row_bounds(row_id) do
-    {:ok, %{elements: elements}} = ScenicMcp.Tools.find_clickable_elements(%{})
-
-    found =
-      Enum.find_value(elements, fn element ->
-        id = Map.get(element, "raw_id") || Map.get(element, :raw_id)
-        if to_string(id) == row_id, do: Map.get(element, "bounds") || Map.get(element, :bounds)
-      end)
-
-    found &&
-      Map.new(~w(left top width height)a, fn key ->
-        {key, round(Map.get(found, to_string(key)) || Map.get(found, key))}
-      end)
-  end
-
-  defp row_bounds!(row_id, tries \\ 10) do
-    found = row_bounds(row_id)
-
-    cond do
-      found ->
-        found
-
-      tries > 0 ->
-        Process.sleep(150)
-        row_bounds!(row_id, tries - 1)
-
-      true ->
-        raise "menu row #{inspect(row_id)} is not registered — is its menu open?"
-    end
   end
 end

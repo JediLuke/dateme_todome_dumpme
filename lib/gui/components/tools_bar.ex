@@ -41,7 +41,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   alias Scenic.Graph
   alias ScenicWidgets.TextField
   alias ScenicWidgets.IconMenu
-  alias ScenicWidgets.Menu.Model.{Divider, Item, Section, Toggle}
+  alias ScenicWidgets.Menu.Model.{Item, Section, Toggle}
   alias TodoMe.Core.{Clock, Subtasks, Tags, Validate}
   alias TodoMe.GUI.{Commands, Keymap, NamedComponent, Theme}
   alias TodoMe.GUI.Components.{MainMenu, NewTodoDialog}
@@ -100,7 +100,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   @segment_inset 3
   @button_width 120
   @menu_icon 35
-  @menu_count 4
+  @menu_count 3
   # How far a narrow window may squeeze the search field, then the Filter and
   # Sort boxes, so the toolbar and menubar fit down to about 950 px (QA B-043,
   # Q-009). A squeezed box shortens its label with "…"; its list keeps the
@@ -179,7 +179,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       # live widget through `put_child`, and the graph keeps handing it this
       # same data: new data on a rebuild would `_update_` it back to a fresh
       # init, closing whatever menu was open.
-      menus: build_menus(todos, view),
+      menus: build_menus(todos),
       # Where the open dropdown is, in this bar's coordinates, or nil.
       menu_shield: nil,
       # Whether a menubar menu is open. Not `menu_shield != nil`: a menu can
@@ -249,16 +249,14 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     # hand the search field an `initial_text` mid-typing — so it happens only
     # when the Filter box's label (`shown_filter/1`) or the sort actually
     # moved.
-    if old.time_zone != todos.time_zone or
-         live_cursor_items(old, state.view) != live_cursor_items(todos, state.view),
-       do: sync_menus(scene, state)
+    if old.time_zone != todos.time_zone, do: sync_menus(scene, state)
 
     # The open suggestion popup is redrawn too when the snapshot changed what
     # it offers: another client's write must not leave a stale tag (QA B-131).
     offered = suggestions(%{state | todos: old})
 
     if shown_filter(old) == shown_filter(todos) and old.sort == todos.sort and
-         offered == suggestions(state) do
+         offered == suggestions(state) and not main_stale?(state, old, state.view) do
       {:noreply, scene}
     else
       {:noreply, rerender(scene, keep_highlight(state, offered))}
@@ -330,17 +328,11 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
     state = scene.assigns.state
 
-    menus_stale? =
-      old.mode != view.mode or
-        live_cursor_items(state.todos, old) != live_cursor_items(state.todos, view)
-
-    if old.mode == view.mode and old.dialog == view.dialog and not focus_flip? do
-      if menus_stale?, do: sync_menus(scene, state)
+    if old.mode == view.mode and old.dialog == view.dialog and not focus_flip? and
+         not main_stale?(state, state.todos, old) do
       {:noreply, scene}
     else
-      scene = rerender(scene, state)
-      if menus_stale?, do: sync_menus(scene, state)
-      {:noreply, scene}
+      {:noreply, rerender(scene, state)}
     end
   end
 
@@ -1604,24 +1596,11 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   # ── the menubar ───────────────────────────────────────────────────────────
 
-  # Four menus. Rows that are commands take their label and shortcut from
-  # the command table; the rest are the settings that have no key.
-  defp build_menus(todos, view) do
+  # Three menus; the TODO rows moved to the one menu behind the three dots
+  # (T-97). Rows that are commands take their label and shortcut from the
+  # command table; the rest are the settings that have no key.
+  defp build_menus(todos) do
     [
-      %{
-        id: :todo,
-        icon: :file,
-        tooltip: "TODO",
-        items: [
-          command_item(:new_todo),
-          %Divider{id: "todo_cursor_divider"},
-          command_item(:open_details, todos, view),
-          command_item(:edit_todo, todos, view),
-          command_item(:toggle_complete, todos, view),
-          %Divider{id: "todo_delete_divider"},
-          command_item(:delete_todo, todos, view)
-        ]
-      },
       %{
         id: :view,
         icon: :view,
@@ -1663,20 +1642,12 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     }
   end
 
-  # A row acting on the cursor is greyed — and IconMenu ignores a press on
-  # it — when its command would do nothing, as with an empty list: it used to
-  # look live, close the menu and silently do nothing (QA B-042). Asking the
-  # command itself keeps the menu from disagreeing with the key.
-  defp command_item(id, todos, view),
-    do: %{command_item(id) | enabled?: Commands.actions(id, Keymap.context(view, todos)) != []}
+  # The open one menu is drawn again when a snapshot changes what its rows
+  # would do: its heading, a row going grey, Mark done turning into Reopen.
+  defp main_stale?(%{main_menu?: true} = state, old_todos, old_view),
+    do: MainMenu.model(old_todos, old_view) != MainMenu.model(state.todos, state.view)
 
-  @cursor_commands [:open_details, :edit_todo, :toggle_complete, :delete_todo]
-
-  # Which cursor rows are live; the menus are rebuilt when it changes.
-  defp live_cursor_items(todos, view) do
-    context = Keymap.context(view, todos)
-    Enum.filter(@cursor_commands, &(Commands.actions(&1, context) != []))
-  end
+  defp main_stale?(_state, _old_todos, _old_view), do: false
 
   defp zone_row(zone, current) do
     %Toggle{
@@ -1696,8 +1667,8 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     end)
   end
 
-  defp sync_menus(scene, %{todos: todos, view: view}) do
-    Scenic.Scene.put_child(scene, :menu_bar, {:update_menus, build_menus(todos, view)})
+  defp sync_menus(scene, %{todos: todos}) do
+    Scenic.Scene.put_child(scene, :menu_bar, {:update_menus, build_menus(todos)})
     scene
   end
 
