@@ -104,16 +104,20 @@ defmodule TodoMe.GUI.Components.MainMenuTest do
              ]
     end
 
-    test "the list is capped at the room it is given and scrolls inside it" do
+    test "the list is capped at the room it is given, in whole rows, and scrolls inside it" do
       rows = MainMenu.zone_rows(:system)
       full = 32 * length(rows)
 
       assert MainMenu.zone_list_height(rows, 2000) == full
-      assert MainMenu.zone_list_height(rows, 300) == 300
+      # 300 holds nine whole rows: the cap snaps down to them, so no
+      # position shows a strip or a cut row (shell spec §7 item 5).
+      assert MainMenu.zone_list_height(rows, 300) == 288
+      assert MainMenu.zone_list_height(rows, 554) == 544
 
       # It never scrolls past its first row or its last.
       assert MainMenu.clamp_zone_scroll(rows, 300, -50) == 0
-      assert MainMenu.clamp_zone_scroll(rows, 300, 10_000) == full - 300
+      assert MainMenu.clamp_zone_scroll(rows, 300, 10_000) == full - 288
+      assert rem(MainMenu.clamp_zone_scroll(rows, 300, 10_000), MainMenu.row_height()) == 0
       assert MainMenu.clamp_zone_scroll(rows, 2000, 40) == 0
     end
 
@@ -130,7 +134,7 @@ defmodule TodoMe.GUI.Components.MainMenuTest do
 
       # Outside it, or below its cap, nothing.
       assert MainMenu.zone_at(rows, {1000, 46}, 300, 0, {700, 60}) == nil
-      assert MainMenu.zone_at(rows, {1000, 46}, 300, 0, {800, 46 + 301}) == nil
+      assert MainMenu.zone_at(rows, {1000, 46}, 300, 0, {800, 46 + 289}) == nil
     end
 
     test "the zone list draws each visible zone as a pressable shape and a check on the one in force" do
@@ -146,12 +150,21 @@ defmodule TodoMe.GUI.Components.MainMenuTest do
       assert [_] = Scenic.Graph.get(graph, :main_menu_zone_list)
       assert [_] = Scenic.Graph.get(graph, :main_menu_zone_check)
 
-      # Capped and scrolled to the end, the first rows are not drawn at all.
+      # Capped and scrolled to the end, the first rows are not drawn at all,
+      # and the rows drawn fill the panel to its top: no empty strip.
       graph =
-        MainMenu.draw_zone_list(Scenic.Graph.build(), rows, {1000, 46}, 300, full - 300, nil)
+        MainMenu.draw_zone_list(Scenic.Graph.build(), rows, {1000, 46}, 300, full - 288, nil)
 
       assert Scenic.Graph.get(graph, {:main_menu_zone, :system}) == []
       assert [_] = Scenic.Graph.get(graph, {:main_menu_zone, "Pacific/Honolulu"})
+
+      tops =
+        for %{zone: zone} <- rows,
+            [row] <- [Scenic.Graph.get(graph, {:main_menu_zone, zone})],
+            do: elem(row.transforms.translate, 1)
+
+      assert length(tops) == 9
+      assert Enum.min(tops) == 46
     end
   end
 
@@ -185,6 +198,28 @@ defmodule TodoMe.GUI.Components.MainMenuTest do
       end
 
       assert [_] = Scenic.Graph.get(graph, :main_menu_panel)
+    end
+
+    test "with the zone list open Time zone stays lit and the row under the pointer lights too" do
+      {todos, view} = snapshots([], nil, %{})
+      model = MainMenu.model(todos, view)
+
+      assert MainMenu.lit_rows(true, :help) == [:time_zone, :help]
+      assert MainMenu.lit_rows(true, nil) == [:time_zone]
+      assert MainMenu.lit_rows(false, :help) == [:help]
+      assert MainMenu.lit_rows(false, nil) == []
+
+      graph =
+        MainMenu.draw_panel(
+          Scenic.Graph.build(),
+          model,
+          {1668, 46},
+          MainMenu.lit_rows(true, :help)
+        )
+
+      assert fill(graph, {:main_menu_row, :time_zone}) == rgba(Theme.color(:card_hover))
+      assert fill(graph, {:main_menu_row, :help}) == rgba(Theme.color(:card_hover))
+      assert fill(graph, {:main_menu_row, :open_details}) == {0, 0, 0, 0}
     end
 
     test "the button is a pressable shape" do
