@@ -1397,6 +1397,9 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
         id: :title_field,
         mode: :single_line,
         input_mode: :direct,
+        # Focused only by a press the hit test gives it, never one on a
+        # dialog or scrim drawn over it (T-122, T-123, T-85, T-110).
+        hit_test_press: true,
         undo_keys: true,
         initial_text: state.field_seed.title,
         font: Theme.font(Theme.font_size(:body)),
@@ -1412,6 +1415,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
         frame: Widgex.Frame.new(%{pin: {0, 0}, size: {width, 96}}),
         id: :description_field,
         input_mode: :direct,
+        hit_test_press: true,
         undo_keys: true,
         initial_text: state.field_seed.description,
         font: Theme.font(Theme.font_size(:body)),
@@ -1428,6 +1432,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
         id: :tag_field,
         mode: :single_line,
         input_mode: :direct,
+        hit_test_press: true,
         undo_keys: true,
         initial_text: "",
         font: Theme.font(Theme.font_size(:body)),
@@ -1450,6 +1455,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
         id: :parent_field,
         mode: :single_line,
         input_mode: :direct,
+        hit_test_press: true,
         undo_keys: true,
         initial_text: "",
         font: Theme.font(Theme.font_size(:body)),
