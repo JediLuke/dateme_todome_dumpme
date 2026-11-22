@@ -1,6 +1,8 @@
 defmodule TodoMe.ResizeKeepsTodoMenuLiveSpex do
   @moduledoc """
-  A window resize keeps the TODO menu's cursor rows live.
+  A window resize keeps the TODO menu's cursor rows live. Since T-97 they
+  are rows of the one menu behind the band's three dots, which the bar draws
+  itself; this spex keeps the route.
 
   The tools bar handed its IconMenu the rows as first built (at boot, with
   no cursor, the cursor rows greyed), and a resize that moved the menubar
@@ -10,7 +12,6 @@ defmodule TodoMe.ResizeKeepsTodoMenuLiveSpex do
   """
   use SexySpex
 
-  alias ScenicMcp.Probes
   alias TodoMe.TestHelpers.{AppReset, ViewportResizer}
 
   @title "Write TodoMe spex"
@@ -51,15 +52,14 @@ defmodule TodoMe.ResizeKeepsTodoMenuLiveSpex do
         {:ok, Map.put(context, :uuid, uuid)}
       end
 
-      when_ "the window is resized and TODO → Edit TODO pressed", context do
+      when_ "the window is resized and the dots → Edit pressed", context do
         ViewportResizer.resize(800, 500)
         Process.sleep(1_000)
         ViewportResizer.resize(1680, 1005)
         Process.sleep(1_000)
-        AppReset.click_element_at!("icon_menu_todo")
+        AppReset.press_element!(:main_menu_button)
         Process.sleep(600)
-        {x, y} = row_centre!("icon_menu_todo_menu_edit_todo")
-        Probes.click(x, y)
+        AppReset.press_element!({:main_menu_row, :edit_todo})
         Process.sleep(600)
         {:ok, context}
       end
@@ -75,38 +75,5 @@ defmodule TodoMe.ResizeKeepsTodoMenuLiveSpex do
         {:ok, context}
       end
     end
-  end
-
-  defp row_centre!(row_id, tries \\ 10) do
-    case row_bounds(row_id) do
-      %{left: x, top: y, width: w, height: h} ->
-        {x + w / 2, y + h / 2}
-
-      nil when tries > 0 ->
-        Process.sleep(150)
-        row_centre!(row_id, tries - 1)
-
-      nil ->
-        raise "menu row #{inspect(row_id)} is not registered"
-    end
-  end
-
-  defp row_bounds(row_id) do
-    {:ok, %{elements: elements}} = ScenicMcp.Tools.find_clickable_elements(%{})
-
-    Enum.find_value(elements, fn element ->
-      id = Map.get(element, "raw_id") || Map.get(element, :raw_id)
-
-      if to_string(id) == row_id do
-        bounds = Map.get(element, "bounds") || Map.get(element, :bounds)
-
-        %{
-          left: Map.get(bounds, "left") || Map.get(bounds, :left),
-          top: Map.get(bounds, "top") || Map.get(bounds, :top),
-          width: Map.get(bounds, "width") || Map.get(bounds, :width),
-          height: Map.get(bounds, "height") || Map.get(bounds, :height)
-        }
-      end
-    end)
   end
 end

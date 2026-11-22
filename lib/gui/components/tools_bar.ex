@@ -299,6 +299,18 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     if state.menu_open? and view.dialog != nil and old.dialog != view.dialog,
       do: Scenic.Scene.put_child(scene, :menu_bar, {:close_menu})
 
+    # The one menu too, and for the same reason: it is drawn over the band
+    # and holds the keyboard. The rerender below takes the panel away.
+    scene =
+      if state.main_menu? and view.dialog != nil and old.dialog != view.dialog do
+        :ok = release_input(scene)
+        assign(scene, state: %{state | main_menu?: false, main_hover: nil})
+      else
+        scene
+      end
+
+    state = scene.assigns.state
+
     # A focus flip to or from the search bar shows or hides the suggestion
     # popup — the focus_gained rerender alone races the view snapshot and
     # would draw the popup's gate before `view.focus` had become `:search`.
@@ -1161,7 +1173,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   # A press outside the open menu closes it and does nothing else.
   def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, :main_menu_outside, scene),
-    do: {:noreply, close_main_menu(scene)}
+    do: {:noreply, shut_main_menu(scene)}
 
   def handle_input({:cursor_button, _press}, :main_menu_outside, scene), do: {:noreply, scene}
 
@@ -1174,9 +1186,13 @@ defmodule TodoMe.GUI.Components.ToolsBar do
         %{assigns: %{state: %{main_menu?: true}}} = scene
       )
       when key not in @modifier_keys do
-    scene = close_main_menu(scene)
-    if key != :key_esc, do: Scenic.ViewPort.Input.send(scene.viewport, {:key, key_input})
-    {:noreply, scene}
+    if key == :key_esc do
+      {:noreply, shut_main_menu(scene)}
+    else
+      scene = close_main_menu(scene)
+      Scenic.ViewPort.Input.send(scene.viewport, {:key, key_input})
+      {:noreply, scene}
+    end
   end
 
   def handle_input({:key, _key}, _context, %{assigns: %{state: %{main_menu?: true}}} = scene),
@@ -1474,7 +1490,25 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   defp open_main_menu(scene) do
     :ok = capture_input(scene, [:key])
-    rerender(scene, %{scene.assigns.state | main_menu?: true})
+    state = scene.assigns.state
+    from_search? = state.view.focus == :search or search_just_blurred?(scene)
+
+    scene
+    |> assign(main_from_search?: from_search?)
+    |> rerender(%{state | main_menu?: true})
+  end
+
+  # Shut with nothing run and no key passed on (Esc, a press outside): the
+  # search box the press on the dots took the keyboard from gets it back,
+  # as for a menubar menu (QA B-415).
+  defp shut_main_menu(scene) do
+    view = scene.assigns.state.view
+
+    if scene.assigns[:main_from_search?] == true and Map.get(view, :dialog) == nil and
+         not view.editing?,
+       do: send(self(), :refocus_search)
+
+    close_main_menu(scene)
   end
 
   defp close_main_menu(scene) do

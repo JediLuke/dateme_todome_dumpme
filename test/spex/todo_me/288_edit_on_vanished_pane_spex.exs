@@ -1,6 +1,6 @@
 defmodule TodoMe.EditOnVanishedPaneSpex do
   @moduledoc """
-  Edit, from the TODO menu or with `e`, while the details pane says "This
+  Edit, from the one menu or with `e`, while the details pane says "This
   TODO is no longer here" does nothing: there is nothing left to edit, and
   the keyboard keeps working.
 
@@ -10,7 +10,6 @@ defmodule TodoMe.EditOnVanishedPaneSpex do
   """
   use SexySpex
 
-  alias ScenicMcp.Probes
   alias TodoMe.RadixCache.ViewStore
   alias TodoMe.TestHelpers.{AppReset, Keyboard, MemexSeeder}
 
@@ -103,35 +102,11 @@ defmodule TodoMe.EditOnVanishedPaneSpex do
     assert AppReset.wait_for_text?("This TODO is no longer here")
   end
 
+  # Edit is a row of the one menu behind the band's three dots (T-97).
   defp menu_edit_todo! do
-    Probes.click_element("icon_menu_todo")
+    AppReset.press_element!(:main_menu_button)
     Process.sleep(400)
-    %{left: x, top: y, width: w, height: h} = row_bounds!("icon_menu_todo_menu_edit_todo")
-    Probes.click(x + w / 2, y + h / 2)
+    AppReset.press_element!({:main_menu_row, :edit_todo})
     Process.sleep(300)
-  end
-
-  defp row_bounds!(row_id, tries \\ 10) do
-    {:ok, %{elements: elements}} = ScenicMcp.Tools.find_clickable_elements(%{})
-
-    found =
-      Enum.find_value(elements, fn element ->
-        id = Map.get(element, "raw_id") || Map.get(element, :raw_id)
-        if to_string(id) == row_id, do: Map.get(element, "bounds") || Map.get(element, :bounds)
-      end)
-
-    cond do
-      found ->
-        Map.new(~w(left top width height)a, fn key ->
-          {key, round(Map.get(found, to_string(key)) || Map.get(found, key))}
-        end)
-
-      tries > 0 ->
-        Process.sleep(150)
-        row_bounds!(row_id, tries - 1)
-
-      true ->
-        raise "menu row #{inspect(row_id)} is not registered — is its menu open?"
-    end
   end
 end
