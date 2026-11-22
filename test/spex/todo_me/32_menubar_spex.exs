@@ -1,17 +1,16 @@
 defmodule TodoMe.MenubarSpex do
   @moduledoc """
-  The menubar beside New TODO: the Settings icon (a dropdown of rows) and
-  the one menu behind the three dots (T-97).
+  The menubar at the band's right end: the one menu behind the three dots
+  (T-97), its TODO rows, Keyboard shortcuts and the time zone.
 
   From the 2026-09-28 request: "next to the 'new todo' it would be nice to
   get a menubar, then we can hide stuff like these settings behind one of
   those dropdown menubars" — with the time zone as the first setting,
   because the calendar had been highlighting the UTC day.
 
-  Rows are clicked by their registered bounds rather than by
-  `click_element`: the widget registers each row as
-  `icon_menu_<menu>_<row id>`, a string, and the element table resolves
-  names as atoms.
+  The one menu's rows and zones are found by their ids
+  (`{:main_menu_row, _}`, `{:main_menu_zone, _}`). `row_bounds/1` reads the
+  string ids IconMenu registered, to show its View and Help icons stay gone.
   """
   use SexySpex
 
@@ -29,7 +28,7 @@ defmodule TodoMe.MenubarSpex do
   end
 
   spex "Menubar",
-    description: "commands from the one menu, the time zone from Settings",
+    description: "commands and the time zone from the one menu",
     tags: [:journey, :menubar] do
     # T-97 part 1b: the View and Help icons are gone; Keyboard shortcuts is
     # the one menu's last row, and it opens the shortcuts from the list, the
@@ -145,11 +144,10 @@ defmodule TodoMe.MenubarSpex do
       end
     end
 
-    scenario "the Settings menu changes the time zone" do
+    scenario "the one menu's Time zone changes the time zone" do
       when_ "Honolulu is chosen", context do
         AppReset.reset_view!()
-        open_menu!("icon_menu_settings")
-        click_row!("icon_menu_settings_tz:Pacific/Honolulu")
+        pick_zone!("Pacific/Honolulu")
         {:ok, context}
       end
 
@@ -160,8 +158,7 @@ defmodule TodoMe.MenubarSpex do
       end
 
       when_ "Auckland is chosen", context do
-        open_menu!("icon_menu_settings")
-        click_row!("icon_menu_settings_tz:Pacific/Auckland")
+        pick_zone!("Pacific/Auckland")
         {:ok, context}
       end
 
@@ -178,8 +175,7 @@ defmodule TodoMe.MenubarSpex do
 
       when_ "the system clock is chosen again", context do
         TodoMe.RadixCache.ViewStore.show_list()
-        open_menu!("icon_menu_settings")
-        click_row!("icon_menu_settings_tz:system")
+        pick_zone!(:system)
         {:ok, context}
       end
 
@@ -192,11 +188,10 @@ defmodule TodoMe.MenubarSpex do
     end
 
     scenario "a picked zone saves itself (T-96, Q-111 B a)" do
-      when_ "UTC is chosen from the Settings menu, and nothing else", context do
+      when_ "UTC is chosen from the one menu's zone list, and nothing else", context do
         AppReset.reset_view!()
         File.rm(@settings_file)
-        open_menu!("icon_menu_settings")
-        click_row!("icon_menu_settings_tz:UTC")
+        pick_zone!("UTC")
         assert AppReset.wait_for_todos(fn todos -> todos.time_zone == "UTC" end)
         {:ok, context}
       end
@@ -209,13 +204,10 @@ defmodule TodoMe.MenubarSpex do
       end
 
       then_ "the menu offers no Save Settings as Default" do
-        open_menu!("icon_menu_settings")
-        assert row_bounds("icon_menu_settings_tz:UTC"), "the Settings menu did not open"
-        refute row_bounds("icon_menu_settings_menu_save_settings"), "Save Settings is still a row"
+        open_zone_list!()
         refute AppReset.wait_for_text?("Save Settings as Default", 500)
-        # The band's bare right end shuts the menu (no title bar since T-95 part 2).
-        Probes.click(1580, 26)
-        Process.sleep(300)
+        Keyboard.chord(:key_esc)
+        assert AppReset.wait_for_no_text?("Keyboard shortcuts"), "Esc left the menu open"
         File.rm(@settings_file)
         AppReset.reset_view!()
         :ok
@@ -229,8 +221,7 @@ defmodule TodoMe.MenubarSpex do
         # A path under a file: `mkdir_p` fails with :enotdir.
         File.write!("/tmp/todome_test_settings_blocker", "")
         Application.put_env(:todo_me, :settings_path, "/tmp/todome_test_settings_blocker/s.json")
-        open_menu!("icon_menu_settings")
-        click_row!("icon_menu_settings_tz:Europe/Berlin")
+        pick_zone!("Europe/Berlin")
         {:ok, Map.put(context, :original, original)}
       end
 
@@ -269,33 +260,24 @@ defmodule TodoMe.MenubarSpex do
     Process.sleep(400)
   end
 
-  defp open_menu!(icon_id) do
-    Probes.click_element(icon_id)
-    Process.sleep(400)
+  # Time zone opens the zone list beside the one menu (T-97 part 2). Every
+  # zone is a row at 1680, the window these scenarios run in.
+  defp open_zone_list! do
+    press_dots!()
+    assert AppReset.wait_for_text?("Keyboard shortcuts"), "the dots opened no menu"
+    {x, y} = AppReset.element_point!({:main_menu_row, :time_zone})
+    Probes.click(x, y)
+    assert AppReset.wait_for_text?("Europe/London"), "Time zone opened no zone list"
+    Process.sleep(200)
   end
 
-  defp wait_for_row?(row_id, tries \\ 10) do
-    cond do
-      row_bounds(row_id) != nil -> true
-      tries > 0 -> Process.sleep(150) && wait_for_row?(row_id, tries - 1)
-      true -> false
-    end
-  end
-
-  # Rows register under string ids with screen bounds; click the centre.
-  defp click_row!(row_id, tries \\ 10) do
-    case row_bounds(row_id) do
-      %{left: x, top: y, width: w, height: h} ->
-        Probes.click(x + w / 2, y + h / 2)
-        Process.sleep(500)
-
-      nil when tries > 0 ->
-        Process.sleep(150)
-        click_row!(row_id, tries - 1)
-
-      nil ->
-        raise "menu row #{inspect(row_id)} is not registered — is its menu open?"
-    end
+  # A press on the zone's row, which also shuts the menu.
+  defp pick_zone!(zone) do
+    open_zone_list!()
+    {x, y} = AppReset.element_point!({:main_menu_zone, zone})
+    Probes.click(x, y)
+    assert AppReset.wait_for_no_text?("Keyboard shortcuts"), "the pick left the menu open"
+    Process.sleep(300)
   end
 
   defp row_bounds(row_id) do
