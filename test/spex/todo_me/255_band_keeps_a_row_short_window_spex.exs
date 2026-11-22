@@ -21,9 +21,11 @@ defmodule TodoMe.BandKeepsARowShortWindowSpex do
   @labels Enum.map(1..14, &"q255-#{String.pad_leading("#{&1}", 2, "0")}")
   @existing "gardening"
   @title "Spex 255 band row"
-  # A label bubble is 22 px with 6 px above and below it in the band.
+  # A label bubble is 22 px; the band is 6 + n rows of 26 tall, whole rows
+  # only (T-131 A2, new-todo spec ticket 5 (e)): 6 above a bubble, 4 below.
   @label_h 22
-  @one_row 34
+  @row 26
+  @one_row 6 + @row
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -121,6 +123,10 @@ defmodule TodoMe.BandKeepsARowShortWindowSpex do
         assert band.height >= @one_row,
                "the label band is #{round(band.height)} px tall, too short for one " <>
                  "#{@one_row} px row of labels"
+
+        assert rem(round(band.height) - 6, @row) == 0,
+               "the label band is #{round(band.height)} px tall, not 6 + whole " <>
+                 "#{@row} px rows: the next row's tops show under its edge"
 
         {top, bottom} = {band.top, band.top + band.height}
         label = scene_bounds!(context.dialog, {:tag_suggestion, @existing})
