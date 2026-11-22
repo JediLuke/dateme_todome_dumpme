@@ -386,6 +386,10 @@ defmodule TodoMe.RadixCache.TodoStore do
     {:noreply, recompute(state, snap)}
   end
 
+  # A zone changes how times are drawn and nothing else: the cursor stays
+  # where it was, none included. Unlike a new sort (B-180) a pick from no
+  # cursor must not light the first row, or the next space acts on a TODO
+  # nobody chose (QA F-041).
   def handle_cast({:set_time_zone, zone}, state) do
     Core.Clock.put_time_zone(zone)
 
@@ -395,7 +399,7 @@ defmodule TodoMe.RadixCache.TodoStore do
         {:error, reason} -> %{state.snap | time_zone: zone, last_error: save_failed(reason)}
       end
 
-    {:noreply, recompute(state, snap)}
+    {:noreply, recompute(state, snap, hold_cursor: true)}
   end
 
   def handle_cast({:set_search, search}, state) do
@@ -713,7 +717,9 @@ defmodule TodoMe.RadixCache.TodoStore do
     Process.send_after(self(), :day_check, interval)
   end
 
-  defp recompute(state, snap) do
+  # `hold_cursor: true` keeps a cursor that is none or still drawn as it is,
+  # where `cursor/4` would seat a nil one on the first row.
+  defp recompute(state, snap, opts \\ []) do
     snap = %{snap | today: Core.Clock.today()}
     matches = query(snap, state.seed)
     waiting = Core.Blockers.waiting_counts(snap.all)
@@ -721,7 +727,12 @@ defmodule TodoMe.RadixCache.TodoStore do
     snap = if snap.search != "", do: snap, else: %{snap | search_open: MapSet.new()}
     rows = tree_rows(snap, matches)
     visible = drawn(rows, snap.all)
-    cursor = cursor(state, snap, visible, matches)
+
+    held? =
+      Keyword.get(opts, :hold_cursor, false) and
+        (is_nil(snap.cursor) or Enum.any?(visible, &(&1.uuid == snap.cursor)))
+
+    cursor = if held?, do: snap.cursor, else: cursor(state, snap, visible, matches)
     state = %{state | written_out: written_out(state, snap, visible, cursor)}
 
     publish(state, %{
