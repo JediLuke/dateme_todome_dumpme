@@ -3,23 +3,12 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   Search field, filter, sort and view dropdowns, the New-TODO button and the
   menubar.
 
-  ## The menubar
+  ## The one menu
 
-  `ScenicWidgets.IconMenu`, the same widget quillex's top bar uses: a row of
-  icon buttons, each opening a dropdown of rows built from
-  `TodoMe.GUI.Commands` (so a menu row and its keyboard shortcut can never
-  disagree) plus the settings that have no key — the time zone, and saving
-  the settings as the defaults.
-
-  The widget requests `:cursor_button` non-positionally and hit-tests its own
-  dropdown, so a click on a row over the list would ALSO reach the card
-  underneath it. The widget tells its parent where the open dropdown is
-  (`{:dropdown_opened, id, bounds}`), and this bar answers by sizing an
-  invisible `input:` rectangle over exactly that area: Scenic delivers a
-  positional press to the topmost input-bearing primitive, so the shield
-  takes it and ignores it, the widget still hears it, and the card never
-  does. Bounded rather than a flag, so a missed close can only ever deaden
-  the dropdown's own area.
+  The three dots at the band's right end open `MainMenu`, drawn by this bar
+  as primitives: the TODO rows, Keyboard shortcuts and the Time zone row,
+  whose zone list opens beside it (T-97, shell spec §2). The Settings icon,
+  contrib's `IconMenu` and the click shield it needed went in T-97 part 2.
 
   This is a process component rather than primitives drawn by the renderizer,
   for one reason: it owns three Scenic input widgets. A widget that has focus
@@ -40,9 +29,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   alias Scenic.Graph
   alias ScenicWidgets.TextField
-  alias ScenicWidgets.IconMenu
-  alias ScenicWidgets.Menu.Model.{Section, Toggle}
-  alias TodoMe.Core.{Clock, Subtasks, Tags, Validate}
+  alias TodoMe.Core.{Subtasks, Tags, Validate}
   alias TodoMe.GUI.{Commands, Keymap, NamedComponent, Theme}
   alias TodoMe.GUI.Components.{MainMenu, NewTodoDialog}
   alias TodoMe.GUI.Widgets.{Button, Dropdown, FieldText}
@@ -99,8 +86,6 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   @segment_pad 14
   @segment_inset 3
   @button_width 120
-  @menu_icon 35
-  @menu_count 1
   # How far a narrow window may squeeze the search field, then the Filter and
   # Sort boxes, so the toolbar and menubar fit down to about 950 px (QA B-043,
   # Q-009). A squeezed box shortens its label with "…"; its list keeps the
@@ -175,21 +160,6 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       # results under that one row, and only this opens the facets over them
       # (QA Q-032). Any new text shuts them again.
       facets?: false,
-      # The menubar's rows as first built. Every later change goes to the
-      # live widget through `put_child`, and the graph keeps handing it this
-      # same data: new data on a rebuild would `_update_` it back to a fresh
-      # init, closing whatever menu was open.
-      menus: build_menus(todos),
-      # Where the open dropdown is, in this bar's coordinates, or nil.
-      menu_shield: nil,
-      # Whether a menubar menu is open. Not `menu_shield != nil`: a menu can
-      # open without reporting bounds.
-      menu_open?: false,
-      # The open menu's area once one of its rows is picked, held for the
-      # close that follows (QA B-224).
-      menu_pick: nil,
-      # A key that shut the menu, sent on when the menu says it has closed.
-      menu_key: nil,
       # The one menu behind the three dots (T-97): whether it is open, and
       # the live row under the pointer.
       main_menu?: false,
@@ -208,7 +178,6 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       |> assign(state: state, graph: graph)
       |> push_graph(graph)
       |> size_search()
-      |> assign(menu_dress: {state.frame.pin, menu_origin(state.frame), state.room_below})
 
     Scenic.PubSub.subscribe(Sources.todos())
     Scenic.PubSub.subscribe(Sources.view())
@@ -254,8 +223,6 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     # hand the search field an `initial_text` mid-typing — so it happens only
     # when the Filter box's label (`shown_filter/1`) or the sort actually
     # moved.
-    if old.time_zone != todos.time_zone, do: sync_menus(scene, state)
-
     # The open suggestion popup is redrawn too when the snapshot changed what
     # it offers: another client's write must not leave a stale tag (QA B-131).
     offered = suggestions(%{state | todos: old})
@@ -297,15 +264,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
     scene = assign(scene, state: state)
 
-    # So does a menubar menu: it holds the keyboard and its rows stay
-    # pressable, so a press through "Quit TodoMe?" on its Delete row put up
-    # "Delete this TODO?" in the question's place (QA F-019, T-86). Its
-    # `:dropdown_closed` lets go of the keyboard.
-    if state.menu_open? and view.dialog != nil and old.dialog != view.dialog,
-      do: Scenic.Scene.put_child(scene, :menu_bar, {:close_menu})
-
-    # The one menu too, and for the same reason: it is drawn over the band
-    # and holds the keyboard. The rerender below takes the panel away.
+    # So does the one menu: it is drawn over the band and holds the
+    # keyboard, and a press through "Quit TodoMe?" reached its rows (QA
+    # F-019, T-86). The rerender below takes the panel away.
     scene =
       if state.main_menu? and view.dialog != nil and old.dialog != view.dialog do
         :ok = release_input(scene)
@@ -354,7 +315,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   end
 
   def handle_info(:render_now, scene),
-    do: {:noreply, scene |> render_now() |> size_search() |> resync_menus()}
+    do: {:noreply, scene |> render_now() |> size_search()}
 
   def handle_info({:end_pick_hold, ref}, scene),
     do: {:noreply, Dropdown.end_pick_hold(scene, ref)}
@@ -483,28 +444,19 @@ defmodule TodoMe.GUI.Components.ToolsBar do
          scene
          |> assign(state: state, graph: graph)
          |> push_graph(graph)
-         |> size_search()
-         |> resync_menus()}
+         |> size_search()}
     end
   end
 
   def handle_put({:room_below, room}, scene) do
-    old = scene.assigns.state.room_below
     state = %{scene.assigns.state | room_below: room}
-
-    # The menubar's menus stop above the status bar too, and scroll: the
-    # Settings menu is ~600 px, and in a shorter window its last zones were
-    # drawn past the bottom edge (QA B-312).
-    if room != old,
-      do: Scenic.Scene.put_child(scene, :menu_bar, {:set_theme, menu_height(room)})
 
     if state.open_dropdown == nil do
       {:noreply, assign(scene, state: state)}
     else
       graph = render(state)
 
-      {:noreply,
-       scene |> assign(state: state, graph: graph) |> push_graph(graph) |> resync_menus()}
+      {:noreply, scene |> assign(state: state, graph: graph) |> push_graph(graph)}
     end
   end
 
@@ -631,89 +583,6 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     {:halt, assign(scene, search_blurred_at: System.monotonic_time(:millisecond))}
   end
 
-  # ── the menubar ───────────────────────────────────────────────────────────
-
-  # Toggle rows report a value change, not a click, and leave the menu open;
-  # a zone is a choice, so the menu closes on it.
-  #
-  # The widget has already flipped the pressed row's tick itself. A row
-  # that was ticked is the choice in force, so the snapshot won't change
-  # and the menus would never be rebuilt: it stayed unticked, and the menu
-  # said nothing was in force (QA B-310). Putting the bar's rows back now
-  # undoes that; a real change is drawn when its snapshot lands.
-  def handle_event({:menu_value_changed, "tz:" <> zone, _checked?}, _from, scene) do
-    TodoStore.set_time_zone(if zone == "system", do: :system, else: zone)
-    Scenic.Scene.put_child(scene, :menu_bar, {:close_menu})
-    sync_menus(scene, scene.assigns.state)
-    {:halt, remember_menu_pick(scene)}
-  end
-
-  # While a menubar menu is open this bar holds the keyboard, so Esc closes
-  # the menu and nothing else. IconMenu only *requests* keys, so its own Esc
-  # used to run alongside the root's Back and close the pane underneath
-  # (B-012). A toolbar list keeps its own capture: releasing here would kill
-  # it (B-010), and the click that opens one closes the other anyway.
-  #
-  # A menu that opens from closed was opened by a press on its icon: the
-  # second press of a double-click there would close it again (B-156).
-  #
-  # The wheel is held too, and dropped: the list pane requests it for the
-  # whole window, so it scrolled the rows under the open menu (QA B-278).
-  def handle_event({:dropdown_opened, menu_id, bounds}, _from, scene) do
-    state = scene.assigns.state
-    if state.open_dropdown == nil, do: :ok = capture_input(scene, [:key, :cursor_scroll])
-
-    scene =
-      case not state.menu_open? and icon_area(state, menu_id) do
-        {_, _, _, _} = area -> Dropdown.hold_after_open(scene, area)
-        _ -> scene
-      end
-
-    # Opened by a press that took the keyboard from the search box: an Esc
-    # that shuts it hands the keyboard back there (QA B-415).
-    from_search? =
-      if state.menu_open?,
-        do: scene.assigns[:menu_from_search?] == true,
-        else: state.view.focus == :search or search_just_blurred?(scene)
-
-    scene = assign(scene, state: %{state | menu_open?: true, menu_pick: nil})
-    {:cont, {:menu_opened}, shield(assign(scene, menu_from_search?: from_search?), bounds)}
-  end
-
-  # A picked row's hold starts after the release here, which would end it.
-  def handle_event({:dropdown_closed}, _from, scene) do
-    state = scene.assigns.state
-    if state.open_dropdown == nil, do: :ok = release_input(scene)
-
-    # The menu let go of the keyboard just before saying so. A key that shut
-    # it, sent on any earlier, reached the menu and was dropped (QA B-413).
-    if state.menu_key, do: Scenic.ViewPort.Input.send(scene.viewport, {:key, state.menu_key})
-    scene = assign(scene, state: %{state | menu_open?: false, menu_pick: nil, menu_key: nil})
-
-    # Shut with nothing picked and no key to pass on (Esc, or a press
-    # outside): the search box it was opened from gets the keyboard back
-    # (QA B-415). A key that shut it keeps B-413's route.
-    if scene.assigns[:menu_from_search?] == true and state.menu_pick == nil and
-         state.menu_key == nil and Map.get(state.view, :dialog) == nil and
-         not state.view.editing?,
-       do: send(self(), :refocus_search)
-
-    scene = assign(scene, menu_from_search?: false)
-
-    scene =
-      case state.menu_pick do
-        {_, _, _, _} = area when state.open_dropdown == nil ->
-          Dropdown.hold_after_menu_pick(scene, area)
-
-        _ ->
-          scene
-      end
-
-    # The click that opened the menu blurred any editor field under focus;
-    # the root, which owns focus, hands it back (QA B-099).
-    {:cont, {:menu_closed}, shield(scene, nil)}
-  end
-
   # Buttons in this fork emit :btn_pressed on press and :click on release.
   # Only :click is acted on; swallowing the press here keeps it from reaching
   # the root scene and firing the same action twice (`DEEP_DIVE.md` D5).
@@ -739,8 +608,6 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     # `size_search/1` narrows it in place (QA B-340).
     %{search_x: search_x, search_width: search_width, clear_x: clear_x, new_x: new_x} =
       at = layout(frame)
-
-    {menu_x, menu_y} = menu_origin(frame)
 
     Graph.build()
     |> Scenic.Primitives.rect(frame.size.box,
@@ -787,31 +654,6 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       height: height,
       variant: :primary,
       font_size: Theme.font_size(:body)
-    )
-    # Sized to the open dropdown by `shield/2`; nothing until then.
-    |> Scenic.Primitives.rect({0, 0},
-      id: :menu_shield,
-      fill: :clear,
-      input: [:cursor_button],
-      translate: {menu_x, menu_y}
-    )
-    |> NamedComponent.add(
-      IconMenu,
-      %{
-        # The frame's pin is the widget's SCREEN position — it registers its
-        # semantic elements from it — while the translate places it in this
-        # bar's own coordinates. Quillex passes both the same way.
-        frame:
-          Widgex.Frame.new(%{
-            pin: {frame.pin.x + menu_x, frame.pin.y + menu_y},
-            size: {@menu_icon * @menu_count, @menu_icon}
-          }),
-        menus: state.menus,
-        show_shortcuts: true,
-        theme: menu_theme(state.room_below)
-      },
-      id: :menu_bar,
-      translate: {menu_x, menu_y}
     )
     |> bar_hint(state, search_x, search_width, y, height)
     |> bar_suggestions(state, search_x, y + height + 2)
@@ -1426,7 +1268,6 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   # requested input hovering the rows underneath the open menu.
   # Positional presses on the shield are the dropdown's; the widget already
   # has them through its own request. Swallow.
-  def handle_input({:cursor_button, _button}, :menu_shield, scene), do: {:noreply, scene}
 
   # Only while every list is shut: a captured press over one of the bar's own
   # primitives still arrives with its id, so this clause took a second press
@@ -1480,7 +1321,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       # the capture is released the press goes on to the viewport, in screen
       # coordinates, to route as if no list had been open; the release and
       # the re-send are casts from this one process, so they land in order.
-      menu_icon_at(state, coords) != nil or over_dots?(state, coords) or
+      over_dots?(state, coords) or
         over_search?(state, coords) or view_segment_at(state, coords) != nil ->
         scene = close_dropdown(scene)
         {cx, cy} = coords
@@ -1525,28 +1366,13 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     {:noreply, scene}
   end
 
-  # A menubar menu is open (see the `:dropdown_opened` handler): the same
-  # rule as a toolbar list, but the key goes on from the menu's
-  # `:dropdown_closed`, as the menu holds the keyboard too until then.
-  def handle_input(
-        {:key, {key, 1, _mods} = key_input},
-        _context,
-        %{assigns: %{state: %{open_dropdown: nil, menu_open?: true} = state}} = scene
-      )
-      when key not in @modifier_keys do
-    :ok = release_input(scene)
-    Scenic.Scene.put_child(scene, :menu_bar, {:close_menu})
-    menu_key = if key != :key_esc, do: key_input
-    {:noreply, assign(scene, state: %{state | menu_key: menu_key})}
-  end
-
   # Requested while the search owns the focus: Down and Up walk the popup's
   # highlight, press and repeat. Up from the first row returns to the typed
   # text (QA B-060).
   def handle_input(
         {:key, {key, action, _mods}},
         _context,
-        %{assigns: %{state: %{open_dropdown: nil, menu_open?: false} = state}} = scene
+        %{assigns: %{state: %{open_dropdown: nil} = state}} = scene
       )
       when key in [:key_down, :key_up] and action in [1, 2] do
     {:noreply, move_suggestion(scene, state, if(key == :key_down, do: 1, else: -1))}
@@ -1560,7 +1386,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   def handle_input(
         {:key, {:key_z, 1, mods}},
         _context,
-        %{assigns: %{state: %{open_dropdown: nil, menu_open?: false}}} = scene
+        %{assigns: %{state: %{open_dropdown: nil}}} = scene
       )
       when mods in [[:ctrl], [:ctrl, :shift], [:shift, :ctrl]] do
     action = if :shift in mods, do: :redo, else: :undo
@@ -1572,7 +1398,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   def handle_input(
         {:cursor_scroll, {{_dx, dy}, _coords}},
         :bar_suggest_wheel,
-        %{assigns: %{state: %{open_dropdown: nil, menu_open?: false} = state}} = scene
+        %{assigns: %{state: %{open_dropdown: nil} = state}} = scene
       )
       when dy != 0 do
     count = length(suggestions(state))
@@ -1796,27 +1622,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   defp preset_query({:random, n}), do: "random:#{n}"
   defp preset_query(_unknown), do: ""
 
-  # ── the menubar ───────────────────────────────────────────────────────────
-
-  # One menu, Settings. The TODO rows and Keyboard shortcuts moved to the
-  # one menu behind the three dots, and the View and Help icons went with
-  # them (T-97, shell spec §5, §7 item 8). Help has no key of its own: the
-  # user ruled that `?` must never open it (QA B-011).
-  defp build_menus(todos) do
-    [
-      %{
-        id: :settings,
-        icon: "*",
-        tooltip: "Settings",
-        items:
-          [
-            %Section{id: "settings_zone_section", label: "Time zone"},
-            zone_row(:system, todos.time_zone)
-          ] ++
-            Enum.map(Clock.zones(), &zone_row(&1, todos.time_zone))
-      }
-    ]
-  end
+  # ── the one menu ──────────────────────────────────────────────────────────
 
   # The open one menu is drawn again when a snapshot changes what its rows
   # would do: its heading, a row going grey, Mark done turning into Reopen.
@@ -1824,14 +1630,6 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     do: MainMenu.model(old_todos, old_view) != MainMenu.model(state.todos, state.view)
 
   defp main_stale?(_state, _old_todos, _old_view), do: false
-
-  defp zone_row(zone, current) do
-    %Toggle{
-      id: "tz:#{if zone == :system, do: "system", else: zone}",
-      label: Clock.label(zone),
-      checked?: zone == current
-    }
-  end
 
   # A menu row is a command, run exactly as its key would run it.
   defp menu_action(command, %{todos: todos, view: view}) do
@@ -1842,89 +1640,6 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       apply(module, function, args)
     end)
   end
-
-  defp sync_menus(scene, %{todos: todos}) do
-    Scenic.Scene.put_child(scene, :menu_bar, {:update_menus, build_menus(todos)})
-    scene
-  end
-
-  # A render hands the IconMenu `state.menus`, the rows as first built (at
-  # boot the cursor rows are greyed). When its frame or theme param changed —
-  # a resize that moves the menubar, a new room below — Scenic re-inits it
-  # from those rows, and Open, Edit, Complete and Delete stayed greyed and
-  # dead with a TODO open (QA B-457). So after such a push the live rows are
-  # sent again; `{:update_menus, _}` keeps an open menu open.
-  defp resync_menus(scene) do
-    state = scene.assigns.state
-    dress = {state.frame.pin, menu_origin(state.frame), state.room_below}
-
-    if scene.assigns[:menu_dress] == dress do
-      scene
-    else
-      scene |> sync_menus(state) |> assign(menu_dress: dress)
-    end
-  end
-
-  # The click shield over the open dropdown — see the moduledoc. `bounds`
-  # arrive in the widget's own coordinates, which start at its translate.
-  defp shield(scene, bounds) do
-    state = scene.assigns.state
-    {menu_x, menu_y} = menu_origin(state.frame)
-
-    {size, at} =
-      case bounds do
-        %{x: x, y: y, width: w, height: h} -> {{w, h}, {menu_x + x, menu_y + y}}
-        _closed -> {{0, 0}, {menu_x, menu_y}}
-      end
-
-    graph =
-      Graph.modify(scene.assigns.graph, :menu_shield, fn primitive ->
-        primitive
-        |> Scenic.Primitive.put(size)
-        |> Scenic.Primitive.put_transform(:translate, at)
-      end)
-
-    scene |> assign(state: %{state | menu_shield: bounds}, graph: graph) |> push_graph(graph)
-  end
-
-  # The second press of a double-click on a row lands where the menu was
-  # (QA B-224), so its area is kept for `{:dropdown_closed}` to hold.
-  defp remember_menu_pick(%{assigns: %{state: %{menu_shield: %{} = bounds} = state}} = scene) do
-    {menu_x, menu_y} = menu_origin(state.frame)
-    %{x: x, y: y, width: w, height: h} = bounds
-    area = {menu_x + x, menu_y + y, menu_x + x + w, menu_y + y + h}
-    assign(scene, state: %{state | menu_pick: area})
-  end
-
-  defp remember_menu_pick(scene), do: scene
-
-  # A menu's icon in this bar's coordinates, `{left, top, right, bottom}`.
-  defp icon_area(state, menu_id) do
-    case Enum.find_index(state.menus, &(&1.id == menu_id)) do
-      nil ->
-        nil
-
-      index ->
-        {menu_x, menu_y} = menu_origin(state.frame)
-        left = menu_x + index * @menu_icon
-        {left, menu_y, left + @menu_icon, menu_y + @menu_icon}
-    end
-  end
-
-  defp menu_icon_at(state, {cx, cy}) do
-    Enum.find_value(state.menus, fn %{id: id} ->
-      case icon_area(state, id) do
-        {left, top, right, bottom} when cx >= left and cx < right and cy >= top and cy < bottom ->
-          id
-
-        _ ->
-          nil
-      end
-    end)
-  end
-
-  # Where the menubar sits in this bar: after the New TODO button.
-  defp menu_origin(frame), do: {layout(frame).menu_x, (frame.size.height - @menu_icon) / 2}
 
   # Every control's x, and the widths a narrow window squeezes, shared by the
   # drawing, the dropdowns' hit-testing and the menubar so they cannot drift
@@ -2017,7 +1732,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     natural =
       pad + @search_width + 2 + clear_width + gap * 2 + @dropdown_width + gap +
         @dropdown_width + gap * 2 + switch_width() + gap + @button_width + 20 + gap * 2 +
-        @menu_icon * @menu_count + gap + MainMenu.button_size() + pad
+        MainMenu.button_size() + pad
 
     short = max(natural - frame.size.width, 0)
     search_width = max(@search_width - short, @search_min)
@@ -2041,42 +1756,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       sort_width: dropdown_width,
       view_x: view_x,
       new_x: new_x,
-      menu_x: new_x + @button_width + 20 + gap * 2,
-      dots_x: new_x + @button_width + 20 + gap * 2 + @menu_icon * @menu_count + gap
+      dots_x: new_x + @button_width + 20 + gap * 2
     }
   end
-
-  defp menu_theme(room_below) do
-    Map.merge(menu_theme(), menu_height(room_below))
-  end
-
-  defp menu_theme do
-    %{
-      background: Theme.color(:bar),
-      icon_color: Theme.color(:text_muted),
-      icon_hover_color: Theme.color(:text),
-      icon_active_color: Theme.color(:text),
-      icon_hover_bg: Theme.color(:surface_raised),
-      icon_active_bg: Theme.color(:surface),
-      dropdown_bg: Theme.color(:panel),
-      dropdown_border: Theme.color(:border),
-      item_hover_bg: Theme.color(:accent),
-      item_text_color: Theme.color(:text),
-      item_hover_text_color: Theme.color(:text_inverse),
-      font: Theme.font_name(),
-      height: @menu_icon,
-      icon_button_size: @menu_icon,
-      icon_font_size: 18,
-      dropdown_width: 240,
-      dropdown_item_height: 28,
-      dropdown_font_size: Theme.font_size(:small)
-    }
-  end
-
-  # A menu opens a few pixels above the bar's foot, so `room_below` (the
-  # bar's foot to the status bar) leaves it that gap above the status bar.
-  defp menu_height(room) when is_number(room) and room > 0, do: %{max_dropdown_height: room}
-  defp menu_height(_room), do: %{}
 
   defp sync_search(scene, new_text),
     do: assign(scene, state: put_search(scene.assigns.state, scene, new_text))
