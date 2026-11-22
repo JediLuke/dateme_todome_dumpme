@@ -840,8 +840,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     do: MainMenu.draw_button(graph, {x, main_button_y(state)}, main_lit?(state, x))
 
   # While the zone list is open its row stays lit (DESIGN.md "Menu").
-  defp main_lit_row(%{zone_list?: true}), do: :time_zone
-  defp main_lit_row(state), do: state.main_hover
+  defp main_lit_row(state), do: MainMenu.lit_rows(state.zone_list?, state.main_hover)
 
   defp draw_zone_list(graph, %{zone_list?: true} = state) do
     MainMenu.draw_zone_list(
@@ -1307,7 +1306,8 @@ defmodule TodoMe.GUI.Components.ToolsBar do
         %{assigns: %{state: %{main_menu?: true, zone_list?: true} = state}} = scene
       )
       when dy != 0 do
-    step = if dy > 0, do: -32 * max(round(dy), 1), else: 32 * max(round(-dy), 1)
+    row = MainMenu.row_height()
+    step = if dy > 0, do: -row * max(round(dy), 1), else: row * max(round(-dy), 1)
 
     scroll =
       MainMenu.clamp_zone_scroll(zone_rows(state), zone_room(state), state.zone_scroll + step)
@@ -1664,12 +1664,14 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   defp shut_zone_list(state), do: %{state | zone_list?: false, zone_scroll: 0, zone_hover: nil}
 
   # The zone list's rows, its top-right corner and the room it may take: the
-  # window less the band, the status bar and 8 (shell spec §2).
+  # window less the band, the status bar and 8 (shell spec §2). Before the
+  # bar has heard the room below it, nineteen whole rows.
+  @zone_room_unknown 19 * 32
   defp zone_rows(state), do: MainMenu.zone_rows(Map.get(state.todos, :time_zone, :system))
   defp zone_corner(state), do: MainMenu.zone_corner(main_corner(state))
 
   defp zone_room(%{room_below: room}) when is_number(room) and room > 8, do: room - 8
-  defp zone_room(_state), do: 608
+  defp zone_room(_state), do: @zone_room_unknown
 
   defp zone_hover(%{main_menu?: true, zone_list?: true} = state, coords),
     do:

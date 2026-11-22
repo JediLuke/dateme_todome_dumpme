@@ -120,6 +120,18 @@ defmodule TodoMe.GUI.Components.MainMenu do
   @doc "The open menu's width; its right edge sits on the button's."
   def width, do: @width
 
+  @doc "A row's height, in the menu and in the zone list: the wheel moves one a notch."
+  def row_height, do: @row_h
+
+  @doc """
+  The rows lit: the one under the pointer, and Time zone while its list is
+  open (shell spec §3, §7 item 5: the other rows still hover with it open).
+  """
+  def lit_rows(zone_list?, hover) do
+    open = if zone_list?, do: [:time_zone], else: []
+    Enum.uniq(open ++ List.wrap(hover))
+  end
+
   @doc """
   The three-dot button at `{x, y}`, its id `:main_menu_button`. `lit?` (hover
   or open) fills it `card_hover` and draws the dots `text`.
@@ -149,10 +161,12 @@ defmodule TodoMe.GUI.Components.MainMenu do
   @doc """
   The open menu, its top-right corner at `{right, top}`. The panel itself is
   pressable (`:main_menu_panel`) so a press on the heading or a divider is
-  not a press outside; each row is `{:main_menu_row, id}`. A disabled row is
-  drawn `text_faint` and never lit, however `hover` names it.
+  not a press outside; each row is `{:main_menu_row, id}`. `lit` is the id
+  or the ids lit (`lit_rows/2`). A disabled row is drawn `text_faint` and
+  never lit, however `lit` names it.
   """
-  def draw_panel(graph, model, {right, top}, hover) do
+  def draw_panel(graph, model, {right, top}, lit) do
+    hover = List.wrap(lit)
     left = right - @width
     size = Theme.font_size(:small)
 
@@ -218,8 +232,13 @@ defmodule TodoMe.GUI.Components.MainMenu do
   @doc "The zone list's top-right corner, for a menu whose top-right is `{right, top}`."
   def zone_corner({right, top}), do: {right - @width - @zone_gap, top}
 
-  @doc "The zone list's height: every row, or `max_h` when they don't fit."
-  def zone_list_height(rows, max_h), do: min(length(rows) * @row_h, max_h)
+  @doc """
+  The zone list's height: every row, or as many whole rows as `max_h` holds
+  when they don't fit. Whole rows and a wheel that moves a row a notch mean
+  no position shows an empty strip or a cut row (shell spec §7 item 5).
+  """
+  def zone_list_height(rows, max_h),
+    do: min(length(rows) * @row_h, div(trunc(max_h), @row_h) * @row_h)
 
   @doc "`scroll` held between the first row and the last one in view."
   def clamp_zone_scroll(rows, max_h, scroll) do
@@ -313,7 +332,7 @@ defmodule TodoMe.GUI.Components.MainMenu do
 
   defp draw_row(graph, row, left, y, hover) do
     size = Theme.font_size(:small)
-    lit? = row.enabled? and hover == row.id
+    lit? = row.enabled? and row.id in hover
     label = Theme.color(if row.enabled?, do: :text, else: :text_faint)
     key = Theme.color(if row.enabled?, do: :text_muted, else: :text_faint)
     baseline = y + @row_h / 2 + size * 0.36
