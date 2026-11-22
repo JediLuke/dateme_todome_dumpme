@@ -842,13 +842,16 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   defp main_lit?(%{main_menu?: true}, _x), do: true
 
-  defp main_lit?(%{pointer: {px, py}} = state, x) do
+  defp main_lit?(%{pointer: {_px, _py} = point} = state, _x), do: over_dots?(state, point)
+  defp main_lit?(_state, _x), do: false
+
+  # Whether a point in this bar's coordinates is on the three dots.
+  defp over_dots?(state, {px, py}) do
+    x = layout(state.frame).dots_x
     y = main_button_y(state)
     size = MainMenu.button_size()
     px >= x and px < x + size and py >= y and py < y + size
   end
-
-  defp main_lit?(_state, _x), do: false
 
   defp main_model(state), do: MainMenu.model(state.todos, state.view)
 
@@ -1360,8 +1363,8 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       # the capture is released the press goes on to the viewport, in screen
       # coordinates, to route as if no list had been open; the release and
       # the re-send are casts from this one process, so they land in order.
-      menu_icon_at(state, coords) != nil or over_search?(state, coords) or
-          view_segment_at(state, coords) != nil ->
+      menu_icon_at(state, coords) != nil or over_dots?(state, coords) or
+        over_search?(state, coords) or view_segment_at(state, coords) != nil ->
         scene = close_dropdown(scene)
         {cx, cy} = coords
         screen = {cx + state.frame.pin.x, cy + state.frame.pin.y}

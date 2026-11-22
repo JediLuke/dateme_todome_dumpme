@@ -15,7 +15,7 @@ defmodule TodoMe.MenuIconPressWithToolbarListOpenSpex do
   alias ScenicMcp.Probes
   alias TodoMe.TestHelpers.AppReset
 
-  @todo_menu_row "Complete / reopen"
+  @todo_menu_row "Mark done"
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -34,7 +34,8 @@ defmodule TodoMe.MenuIconPressWithToolbarListOpenSpex do
       end
 
       when_ "the TODO menu's icon is pressed once", context do
-        Probes.click_element("icon_menu_todo")
+        {x, y} = AppReset.element_point!(:main_menu_button)
+        Probes.click(x, y)
         {:ok, context}
       end
 
@@ -51,7 +52,8 @@ defmodule TodoMe.MenuIconPressWithToolbarListOpenSpex do
       end
 
       when_ "the TODO menu's icon is pressed once", context do
-        Probes.click_element("icon_menu_todo")
+        {x, y} = AppReset.element_point!(:main_menu_button)
+        Probes.click(x, y)
         {:ok, context}
       end
 
@@ -64,7 +66,8 @@ defmodule TodoMe.MenuIconPressWithToolbarListOpenSpex do
     scenario "the TODO menu open, the Sort box pressed" do
       given_ "the TODO menu is open", context do
         AppReset.reset!()
-        Probes.click_element("icon_menu_todo")
+        {x, y} = AppReset.element_point!(:main_menu_button)
+        Probes.click(x, y)
         assert AppReset.wait_for_text?(@todo_menu_row), "the TODO menu did not open"
         Process.sleep(300)
         {:ok, context}
