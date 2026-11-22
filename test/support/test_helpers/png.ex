@@ -12,9 +12,10 @@ defmodule TodoMe.TestHelpers.Png do
   of `width * height * channels` bytes, rows top-to-bottom.
   """
 
-  def decode!(path) do
-    data = File.read!(path)
+  def decode!(path), do: decode_binary!(File.read!(path))
 
+  @doc "Decodes PNG bytes already in hand (`Screenshot.capture!/2`'s)."
+  def decode_binary!(data) do
     <<0x89, "PNG\r\n", 0x1A, "\n", rest::binary>> = data
 
     {meta, idat} = chunks(rest, nil, [])

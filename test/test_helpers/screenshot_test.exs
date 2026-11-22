@@ -39,12 +39,12 @@ defmodule TodoMe.TestHelpers.ScreenshotTest do
     File.write!(path, "")
     spawn(fn -> Process.sleep(100) && File.write!(path, @whole) end)
 
-    assert :ok = Screenshot.await_whole!(path, fn -> flunk("reshot") end, 1_000)
+    assert Screenshot.await_whole!(path, fn -> flunk("reshot") end, 1_000) == @whole
   end
 
   test "await_whole! shoots again when the file never becomes whole", %{path: path} do
     File.write!(path, binary_part(@whole, 0, 20))
-    assert :ok = Screenshot.await_whole!(path, fn -> File.write!(path, @whole) end, 100)
+    assert Screenshot.await_whole!(path, fn -> File.write!(path, @whole) end, 100) == @whole
   end
 
   test "await_whole! raises with the path and the size when a reshoot does not help",
@@ -58,5 +58,36 @@ defmodule TodoMe.TestHelpers.ScreenshotTest do
 
     assert error.message =~ path
     assert error.message =~ "4 bytes"
+  end
+
+  test "fresh_shot! never returns an earlier whole shot still at the path", %{path: path} do
+    # The reviewer's race: the previous shot (or the last run's probe) is a
+    # whole PNG at the path, and this shot's write lands after the settle.
+    File.write!(path, @whole)
+    fresh = png_1x1(<<255, 255, 255>>)
+
+    shoot = fn -> spawn(fn -> Process.sleep(150) && File.write!(path, fresh) end) end
+
+    assert Screenshot.fresh_shot!(path, shoot, 10, 1_000) == fresh
+  end
+
+  test "the bytes it returns decode without reading the path again", %{path: path} do
+    fresh = png_1x1(<<255, 255, 255>>)
+    shoot = fn -> File.write!(path, fresh) end
+
+    png = Screenshot.fresh_shot!(path, shoot, 0, 500)
+    File.rm!(path)
+
+    assert {1, 1, 3, <<255, 255, 255>>} = TodoMe.TestHelpers.Png.decode_binary!(png)
+  end
+
+  defp png_1x1(rgb) do
+    chunk = fn type, data ->
+      <<byte_size(data)::32, type::binary, data::binary, :erlang.crc32(type <> data)::32>>
+    end
+
+    <<0x89, "PNG\r\n", 0x1A, "\n">> <>
+      chunk.("IHDR", <<1::32, 1::32, 8, 2, 0, 0, 0>>) <>
+      chunk.("IDAT", :zlib.compress(<<0>> <> rgb)) <> chunk.("IEND", "")
   end
 end
