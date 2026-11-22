@@ -1159,7 +1159,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
     case Enum.find(main_model(state).rows, &match?(%{id: ^id}, &1)) do
       %{enabled?: true} ->
-        scene = close_main_menu(scene)
+        # The second press of a double-click lands where the menu was: the
+        # panel's area is held, as a menubar menu's is (QA B-224).
+        scene = scene |> close_main_menu() |> Dropdown.hold_after_menu_pick(main_area(state))
         menu_action(Atom.to_string(id), state)
         ViewStore.keep_typing()
         {:noreply, scene}
@@ -1482,6 +1484,12 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   end
 
   def handle_input(_input, _context, scene), do: {:noreply, scene}
+
+  # The open panel in this bar's coordinates, `{left, top, right, bottom}`.
+  defp main_area(state) do
+    {right, top} = main_corner(state)
+    {right - MainMenu.width(), top, right, top + MainMenu.height(main_model(state))}
+  end
 
   defp main_hover(%{main_menu?: true} = state, coords),
     do: MainMenu.row_at(main_model(state), main_corner(state), coords)

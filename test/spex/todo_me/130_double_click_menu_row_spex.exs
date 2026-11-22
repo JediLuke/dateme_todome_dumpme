@@ -37,7 +37,7 @@ defmodule TodoMe.DoubleClickMenuRowSpex do
 
       when_ "TODO → Complete / reopen is double-clicked", context do
         open_todo_menu!()
-        {x, y} = row_centre!("icon_menu_todo_menu_toggle_complete")
+        {x, y} = AppReset.element_point!({:main_menu_row, :toggle_complete})
         Probes.click(x, y)
         Process.sleep(60)
         Probes.click(x, y)
@@ -72,7 +72,7 @@ defmodule TodoMe.DoubleClickMenuRowSpex do
 
       when_ "a row is picked and a list row away from the menu clicked at once", context do
         open_todo_menu!()
-        {x, y} = row_centre!("icon_menu_todo_menu_toggle_complete")
+        {x, y} = AppReset.element_point!({:main_menu_row, :toggle_complete})
         Probes.click(x, y)
         Process.sleep(100)
         {:ok, Map.put(context, :target, AppReset.click_todo!("Write TodoMe spex"))}
@@ -104,42 +104,9 @@ defmodule TodoMe.DoubleClickMenuRowSpex do
     uuid
   end
 
-  # Opens the TODO menu and waits out the icon's own double-click hold.
+  # Opens the one menu behind the band's three dots (T-97).
   defp open_todo_menu! do
-    AppReset.click_element_at!("icon_menu_todo")
+    AppReset.press_element!(:main_menu_button)
     Process.sleep(600)
-  end
-
-  defp row_centre!(row_id, tries \\ 10) do
-    case row_bounds(row_id) do
-      %{left: x, top: y, width: w, height: h} ->
-        {x + w / 2, y + h / 2}
-
-      nil when tries > 0 ->
-        Process.sleep(150)
-        row_centre!(row_id, tries - 1)
-
-      nil ->
-        raise "menu row #{inspect(row_id)} is not registered"
-    end
-  end
-
-  defp row_bounds(row_id) do
-    {:ok, %{elements: elements}} = ScenicMcp.Tools.find_clickable_elements(%{})
-
-    Enum.find_value(elements, fn element ->
-      id = Map.get(element, "raw_id") || Map.get(element, :raw_id)
-
-      if to_string(id) == row_id do
-        bounds = Map.get(element, "bounds") || Map.get(element, :bounds)
-
-        %{
-          left: Map.get(bounds, "left") || Map.get(bounds, :left),
-          top: Map.get(bounds, "top") || Map.get(bounds, :top),
-          width: Map.get(bounds, "width") || Map.get(bounds, :width),
-          height: Map.get(bounds, "height") || Map.get(bounds, :height)
-        }
-      end
-    end)
   end
 end
