@@ -594,6 +594,11 @@ defmodule TodoMe.TestHelpers.AppReset do
       |> Enum.reject(fn {_kind, {_scene, {left, top, _w, _h}}} ->
         left <= -10_000 or top <= -10_000
       end)
+      # Nor is a shape wholly outside the window: the details pane, shut at
+      # a wide window, keeps its graph (and an open label band's `:tag_new`)
+      # off the right edge, which made New TODO's own row "drawn 2 times"
+      # once that id stopped naming the label (T-130).
+      |> Enum.reject(fn {_kind, {_scene, rect}} -> outside_window?(viewport, rect) end)
       |> drop_detached()
 
     case rects do
@@ -612,6 +617,9 @@ defmodule TodoMe.TestHelpers.AppReset do
                 inspect(several)
     end
   end
+
+  defp outside_window?(%Scenic.ViewPort{size: {vw, vh}}, {left, top, width, height}),
+    do: left >= vw or top >= vh or left + width <= 0 or top + height <= 0
 
   # What `Scenic.ViewPort.Semantic.click_element/3` does to find its point:
   # the semantic bounds are in the scene's frame. A scene with no transform is
