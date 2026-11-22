@@ -64,8 +64,10 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
 
   @doc """
   The labels on offer: none while the band is closed. Typed text that names
-  no label yet comes last, drawn as "+ new tag …" (`new_label/2`), so a
-  mouse user sees it will be kept and can press it (T-101).
+  no label yet comes first, drawn as "+ new tag …" (`new_label/2`), so a
+  mouse user sees it will be kept and can press it (T-101), and sees it at
+  the band's first scroll however many labels match (T-131: last, it ran
+  below the band's fold). Down from the field lights it first.
   """
   def suggestions(%{tag_query: nil}, _tags), do: []
 
@@ -79,7 +81,7 @@ defmodule TodoMe.GUI.Widgets.TagEditor do
 
     case new_label(state, tags) do
       nil -> matches
-      label -> matches ++ [label]
+      label -> [label | matches]
     end
   end
 

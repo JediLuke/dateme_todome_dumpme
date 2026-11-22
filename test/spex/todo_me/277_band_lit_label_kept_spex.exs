@@ -36,6 +36,10 @@ defmodule TodoMe.BandLitLabelKeptSpex do
         Process.sleep(300)
         Keyboard.type("zz")
         assert AppReset.wait_for_text?("zz-one"), "the band never offered zz-one"
+
+        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the match.
+        Keyboard.chord(:key_down)
+        Process.sleep(200)
         Keyboard.chord(:key_down)
         Process.sleep(300)
         {:ok, context}

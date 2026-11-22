@@ -39,6 +39,10 @@ defmodule TodoMe.LitLabelSavedSpex do
         Process.sleep(200)
         Keyboard.type(@fragment)
         Process.sleep(300)
+
+        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the match.
+        Keyboard.chord(:key_down)
+        Process.sleep(200)
         Keyboard.chord(:key_down)
         Process.sleep(300)
         Keyboard.chord(:key_enter, [:ctrl])
@@ -69,6 +73,10 @@ defmodule TodoMe.LitLabelSavedSpex do
         Process.sleep(200)
         Keyboard.type(@fragment)
         Process.sleep(300)
+
+        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the match.
+        Keyboard.chord(:key_down)
+        Process.sleep(200)
         Keyboard.chord(:key_down)
         Process.sleep(300)
         Keyboard.chord(:key_s, [:ctrl])
