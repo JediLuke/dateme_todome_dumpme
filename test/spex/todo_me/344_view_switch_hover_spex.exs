@@ -141,10 +141,11 @@ defmodule TodoMe.ViewSwitchHoverSpex do
         {:ok, Map.put(context, :at, {x, y})}
       end
 
-      # 1200, not 1280: since T-97 1b the band is 70 px narrower and fits
-      # 1280 almost whole, so the switch moved too little to leave Board.
-      when_ "the window is made 1200 wide, the pointer not moving", context do
-        ViewportResizer.resize(1200, 800)
+      # 1100, not 1280: since T-97 part 2 the band holds no icon menu and
+      # needs about 1207 px whole, so at 1200 the switch moved 7 px and never
+      # left Board. At 1100 it moves about 107, putting Calendar under it.
+      when_ "the window is made 1100 wide, the pointer not moving", context do
+        ViewportResizer.resize(1100, 800)
         Process.sleep(900)
         {:ok, shot} = screenshot("/tmp/spex344_resize_after.png")
         {:ok, Map.put(context, :shot, shot)}
