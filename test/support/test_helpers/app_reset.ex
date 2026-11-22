@@ -829,8 +829,11 @@ defmodule TodoMe.TestHelpers.AppReset do
 
   # The focused border {100, 160, 220} somewhere in a box around the click —
   # the border encloses the field, so any hit means focus took.
+  # One probe file per BEAM (T-132): the loop's gates, the nightly run and
+  # Luke's own spex run can be shooting at the same time on this machine.
   defp field_focused?(x, y) do
-    {:ok, path} = TodoMe.TestHelpers.Screenshot.take!("/tmp/todome_focus_probe.png", 175)
+    probe = "/tmp/todome_focus_probe-#{System.pid()}.png"
+    {:ok, path} = TodoMe.TestHelpers.Screenshot.take!(probe, 175)
 
     {width, height, channels, pixels} = TodoMe.TestHelpers.Png.decode!(path)
 

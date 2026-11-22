@@ -27,8 +27,76 @@ defmodule TodoMe.TestHelpers.Screenshot do
     {:ok, %{path: path}} = ScenicMcp.Tools.take_screenshot(%{"filename" => path})
     Process.sleep(settle)
 
-    if blank?(path), do: x_grab!(path)
+    await_whole!(path, fn -> ScenicMcp.Tools.take_screenshot(%{"filename" => path}) end)
+
+    if blank?(path) do
+      x_grab!(path)
+      await_whole!(path, fn -> x_grab!(path) end)
+    end
+
     {:ok, path}
+  end
+
+  @doc """
+  Waits up to `wait_ms` for `path` to hold a whole PNG, calls `reshoot` once
+  if it never does and waits again, then raises with the path and its size.
+
+  The driver writes the file after the call that asks for it returns, so
+  under load a read can meet it empty or cut (spex 340's red at a 1-minute
+  load of about 20 decoded `""`). Nothing here decodes a half-written file.
+  """
+  def await_whole!(path, reshoot, wait_ms \\ 2_000) do
+    cond do
+      poll_whole(path, wait_ms) ->
+        :ok
+
+      (
+        reshoot.()
+        poll_whole(path, wait_ms)
+      ) ->
+        :ok
+
+      true ->
+        size =
+          case File.stat(path) do
+            {:ok, %{size: size}} -> "#{size} bytes"
+            {:error, reason} -> inspect(reason)
+          end
+
+        raise "screenshot #{path} is not a whole PNG after #{2 * wait_ms} ms and a second shot (#{size})"
+    end
+  end
+
+  @doc """
+  Whether `path` holds a whole PNG: the signature first and the IEND chunk
+  last. An empty file, a missing one or one cut short is not.
+  """
+  def whole_png?(path) do
+    case File.read(path) do
+      {:ok, <<0x89, "PNG\r\n", 0x1A, "\n", _::binary>> = data} when byte_size(data) >= 20 ->
+        binary_part(data, byte_size(data) - 12, 12) ==
+          <<0::32, "IEND", 0xAE, 0x42, 0x60, 0x82>>
+
+      _ ->
+        false
+    end
+  end
+
+  defp poll_whole(path, wait_ms),
+    do: poll_until(path, System.monotonic_time(:millisecond) + wait_ms)
+
+  defp poll_until(path, deadline) do
+    cond do
+      whole_png?(path) ->
+        true
+
+      System.monotonic_time(:millisecond) >= deadline ->
+        false
+
+      true ->
+        Process.sleep(25)
+        poll_until(path, deadline)
+    end
   end
 
   defp blank?(path) do
