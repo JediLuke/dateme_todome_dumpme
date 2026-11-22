@@ -640,6 +640,19 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     {:noreply, scene |> add_tag(tag) |> Dropdown.hold_after_pick(coords)}
   end
 
+  # "+ new tag …" names no label in its id (`TagEditor`, QA F-035): the
+  # label is the typed text as the press finds it, added as a picked one.
+  def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}} = press, :tag_new, scene) do
+    state = scene.assigns.state
+
+    with %{tags: tags} <- state.draft,
+         label when is_binary(label) <- TagEditor.new_label(state, tags) do
+      handle_input(press, {:tag_suggestion, label}, scene)
+    else
+      _no_new_label -> {:noreply, scene}
+    end
+  end
+
   # A ×'s press redraws its line and the next name slides under the
   # pointer, so a double-click's second press removed that link too (QA
   # B-323). The pointer is held there for the rest of the double-click.

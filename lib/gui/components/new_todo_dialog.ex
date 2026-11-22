@@ -909,6 +909,19 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
     {:noreply, scene |> add_tag(tag) |> Dropdown.hold_after_pick(coords)}
   end
 
+  # "+ new tag …" names no label in its id (`TagEditor`, QA F-035): the
+  # label is the typed text as the press finds it, added as a picked one.
+  def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}} = press, :tag_new, scene) do
+    state = scene.assigns.state
+
+    with %{tags: tags} <- state.draft,
+         label when is_binary(label) <- TagEditor.new_label(state, tags) do
+      handle_input(press, {:tag_suggestion, label}, scene)
+    else
+      _no_new_label -> {:noreply, scene}
+    end
+  end
+
   # The × after "↳ <parent>": a top-level TODO after all. The press blurred
   # the field typed in, which gets the keyboard back (QA B-125).
   def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, :dialog_parent_clear, scene) do
