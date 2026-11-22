@@ -2103,7 +2103,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       end
 
     blocker_w =
-      case blocker_pick_place(frame, false) do
+      case blocker_pick_place(frame, 0) do
         {_x, _y, w} -> w
         nil -> @parent_pick_max_w
       end
@@ -2187,7 +2187,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # stop their processes (Scenic diffs children by name) and reintroduce the
   # init-race crash. Hidden means parked off-screen, never absent.
   defp pickers(graph, todo, show_pickers?, frame),
-    do: pickers(graph, todo, show_pickers?, frame, blocker_pick_place(frame, false))
+    do: pickers(graph, todo, show_pickers?, frame, blocker_pick_place(frame, 0))
 
   defp pickers(graph, todo, show_pickers?, frame, blocker_place) do
     pad = Theme.space(:lg)
@@ -2331,13 +2331,16 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # it goes on the section's first row, left of "↳ make subtask of…", the
   # two relation fields side by side (T-121, QA F-030: 960×640 had no
   # route to add a blocker). That row is the first subtask's when there is
-  # one, so there it stays parked and the note says so.
+  # one, so then it takes the first free row under the subtasks, up to
+  # three of them, and parks only when the four rows are full (T-121's
+  # design answer: it vanished with one subtask over 88 px of empty pane).
   defp blocker_place(state) do
     todo = current_todo(state)
-    blocker_pick_place(state.frame, todo != nil and children_of(state, todo) != [])
+    count = if todo == nil, do: 0, else: length(children_of(state, todo))
+    blocker_pick_place(state.frame, count)
   end
 
-  defp blocker_pick_place(frame, children?) do
+  defp blocker_pick_place(frame, subtask_count) do
     room = frame.size.width - Theme.space(:lg) * 2
     foot_y = frame.size.height - Theme.height(:control) - Theme.space(:md)
     row_y = foot_y - Theme.height(:control) - Theme.space(:sm)
@@ -2354,7 +2357,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         {0, row_y, min(room, @parent_pick_max_w)}
 
       match?({:subtasks, _}, lower_layout(frame.size.height)) ->
-        section_row_place(frame, room, children?)
+        section_row_place(frame, room, subtask_count)
 
       lower_layout(frame.size.height) == :hidden and
           row_y - 4 - box_h >= @dates_y + Theme.height(:control) + Theme.space(:sm) ->
@@ -2365,28 +2368,41 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     end
   end
 
-  # On the Subtasks section's first row the box opens under the field, over
-  # the empty section: above it, it ran into the date pickers. It ends clear
-  # of the foot, with the rows that fit. Elsewhere it opens above (nil).
+  # In the Subtasks section the box opens under the field, over the empty
+  # section: above it, it ran into the date pickers. It ends clear of the
+  # foot, with the rows that fit. Under a second or third subtask only one
+  # row would fit there, so it opens above, over the subtask rows (T-121).
+  # Elsewhere it opens above (nil).
   defp blocker_box_rows(choices, frame, field_y) do
-    case lower_layout(frame.size.height) do
-      {:subtasks, top} when field_y == top + 10 ->
-        box_top = field_y + Theme.height(:control) + 4
-        foot_y = frame.size.height - Theme.height(:control) - Theme.space(:md)
-        rows = max(div(foot_y - 4 - box_top - 24, @parent_pick_row_h), 1)
-        {Enum.take(choices, rows), box_top}
+    case {lower_layout(frame.size.height), section_box_rows_under(frame, field_y)} do
+      {{:subtasks, top}, rows} when field_y == top + 10 or rows >= 2 ->
+        {Enum.take(choices, max(rows, 1)), field_y + Theme.height(:control) + 4}
 
       _above ->
         {choices, nil}
     end
   end
 
-  # Left of "↳ make subtask of…" on the Subtasks section's first row, with
-  # what that field leaves, or nil where a subtask row is there or the rest
-  # is too narrow to read the placeholder.
-  defp section_row_place(_frame, _room, true), do: nil
+  defp section_box_rows_under(frame, field_y) do
+    box_top = field_y + Theme.height(:control) + 4
+    foot_y = frame.size.height - Theme.height(:control) - Theme.space(:md)
+    div(foot_y - 4 - box_top - 24, @parent_pick_row_h)
+  end
 
-  defp section_row_place(frame, room, false) do
+  # The four-row box fits above a field at `field_y`, clear of the date
+  # pickers, which hear a press under it (QA B-349).
+  defp box_fits_above?(field_y) do
+    box_h = 24 + length(@blocker_pick_ids) * @parent_pick_row_h
+    field_y - 4 - box_h >= @dates_y + Theme.height(:control) + Theme.space(:sm)
+  end
+
+  # Left of "↳ make subtask of…" on the Subtasks section's first row, with
+  # what that field leaves, or nil where the rest is too narrow to read the
+  # placeholder. Under one to three subtasks it takes the row after the last
+  # one, in their column, at the same width (the field's width is set once,
+  # from the frame: `picker_widths/1`), when its box fits under or above it.
+  # Four fill the section (or page it), and it parks.
+  defp section_row_place(frame, room, subtask_count) when subtask_count < @subtask_rows do
     {:subtasks, top} = lower_layout(frame.size.height)
 
     width =
@@ -2395,12 +2411,21 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         _row_free -> min(room, @parent_pick_max_w)
       end
 
-    if width >= @parent_pick_min_w, do: {0, top + 10, width}, else: nil
+    y = if subtask_count == 0, do: top + 10, else: top + 10 + 26 * subtask_count + 4
+
+    cond do
+      width < @parent_pick_min_w -> nil
+      subtask_count == 0 -> {0, y, width}
+      section_box_rows_under(frame, y) >= 2 or box_fits_above?(y) -> {0, y, width}
+      true -> nil
+    end
   end
+
+  defp section_row_place(_frame, _room, _subtask_count), do: nil
 
   # History's lines: two fewer when "+ blocked by…" has the row under them.
   defp history_shown(frame) do
-    case blocker_pick_place(frame, false) do
+    case blocker_pick_place(frame, 0) do
       {0, _y, _width} -> @history_shown - 2
       _foot_or_none -> @history_shown
     end
@@ -3309,9 +3334,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
             unseen_pick_note(graph, choices, "Enter adds blocked by: ", x, frame)
 
           _none when state.frame.size.width - 2 * x >= @parent_pick_min_w ->
+            # It names the placeholder the user knows (T-121's design answer).
             if blocker_place(state) == nil,
-              do:
-                hidden_note(graph, "history and blocker field hidden: window too short", x, frame),
+              do: hidden_note(graph, "history, + blocked by… hidden: window too short", x, frame),
               else: hidden_note(graph, "history hidden: window too short", x, frame)
 
           _none ->
@@ -3375,7 +3400,16 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   defp subtasks_hidden(count), do: "#{count} subtasks hidden: window too short"
 
   # On the Description label's line, right-aligned: the only free row left.
+  # Right-aligned on the "Description" label's line; a note too long to
+  # clear the label by `space(:sm)` says only that something is hidden, as
+  # at 960 the longer one ran into it ("Descriptionhistory and…", T-121).
   defp hidden_note(graph, note, x, frame) do
+    size = Theme.font_size(:small)
+    %{metrics: metrics} = Theme.font(size)
+    measure = &FontMetrics.width(&1, size, metrics)
+    room = frame.size.width - x * 2 - Theme.space(:sm) - measure.("Description")
+    note = if measure.(note) <= room, do: note, else: "hidden: window too short"
+
     Scenic.Primitives.text(graph, note,
       font: Theme.font_name(),
       font_size: Theme.font_size(:small),
