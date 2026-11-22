@@ -817,13 +817,22 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   # The three dots at the band's right edge and, open, the one menu under
   # them, right edges aligned (T-97, shell spec §2).
-  defp draw_main_menu(graph, state, %{dots_x: x}) do
-    graph = MainMenu.draw_button(graph, {x, main_button_y(state)}, main_lit?(state, x))
-
-    if state.main_menu?,
-      do: MainMenu.draw_panel(graph, main_model(state), main_corner(state), state.main_hover),
-      else: graph
+  defp draw_main_menu(graph, %{main_menu?: true} = state, %{dots_x: x}) do
+    graph
+    # Under the button and the panel, over the rest of the band: a press
+    # anywhere but the menu lands here and closes it.
+    |> Scenic.Primitives.rect({8000, 8000},
+      id: :main_menu_outside,
+      input: [:cursor_button],
+      fill: :clear,
+      translate: {-4000, -4000}
+    )
+    |> MainMenu.draw_button({x, main_button_y(state)}, true)
+    |> MainMenu.draw_panel(main_model(state), main_corner(state), state.main_hover)
   end
+
+  defp draw_main_menu(graph, state, %{dots_x: x}),
+    do: MainMenu.draw_button(graph, {x, main_button_y(state)}, main_lit?(state, x))
 
   defp main_button_y(state), do: (state.frame.size.height - MainMenu.button_size()) / 2
 
@@ -1132,9 +1141,11 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, :main_menu_button, scene) do
     state = scene.assigns.state
 
-    if state.view.dialog != nil,
-      do: {:noreply, scene},
-      else: {:noreply, rerender(scene, %{state | main_menu?: not state.main_menu?})}
+    cond do
+      state.view.dialog != nil -> {:noreply, scene}
+      state.main_menu? -> {:noreply, close_main_menu(scene)}
+      true -> {:noreply, open_main_menu(scene)}
+    end
   end
 
   # A live row runs its command as its key would, and the menu closes; a
@@ -1144,9 +1155,10 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
     case Enum.find(main_model(state).rows, &match?(%{id: ^id}, &1)) do
       %{enabled?: true} ->
+        scene = close_main_menu(scene)
         menu_action(Atom.to_string(id), state)
         ViewStore.keep_typing()
-        {:noreply, rerender(scene, %{state | main_menu?: false, main_hover: nil})}
+        {:noreply, scene}
 
       _grey ->
         {:noreply, scene}
@@ -1154,6 +1166,29 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   end
 
   def handle_input({:cursor_button, _press}, :main_menu_panel, scene), do: {:noreply, scene}
+
+  # A press outside the open menu closes it and does nothing else.
+  def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, :main_menu_outside, scene),
+    do: {:noreply, close_main_menu(scene)}
+
+  def handle_input({:cursor_button, _press}, :main_menu_outside, scene), do: {:noreply, scene}
+
+  # While the one menu is open this bar holds the keyboard, as for a toolbar
+  # list (B-012): Esc closes the menu and nothing else; any other key closes
+  # it and goes on to the viewport, so its own key still works (B-413).
+  def handle_input(
+        {:key, {key, 1, _mods} = key_input},
+        _context,
+        %{assigns: %{state: %{main_menu?: true}}} = scene
+      )
+      when key not in @modifier_keys do
+    scene = close_main_menu(scene)
+    if key != :key_esc, do: Scenic.ViewPort.Input.send(scene.viewport, {:key, key_input})
+    {:noreply, scene}
+  end
+
+  def handle_input({:key, _key}, _context, %{assigns: %{state: %{main_menu?: true}}} = scene),
+    do: {:noreply, scene}
 
   # Nothing in the band answers under a dialog (shell spec §3). The scrim
   # normally takes the press, but it is drawn after the store says the dialog
@@ -1444,6 +1479,16 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     do: MainMenu.row_at(main_model(state), main_corner(state), coords)
 
   defp main_hover(_state, _coords), do: nil
+
+  defp open_main_menu(scene) do
+    :ok = capture_input(scene, [:key])
+    rerender(scene, %{scene.assigns.state | main_menu?: true})
+  end
+
+  defp close_main_menu(scene) do
+    :ok = release_input(scene)
+    rerender(scene, %{scene.assigns.state | main_menu?: false, main_hover: nil})
+  end
 
   # The segment under the last pointer position, while nothing (a scrim, an
   # open list) stands between the pointer and the band.
