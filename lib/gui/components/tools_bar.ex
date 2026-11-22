@@ -1,7 +1,7 @@
 defmodule TodoMe.GUI.Components.ToolsBar do
   @moduledoc """
   Search field, filter, sort and view dropdowns, the New-TODO button and the
-  menubar.
+  one menu's dots.
 
   ## The one menu
 
@@ -87,7 +87,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   @segment_inset 3
   @button_width 120
   # How far a narrow window may squeeze the search field, then the Filter and
-  # Sort boxes, so the toolbar and menubar fit down to about 950 px (QA B-043,
+  # Sort boxes, so the band fits down to about 950 px (QA B-043,
   # Q-009). A squeezed box shortens its label with "…"; its list keeps the
   # full width. The view switch is wider than the dropdown it replaced, so
   # the boxes give up more until they move out of the band (areas 5 and 3).
@@ -411,11 +411,12 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   # Rebuilding this component recreates every widget it owns — and kills any
   # that are still initialising, which is what a window resize at boot used to
-  # do. Its controls are laid out from the left edge and keep their widths
-  # down to about 1230 px, so most width changes only affect the background:
-  # resize that in place and leave the widgets alone. A narrower window
-  # squeezes the controls (`layout/1`), and only a change in that layout, or
-  # in the height (which a fixed-height bar never sees), needs a rebuild.
+  # do. Its controls keep their widths down to about 1200 px, so most width
+  # changes only resize the background and slide + New TODO and the dots,
+  # which follow the right edge: both in place, leaving the widgets alone. A
+  # narrower window squeezes the controls (`layout/1`), and only a change in
+  # what it squeezes, in the height (which a fixed-height bar never sees), or
+  # a resize under an open menu or dropdown, needs a rebuild.
   @impl Scenic.Scene
   def handle_put({:update_frame, frame}, scene) do
     old = scene.assigns.state.frame
@@ -425,11 +426,14 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       frame.size == old.size ->
         {:noreply, assign(scene, state: state)}
 
-      frame.size.height == old.size.height and layout(frame) == layout(old) ->
+      frame.size.height == old.size.height and squeeze(frame) == squeeze(old) and
+          not overlay_open?(state) ->
         graph =
-          Graph.modify(scene.assigns.graph, :tools_background, fn primitive ->
+          scene.assigns.graph
+          |> Graph.modify(:tools_background, fn primitive ->
             Scenic.Primitive.put(primitive, frame.size.box)
           end)
+          |> move_right_end(layout(old), layout(frame))
 
         {:noreply, scene |> assign(state: state, graph: graph) |> push_graph(graph)}
 
@@ -653,7 +657,8 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       width: @button_width + 20,
       height: height,
       variant: :primary,
-      font_size: Theme.font_size(:body)
+      font_size: Theme.font_size(:body),
+      label_id: :new_todo_label
     )
     |> bar_hint(state, search_x, search_width, y, height)
     |> bar_suggestions(state, search_x, y + height + 2)
@@ -1028,7 +1033,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       state.view.dialog != nil -> {:noreply, scene}
       state.main_menu? -> {:noreply, close_main_menu(scene)}
       # The second press of a double-click on the dots would shut the menu
-      # the first opened, as on a menubar icon (QA B-156).
+      # the first opened (QA B-156).
       true -> {:noreply, scene |> open_main_menu() |> Dropdown.hold_after_open(dots_area(state))}
     end
   end
@@ -1081,7 +1086,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     case Enum.find(main_model(state).rows, &match?(%{id: ^id}, &1)) do
       %{enabled?: true} ->
         # The second press of a double-click lands where the menu was: the
-        # panel's area is held, as a menubar menu's is (QA B-224).
+        # panel's area is held (QA B-224).
         scene = scene |> close_main_menu() |> Dropdown.hold_after_menu_pick(main_area(state))
         menu_action(Atom.to_string(id), state)
         ViewStore.keep_typing()
@@ -1266,8 +1271,6 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   # `Dropdown`'s moduledoc. Capture is what makes hover work (every
   # `:cursor_pos` arrives here, hit-test or no) and what stops the list pane's
   # requested input hovering the rows underneath the open menu.
-  # Positional presses on the shield are the dropdown's; the widget already
-  # has them through its own request. Swallow.
 
   # Only while every list is shut: a captured press over one of the bar's own
   # primitives still arrives with its id, so this clause took a second press
@@ -1312,9 +1315,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
         from_search? = scene.assigns[:list_from_search?] == true
         {:noreply, scene |> close_dropdown() |> open_dropdown(other, from_search?)}
 
-      # The menubar's icons sit in this bar too, so one press switches to a
-      # menu as well, and a press in the search box focuses it with the caret
-      # under the press. Neither the menubar nor the search's field hears a
+      # The dots sit in this bar too, so one press switches to the one menu
+      # as well, and a press in the search box focuses it with the caret
+      # under the press. Neither the dots nor the search's field hears a
       # captured press: the menu took a second press (QA B-420), and the
       # letters typed next went to the list as shortcuts (QA B-419), or with
       # the box refocused, to wherever its caret had been (QA B-421). Once
@@ -1455,7 +1458,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   # wheel for the whole window, so the rows slid under an open menu (QA
   # B-278); a captured turn falls to this bar's catch-all and is dropped.
   #
-  # The root hears it open and close, as for a menubar menu: the press on the
+  # The root hears it open and close, as for a toolbar list: the press on the
   # dots blurred the editor's field, and the close hands it back (QA B-099).
   defp open_main_menu(scene) do
     :ok = capture_input(scene, [:key, :cursor_scroll])
@@ -1470,7 +1473,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   # Shut with nothing run and no key passed on (Esc, a press outside): the
   # search box the press on the dots took the keyboard from gets it back,
-  # as for a menubar menu (QA B-415).
+  # as for a toolbar list (QA B-415).
   defp shut_main_menu(scene) do
     view = scene.assigns.state.view
 
@@ -1525,7 +1528,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   # whole window, scrolled the rows under the open list (QA B-278).
   #
   # Opened by a press that took the keyboard from the search box, the list
-  # remembers it, as a menubar menu does (QA B-415).
+  # remembers it, as the one menu does (QA B-415).
   defp open_dropdown(scene, id, from_search? \\ nil) do
     :ok = capture_input(scene, [:cursor_pos, :cursor_button, :key, :cursor_scroll])
     state = scene.assigns.state
@@ -1542,7 +1545,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   # Every way a toolbar list closes comes through here, so the root hears it
   # once: the press that opened the list blurred any editor field, the same
-  # as a menubar menu (QA B-099, B-100). Shut with nothing chosen (Esc, or a
+  # as the one menu (QA B-099, B-100). Shut with nothing chosen (Esc, or a
   # press on its own box or outside it), a list opened from the search box
   # gives the box its keyboard back (QA B-415). A key that shut it goes on
   # to the viewport instead.
@@ -1642,10 +1645,10 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   end
 
   # Every control's x, and the widths a narrow window squeezes, shared by the
-  # drawing, the dropdowns' hit-testing and the menubar so they cannot drift
-  # apart. Below the natural width (≈1230 px) the search field gives up its
+  # drawing, the dropdowns' hit-testing and the one menu so they cannot drift
+  # apart. Below the natural width (≈1200 px) the search field gives up its
   # width first, then the Filter and Sort boxes share what is still missing;
-  # past their floors (≈960 px) the menubar runs off the edge (QA B-043).
+  # past their floors (≈960 px) the dots run off the edge (QA B-043).
   # A changed param re-runs contrib TextField's `init/3`, which starts another
   # caret-blink timer without stopping the last: each resize added one, and
   # the stacked timers hid the caret and never stopped (QA B-340). So the
@@ -1731,7 +1734,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
     natural =
       pad + @search_width + 2 + clear_width + gap * 2 + @dropdown_width + gap +
-        @dropdown_width + gap * 2 + switch_width() + gap + @button_width + 20 + gap * 2 +
+        @dropdown_width + gap * 2 + switch_width() + gap + @button_width + 20 + pad +
         MainMenu.button_size() + pad
 
     short = max(natural - frame.size.width, 0)
@@ -1744,7 +1747,12 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     filter_x = clear_x + clear_width + gap * 2
     sort_x = filter_x + dropdown_width + gap
     view_x = sort_x + dropdown_width + gap * 2
-    new_x = view_x + switch_width() + gap
+    # + New TODO and the dots sit at the band's right end, `pad` in from
+    # it as search is from the left, + New TODO `pad` left of the dots;
+    # the gap after the switch takes what is left, and never less than
+    # `gap` (shell spec §2, §7 item 8).
+    dots_room = @button_width + 20 + pad + MainMenu.button_size() + pad
+    new_x = max(view_x + switch_width() + gap, frame.size.width - dots_room)
 
     %{
       search_x: search_x,
@@ -1756,8 +1764,37 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       sort_width: dropdown_width,
       view_x: view_x,
       new_x: new_x,
-      dots_x: new_x + @button_width + 20 + gap * 2
+      dots_x: new_x + @button_width + 20 + pad
     }
+  end
+
+  # What a width change squeezes; the right end's x is left out, as it
+  # moves with every width and only needs a translate.
+  defp squeeze(frame), do: Map.drop(layout(frame), [:new_x, :dots_x])
+
+  # The menu, the zone list and the dropdowns hang off the controls; while
+  # one is open a resize draws the bar again (it holds no focused field).
+  defp overlay_open?(state),
+    do: state.main_menu? or state.zone_list? or state.open_dropdown != nil
+
+  # + New TODO and the dots follow the band's right edge by translate alone,
+  # so the search field keeps its focus and its text (AGENTS.md: a reframe
+  # that only moved things rebuilds nothing).
+  defp move_right_end(graph, %{new_x: x, dots_x: dx}, %{new_x: x, dots_x: dx}), do: graph
+
+  defp move_right_end(graph, old, new) do
+    graph
+    |> shift([:new_todo, :new_todo_label], new.new_x - old.new_x)
+    |> shift([:main_menu_button, :main_menu_dot], new.dots_x - old.dots_x)
+  end
+
+  defp shift(graph, ids, dx) do
+    Enum.reduce(ids, graph, fn id, graph ->
+      Graph.modify(graph, id, fn primitive ->
+        {x, y} = Scenic.Primitive.get_transform(primitive, :translate, {0, 0})
+        Scenic.Primitive.put_transform(primitive, :translate, {x + dx, y})
+      end)
+    end)
   end
 
   defp sync_search(scene, new_text),

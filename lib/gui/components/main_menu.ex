@@ -149,7 +149,11 @@ defmodule TodoMe.GUI.Components.MainMenu do
     )
     |> then(fn graph ->
       Enum.reduce([-7, 0, 7], graph, fn dx, graph ->
-        Scenic.Primitives.circle(graph, @dot, fill: dots, translate: {x + mid + dx, y + mid})
+        Scenic.Primitives.circle(graph, @dot,
+          id: :main_menu_dot,
+          fill: dots,
+          translate: {x + mid + dx, y + mid}
+        )
       end)
     end)
   end
