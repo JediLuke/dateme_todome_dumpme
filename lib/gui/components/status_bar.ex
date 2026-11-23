@@ -455,8 +455,9 @@ defmodule TodoMe.GUI.Components.StatusBar do
   # with T-98). The bar keeps a trailing space for the caret (old Q-052), the
   # quote does not (QA F-004). Only the room decides a cut, with "…" inside
   # the quotes: when the bar is full the query gives way before the message,
-  # which is drawn nowhere else, and never below `N matching "…"` (shell spec
-  # §2 "When the bar is full"; QA F-043, T-157).
+  # which is drawn nowhere else, and never below its first six characters,
+  # `N matching "plumb…"` (shell spec §2 "When the bar is full"; QA F-043,
+  # T-157, T-165).
   defp count_label(%{match_count: count, all: all, search: search} = todos, view, frame) do
     query = String.trim(search)
 
@@ -464,7 +465,7 @@ defmodule TodoMe.GUI.Components.StatusBar do
       query != "" ->
         prefix = "#{count} matching "
         natural = prefix <> "\"" <> query <> "\""
-        floor = prefix <> "\"…\""
+        floor = prefix <> "\"" <> floor_query(query) <> "\""
         avail = shared_room(todos, frame)
 
         target =
@@ -486,6 +487,17 @@ defmodule TodoMe.GUI.Components.StatusBar do
       true ->
         "#{count} of #{length(all)} TODOs"
     end
+  end
+
+  # What of the query the count label keeps at its floor (shell spec §2
+  # item 2, T-165): the query whole up to six characters, else its first
+  # five and "…". `"…"` alone left "1" with nothing to say what it counted,
+  # and gave the message only three characters more.
+  @query_floor 6
+  defp floor_query(query) do
+    if String.length(query) <= @query_floor,
+      do: query,
+      else: close_gap(String.slice(query, 0, @query_floor - 1) <> "…")
   end
 
   defp quoted(prefix, text, width) do
