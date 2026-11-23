@@ -57,6 +57,9 @@ defmodule TodoMe.GUI.Keymap do
       # With the pane open, a cursor move opens where it lands, so the
       # keymap works out where that is (QA Q-033).
       visible: Map.get(todos, :visible, []),
+      # After a write re-sorted the open TODO, `j`/`k` go on from its old
+      # place (list spec §4, T-161).
+      moved_from: Map.get(todos, :moved_from),
       # The drawn tree, for → and ← (QA B-165 piece 4).
       rows: Map.get(todos, :rows, []),
       # While searching, the carets pressed open in it, the only ones ←

@@ -166,6 +166,36 @@ defmodule TodoMe.Core.CursorTest do
     end
   end
 
+  describe "moved_step/4 after a write re-sorted the cursor (T-161)" do
+    setup do
+      # "b" sat between "a" and "c"; a re-sort took it to the foot.
+      %{list: todos(~w(a c d b))}
+    end
+
+    test "j takes the row that followed its old place, k the one before it", %{list: list} do
+      moved = {"b", "a", "c"}
+      assert Cursor.moved_step("b", list, :down, moved) == "c"
+      assert Cursor.moved_step("b", list, :up, moved) == "a"
+    end
+
+    test "a row that was first has no row before it: k steps as usual", %{list: list} do
+      assert Cursor.moved_step("b", list, :down, {"b", nil, "c"}) == "c"
+      assert Cursor.moved_step("b", list, :up, {"b", nil, "c"}) == nil
+    end
+
+    test "a neighbour no longer drawn steps from the new place", %{list: list} do
+      assert Cursor.moved_step("b", list, :down, {"b", "a", "gone"}) == nil
+    end
+
+    test "another cursor, another move or no record steps as usual", %{list: list} do
+      assert Cursor.moved_step("d", list, :down, {"b", "a", "c"}) == nil
+      assert Cursor.moved_step("b", list, :last, {"b", "a", "c"}) == nil
+      assert Cursor.moved_step("b", list, {:page, :down, 5}, {"b", "a", "c"}) == nil
+      assert Cursor.moved_step("b", list, :down, nil) == nil
+      assert Cursor.moved_step(nil, list, :down, nil) == nil
+    end
+  end
+
   describe "move_board/3" do
     setup do
       %{

@@ -512,12 +512,16 @@ defmodule TodoMe.GUI.Commands do
   defp landing(%{mode: :kanban} = context, direction),
     do: Cursor.move_board(context.cursor, Map.get(context, :board, []), direction)
 
-  # An open TODO a caret shut hides steps from under its parent (QA B-264).
+  # An open TODO a caret shut hides steps from under its parent (QA B-264);
+  # one a write re-sorted steps from its old place (T-161).
   defp landing(context, direction) do
     under =
       Cursor.hidden_under(context.cursor, Map.get(context, :rows, []), Map.get(context, :all, []))
 
-    Cursor.move(context.cursor, Map.get(context, :visible, []), direction, under)
+    visible = Map.get(context, :visible, [])
+
+    Cursor.moved_step(context.cursor, visible, direction, Map.get(context, :moved_from)) ||
+      Cursor.move(context.cursor, visible, direction, under)
   end
 
   @doc """

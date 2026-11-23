@@ -71,7 +71,12 @@ defmodule TodoMe.RadixCache.TodoStore do
     # Today in the chosen zone, and the zone itself — so a pane, a card or a
     # spex asks the snapshot what day it is rather than the UTC clock.
     today: nil,
-    time_zone: :system
+    time_zone: :system,
+    # `{uuid, above, below}` after a write re-sorted the open TODO `uuid`
+    # within the list: the rows on either side of its old place, so `j`/`k`
+    # step on from there (list spec §4, T-161; `Core.Cursor.moved_step/4`).
+    # nil once the cursor moves.
+    moved_from: nil
   }
 
   @filters [
@@ -441,7 +446,9 @@ defmodule TodoMe.RadixCache.TodoStore do
   end
 
   def handle_cast({:set_cursor, uuid}, state),
-    do: {:noreply, publish(state, %{state.snap | cursor: uuid})}
+    do:
+      {:noreply,
+       publish(%{state | written_out: nil}, %{state.snap | cursor: uuid, moved_from: nil})}
 
   def handle_cast({:reveal, uuid}, %{snap: snap} = state) do
     shows? = fn query_snap -> Enum.any?(query(query_snap, state.seed), &(&1.uuid == uuid)) end
@@ -467,10 +474,22 @@ defmodule TodoMe.RadixCache.TodoStore do
   end
 
   def handle_cast({:move_cursor, direction, :list}, state) do
-    under = hidden_under(state.snap) || written_under(state)
-    cursor = Core.Cursor.move(state.snap.cursor, state.snap.visible, direction, under)
+    cursor =
+      Core.Cursor.moved_step(
+        state.snap.cursor,
+        state.snap.visible,
+        direction,
+        state.snap.moved_from
+      ) ||
+        Core.Cursor.move(
+          state.snap.cursor,
+          state.snap.visible,
+          direction,
+          hidden_under(state.snap) || written_under(state)
+        )
 
-    {:noreply, publish(state, %{state.snap | cursor: cursor})}
+    {:noreply,
+     publish(%{state | written_out: nil}, %{state.snap | cursor: cursor, moved_from: nil})}
   end
 
   def handle_cast({:move_cursor, direction, :kanban}, state) do
@@ -742,7 +761,8 @@ defmodule TodoMe.RadixCache.TodoStore do
         match_count: length(matches),
         board: board,
         waiting: waiting,
-        cursor: cursor
+        cursor: cursor,
+        moved_from: moved_from(state.written_out)
     })
   end
 
@@ -892,22 +912,61 @@ defmodule TodoMe.RadixCache.TodoStore do
     old = state.snap
     query = {String.split(snap.search), snap.filter}
 
+    same? =
+      cursor == old.cursor and query == {String.split(old.search), old.filter} and
+        Enum.any?(old.visible, &(&1.uuid == cursor))
+
     cond do
       Enum.any?(visible, &(&1.uuid == cursor)) ->
-        nil
+        moved_out(state, snap, visible, cursor, same?)
 
-      cursor == old.cursor and query == {String.split(old.search), old.filter} and
-          Enum.any?(old.visible, &(&1.uuid == cursor)) ->
+      same? ->
         index = Core.Cursor.index_of(old.visible, cursor)
         {cursor, if(index > 0, do: Enum.at(old.visible, index - 1).uuid)}
 
-      match?({^cursor, _}, state.written_out) ->
+      match?({^cursor, under} when not is_tuple(under), state.written_out) ->
         state.written_out
 
       true ->
         nil
     end
   end
+
+  # A write that re-sorts the open TODO within the list (a pane Priority pick
+  # under Priority sort) remembers the rows on either side of its old place,
+  # so `j`/`k` go on from there as if it had not moved (list spec §4, T-161):
+  # stepping from its new place scrolled the list after it, the chase T-160
+  # stopped, one key later. "Moved" is both neighbours changing under the same
+  # query and sort; a row added or taken next to it changes only one. The
+  # record lasts until the cursor next moves; a write that leaves the cursor
+  # where it was keeps it.
+  defp moved_out(state, snap, visible, cursor, same?) do
+    old = state.snap
+
+    if same? and snap.sort == old.sort do
+      was = neighbours(old.visible, cursor)
+      now = neighbours(visible, cursor)
+
+      cond do
+        was != now and not shares_neighbour?(was, now) -> {cursor, {:moved, was}}
+        was == now and match?({^cursor, {:moved, _}}, state.written_out) -> state.written_out
+        true -> nil
+      end
+    end
+  end
+
+  defp neighbours(rows, uuid) do
+    index = Core.Cursor.index_of(rows, uuid)
+    at = fn i -> if i >= 0, do: rows |> Enum.at(i) |> then(&(&1 && &1.uuid)) end
+    {at.(index - 1), at.(index + 1)}
+  end
+
+  defp shares_neighbour?({above, _}, {above, _}) when is_binary(above), do: true
+  defp shares_neighbour?({_, below}, {_, below}) when is_binary(below), do: true
+  defp shares_neighbour?(_old, _new), do: false
+
+  defp moved_from({cursor, {:moved, {above, below}}}), do: {cursor, above, below}
+  defp moved_from(_written_out), do: nil
 
   defp written_under(%{written_out: {cursor, under}, snap: snap}) when is_binary(under) do
     if cursor == snap.cursor and Enum.any?(snap.visible, &(&1.uuid == under)), do: under

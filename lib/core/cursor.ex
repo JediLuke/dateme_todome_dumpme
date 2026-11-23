@@ -116,6 +116,23 @@ defmodule TodoMe.Core.Cursor do
     end
   end
 
+  @doc """
+  Where `j` (`:down`) or `k` (`:up`) lands for a cursor a write re-sorted
+  within the list, given the snapshot's `moved_from`, `{uuid, above, below}`:
+  the row that followed its old place, or the one that preceded it, as if it
+  had not moved (list spec §4, T-161). `nil` when that does not apply (another
+  cursor, another move, or a neighbour no longer drawn): step as `move/4`
+  does, from the row's new place.
+  """
+  @spec moved_step(binary() | nil, [todo()], direction(), tuple() | nil) :: binary() | nil
+  def moved_step(uuid, todos, direction, {uuid, above, below})
+      when is_binary(uuid) and direction in [:down, :up] do
+    target = if direction == :down, do: below, else: above
+    if is_binary(target) and index_of(todos, target) != nil, do: target
+  end
+
+  def moved_step(_uuid, _todos, _direction, _moved_from), do: nil
+
   defp pick(todos, index), do: Enum.at(todos, clamp(index, length(todos))).uuid
 
   @doc """
