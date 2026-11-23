@@ -1,7 +1,7 @@
-defmodule TodoMe.MovedTodoFollowedToListFootSpex do
+defmodule TodoMe.MovedTodoLeftAtListFootSpex do
   @moduledoc """
   A write that re-sorts the open TODO to the list's last, barely shown row
-  scrolls the list so that row is drawn whole.
+  leaves the list where it was (T-160).
 
   From QA B-345 (shift 20261017-133001, pass 2 on the pane's pickers in a
   short window): at 1000×800, "↳ make subtask of…" moved Water the plants
@@ -9,6 +9,11 @@ defmodule TodoMe.MovedTodoFollowedToListFootSpex do
   above the list's foot. The list follows a re-sort that takes the open
   TODO out of view (QA B-175), but counted those 4 px as "in view", so
   only the highlight's top edge showed.
+
+  T-160 (Luke, 2026-11-23, INBOX U-155) took the chase away: a re-sorted
+  row moves at once and the list stays put, so the triage goes on from the
+  place the TODO left. This is the case that once scrolled by the least
+  (one part-shown row), so it is where a leftover chase would still show.
   """
   use SexySpex
 
@@ -52,11 +57,8 @@ defmodule TodoMe.MovedTodoFollowedToListFootSpex do
     end
   end
 
-  defp title_of(nil), do: "no row"
-  defp title_of(uuid), do: Enum.find_value(AppReset.todos().all, &(&1.uuid == uuid && &1.title))
-
-  spex "The open TODO a re-sort puts at the list's foot is scrolled into view",
-    description: "make subtask of… moves the open TODO to a part-shown row; the list follows it",
+  spex "The open TODO a re-sort puts at the list's foot is not scrolled after",
+    description: "make subtask of… moves the open TODO to a part-shown row; the list stays put",
     tags: [:subtasks, :details, :list, :scroll, :mouse, :resize] do
     scenario "a 1000×744 window, Water the plants moved under Garden bed three" do
       given_ "four Garden TODOs and \"bed three\" typed in Water the plants' make subtask of…",
@@ -94,8 +96,17 @@ defmodule TodoMe.MovedTodoFollowedToListFootSpex do
         assert AppReset.wait_for_on_screen?([:parent_pick_0]), "\"bed three\" listed nothing"
         Process.sleep(300)
 
+        # Where the list's first row is drawn before the write.
+        todos = AppReset.todos()
+        top = Enum.find_value(todos.all, &(&1.uuid == hd(todos.rows).uuid && &1.title))
+
         {:ok,
-         Map.merge(context, %{point: screen_point!(:parent_pick_0), moved: moved, parent: parent})}
+         Map.merge(context, %{
+           point: screen_point!(:parent_pick_0),
+           moved: moved,
+           parent: parent,
+           top_y: AppReset.row_y!(top)
+         })}
       end
 
       when_ "the candidate is pressed", context do
@@ -105,7 +116,7 @@ defmodule TodoMe.MovedTodoFollowedToListFootSpex do
         {:ok, context}
       end
 
-      then_ "the TODO is moved and its row is drawn whole at the list's foot", context do
+      then_ "the TODO is moved to the part-shown row and the list has not scrolled", context do
         assert AppReset.wait_for_todos(fn todos ->
                  Enum.any?(todos.rows, &(&1.uuid == context.moved.uuid and &1.depth == 1))
                end),
@@ -118,14 +129,21 @@ defmodule TodoMe.MovedTodoFollowedToListFootSpex do
         assert @list_top + index * 60 > @list_foot - 60 and @list_top + index * 60 < @list_foot,
                "row #{index} is not the part-shown row at the list's foot"
 
+        # The list's first row (the moved TODO may have been it) is drawn
+        # where the first row was: the scroll offset is the same.
+        top = Enum.find_value(todos.all, &(&1.uuid == hd(todos.rows).uuid && &1.title))
+        top_y = AppReset.row_y!(top)
+
+        assert top_y == context.top_y,
+               "the list's first row is drawn at y #{top_y}, not #{context.top_y}: " <>
+                 "the list scrolled after the re-sorted TODO"
+
         # The geometry oracle: a real press says what is drawn there. The
-        # last whole row slot's top half, and its foot, are the moved TODO.
-        upper = AppReset.row_owner_at({220, @list_foot - 52})
+        # last whole row slot is still the row that was there, not the TODO.
         lower = AppReset.row_owner_at({220, @list_foot - 10})
 
-        assert upper == context.moved.uuid and lower == context.moved.uuid,
-               "the list's last row shows #{inspect(title_of(upper))} / " <>
-                 "#{inspect(title_of(lower))}, not the moved TODO: it was left under the foot"
+        assert lower != context.moved.uuid,
+               "the list's last whole row is the moved TODO: the list followed it"
 
         {:ok, context}
       end

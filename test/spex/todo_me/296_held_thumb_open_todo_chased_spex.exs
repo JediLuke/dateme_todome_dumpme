@@ -16,6 +16,10 @@ defmodule TodoMe.HeldThumbOpenTodoChasedSpex do
 
   Driven with real pointer presses and releases; the rename is another
   memex client's, as B-406's.
+
+  Since T-160 (Luke, 2026-11-23, INBOX U-155) no write chases the open
+  TODO, held or not; this still guards a held pointer against the chase
+  coming back.
   """
   use SexySpex
 
