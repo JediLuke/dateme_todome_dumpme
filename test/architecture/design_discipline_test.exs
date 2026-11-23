@@ -327,10 +327,7 @@ defmodule TodoMe.DesignDisciplineTest do
   # Below 4.5 today, pinned at the ratio they have (rounded down), for the
   # designer: design/DESIGN.md "Tokens" raises them.
   # Keyed by mode: a pair can fall short in one mode only.
-  # Muted text (a row's dates, its second line) on the open TODO's `selected`
-  # fill, at night: 4.28 (T-53 part 2 made the open row that fill; the token
-  # is the designer's, asked for on T-53).
-  @pinned %{night: %{{:text_muted, :selected} => 4.28}, day: %{}}
+  @pinned %{night: %{}, day: %{}}
   @mark_pinned %{night: %{}, day: %{}}
 
   # The named exemption (DESIGN.md P6, its one exception): cancelled's hue

@@ -7,7 +7,7 @@ defmodule TodoMe.ViewSwitchHoverSpex do
   Which colour a label was painted is a pixel fact, so it is read from a
   screenshot: the brightest pixel inside a segment. A label in `text`
   (night 232, 233, 239) has glyph cores brighter than one in `text_muted`
-  (night 163, 166, 181; DESIGN.md's amended 170, 173, 188), whatever the
+  (night 170, 173, 188), whatever the
   anti-aliasing does at the edges. Segments are found by their registered
   bounds, not by fixed points.
   """
@@ -17,8 +17,7 @@ defmodule TodoMe.ViewSwitchHoverSpex do
   alias TodoMe.TestHelpers.{AppReset, Keyboard, Png, ViewportResizer}
 
   # Between the two night label colours' brightest channels (`text` 239,
-  # `text_muted` 181, or 188 once DESIGN.md's amended value lands), with room
-  # either side. The spex can't see `GUI`, so they are named literally.
+  # `text_muted` 188), with room either side. The spex can't see `GUI`, so they are named literally.
   @lit 220
   @muted 205
 

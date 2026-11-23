@@ -20,7 +20,7 @@ defmodule TodoMe.GUI.ThemeTest do
     selected: {"#34405a", "#e2eaf6"},
     line: {"#3b3f4c", "#dde0e8"},
     text: {"#e8e9ef", "#1f2129"},
-    text_muted: {"#a3a6b5", "#5b5f6e"},
+    text_muted: {"#aaadbc", "#5b5f6e"},
     text_faint: {"#8a8e9e", "#7d8191"},
     text_inverse: {"#17181e", "#ffffff"},
     accent: {"#7fb2e5", "#2d69ad"},
@@ -91,6 +91,14 @@ defmodule TodoMe.GUI.ThemeTest do
     test "text and muted text reach 4.5:1 on the page and on a card" do
       for mode <- Theme.modes(), fg <- [:text, :text_muted], bg <- [:surface, :card] do
         assert ratio(fg, bg, mode) >= 4.5, "#{fg} on #{bg} (#{mode})"
+      end
+    end
+
+    test "muted text reaches 4.5:1 on the open TODO's fill" do
+      # DESIGN.md changelog 2026-11-24: night `text_muted` #aaadbc, 4.64 on
+      # `selected` (a row's dates on the open row).
+      for mode <- Theme.modes() do
+        assert ratio(:text_muted, :selected, mode) >= 4.5, "text_muted on selected (#{mode})"
       end
     end
 
