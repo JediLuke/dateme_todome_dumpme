@@ -335,6 +335,9 @@ defmodule TodoMe.DesignDisciplineTest do
     {:text_muted, :card_hover} => 2.46,
     {:text_muted, :cursor} => 2.8,
     {:overdue, :surface} => 3.67,
+    # "n late" (T-98 1a) and a write error's "! …" (T-98 part 2) on the
+    # status bar, in `overdue` as shell spec §2 says.
+    {:overdue, :bar} => 3.99,
     {:overdue, :card} => 2.52,
     {:overdue, :card_hover} => 2.06,
     {:overdue, :cursor} => 2.34,
