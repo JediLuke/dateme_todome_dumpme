@@ -2948,6 +2948,18 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   defp close_gap(title, title), do: title
   defp close_gap(shortened, _title), do: String.replace(shortened, ~r/\s+…$/u, "…")
 
+  # The parent picker's heading inside its box, 10 px in from each side as
+  # its rows: the first form that fits, else the last cut with "…". At 960
+  # the box is ~170 px and the whole heading ran across its right border
+  # (QA F-045); the short form is New TODO's own (`new_todo_dialog.ex`).
+  defp pick_heading([last], width, size, metrics), do: shortened(last, width, size, metrics)
+
+  defp pick_heading([heading | shorter], width, size, metrics) do
+    if FontMetrics.width(heading, size, metrics) <= width,
+      do: heading,
+      else: pick_heading(shorter, width, size, metrics)
+  end
+
   # `FontMetrics.shorten/5` keeps room for its "…" even when the text fits,
   # so text exactly as wide as its room lost its last letter (QA B-384).
   defp shortened(title, width, size, metrics) do
@@ -3733,7 +3745,19 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
 
       {place, px, width} ->
         size = Theme.font_size(:small)
-        heading = if choices == [], do: "No TODO matches", else: "Make subtask of \u2014 click"
+        metrics = Theme.font(size).metrics
+
+        heading =
+          if choices == [],
+            do: "No TODO matches",
+            else:
+              pick_heading(
+                ["Make subtask of \u2014 click", "Subtask of \u2014 click one"],
+                width - 20,
+                size,
+                metrics
+              )
+
         # A 2-px foot, as the rows' gaps and side margins: with a 4-px one,
         # four rows under the field ended 2 px into Delete (QA B-194).
         height = 24 + length(choices) * @parent_pick_row_h
