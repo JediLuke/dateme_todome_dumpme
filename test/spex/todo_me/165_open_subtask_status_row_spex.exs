@@ -20,8 +20,8 @@ defmodule TodoMe.OpenSubtaskStatusRowSpex do
   @stuck "hire the cobalt guide"
 
   # `Theme.status_color/1` for "in_progress" and "blocked" (QA B-260).
-  @in_progress_blue {100, 160, 220}
-  @blocked_amber {214, 140, 106}
+  @in_progress_blue {111, 163, 220}
+  @blocked_amber {223, 154, 106}
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)

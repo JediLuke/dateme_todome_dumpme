@@ -15,8 +15,8 @@ defmodule TodoMe.HelpFitsShortWindowSpex do
 
   @width 1000
   @height 500
-  # Theme.color(:panel), named literally: the spex can't see `GUI`.
-  @panel_fill {45, 48, 55}
+  # Theme.color(:panel) at night, named literally: the spex can't see `GUI`.
+  @panel_fill {38, 40, 51}
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)

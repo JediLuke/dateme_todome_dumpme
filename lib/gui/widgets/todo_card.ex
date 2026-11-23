@@ -112,23 +112,20 @@ defmodule TodoMe.GUI.Widgets.TodoCard do
   end
 
   @doc """
-  A card's fill: the cursor's, else the hover's, else the plain card's. The
-  list pane re-fills a row with this when only its hover changed (QA B-368).
+  A card's fill: the open TODO's `selected`, which neither the cursor nor
+  the pointer repaints; else the cursor's, else the hover's, else the plain
+  card's (DESIGN.md "Hover, cursor and open, together"). The list pane
+  re-fills a row with this when only its hover, the cursor or the open TODO
+  changed (QA B-368, B-392).
   """
-  def surface_fill(cursor?, hover?) do
+  def surface_fill(selected?, cursor?, hover?) do
     cond do
+      selected? -> Theme.color(:selected)
       cursor? -> Theme.color(:cursor)
       hover? -> Theme.color(:card_hover)
       true -> Theme.color(:card)
     end
   end
-
-  @doc """
-  A card's outline: the open TODO's, else the plain card's. The list pane
-  re-strokes a row with this when only the open TODO changed (QA B-392).
-  """
-  def surface_stroke(true), do: {2, Theme.color(:selected)}
-  def surface_stroke(false), do: {1, Theme.color(:border)}
 
   @doc """
   The left bar's colour: the cursor's accent, else overdue, else the
@@ -146,15 +143,15 @@ defmodule TodoMe.GUI.Widgets.TodoCard do
   @doc "Where a list row's title starts at `depth` in the tree."
   def row_left(depth), do: @check_width + @caret_width + depth * @indent
 
-  # The cursor is a filled row plus a left bar; selection is an outline. They
-  # are different channels on purpose — the keyboard cursor and the TODO open
-  # in the details pane are different things and are often on different rows.
+  # The open TODO is a `selected` fill, the cursor a left bar (on whatever
+  # fill is under it), and the outline is never a state: every card keeps
+  # its 1 px `line` (DESIGN.md "Hover, cursor and open, together").
   defp surface(graph, frame, tidbit, selected?, cursor?, hover?) do
     graph
     |> rrect({frame.size.width, frame.size.height, Theme.radius()},
       id: {:todo_card, tidbit.uuid},
-      fill: surface_fill(cursor?, hover?),
-      stroke: surface_stroke(selected?),
+      fill: surface_fill(selected?, cursor?, hover?),
+      stroke: {1, Theme.color(:border)},
       input: [:cursor_button]
     )
     |> accent_bar(frame, tidbit, cursor?)

@@ -200,12 +200,12 @@ defmodule TodoMe.GUI.Components.MainMenuTest do
       assert [_] = Scenic.Graph.get(graph, :main_menu_panel)
     end
 
-    test "with the zone list open Time zone stays lit and the row under the pointer lights too" do
+    test "with the zone list open Time zone is `selected` and the row under the pointer hovers" do
       {todos, view} = snapshots([], nil, %{})
       model = MainMenu.model(todos, view)
 
-      assert MainMenu.lit_rows(true, :help) == [:time_zone, :help]
-      assert MainMenu.lit_rows(true, nil) == [:time_zone]
+      assert MainMenu.lit_rows(true, :help) == [{:open, :time_zone}, :help]
+      assert MainMenu.lit_rows(true, nil) == [{:open, :time_zone}]
       assert MainMenu.lit_rows(false, :help) == [:help]
       assert MainMenu.lit_rows(false, nil) == []
 
@@ -217,9 +217,26 @@ defmodule TodoMe.GUI.Components.MainMenuTest do
           MainMenu.lit_rows(true, :help)
         )
 
-      assert fill(graph, {:main_menu_row, :time_zone}) == rgba(Theme.color(:card_hover))
+      # Shell spec §3's table: the open parent reads apart from a hovered row.
+      assert fill(graph, {:main_menu_row, :time_zone}) == rgba(Theme.color(:selected))
       assert fill(graph, {:main_menu_row, :help}) == rgba(Theme.color(:card_hover))
       assert fill(graph, {:main_menu_row, :open_details}) == {0, 0, 0, 0}
+      refute Theme.color(:selected) == Theme.color(:card_hover)
+    end
+
+    test "the pointer on Time zone with its list open leaves it `selected`" do
+      {todos, view} = snapshots([], nil, %{})
+      model = MainMenu.model(todos, view)
+
+      graph =
+        MainMenu.draw_panel(
+          Scenic.Graph.build(),
+          model,
+          {1668, 46},
+          MainMenu.lit_rows(true, :time_zone)
+        )
+
+      assert fill(graph, {:main_menu_row, :time_zone}) == rgba(Theme.color(:selected))
     end
 
     test "the button is a pressable shape" do

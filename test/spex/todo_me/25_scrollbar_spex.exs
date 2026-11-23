@@ -113,7 +113,7 @@ defmodule TodoMe.ScrollbarSpex do
 
       then_ "the lane shows a thumb, not the bare surface (QA B-088)", context do
         # The thumb is {160, 160, 160} at full opacity and at least 30px
-        # tall; the surface under it is {48, 51, 62}. The driver's leaked
+        # tall; the surface under it is {38, 40, 51} at night. The driver's leaked
         # scissor (see the moduledoc) left the lane bare while every drag
         # and hover scenario above still passed.
         {width, height} = viewport_size()
@@ -206,7 +206,7 @@ defmodule TodoMe.ScrollbarSpex do
       then_ "no row is hovered", context do
         # Hover is component-local, so it is asserted the product way: the
         # bar's pixels must not show any row in its hover colour. The hover
-        # fill is `Theme.color(:card_hover)` {84, 87, 112}; scan the row band
+        # fill is `Theme.color(:card_hover)` {54, 58, 71} (night); scan the row band
         # under the pointer for it.
         {:ok, path} = TodoMe.TestHelpers.Screenshot.take!("/tmp/spex25_hover.png", 100)
 
@@ -239,19 +239,16 @@ defmodule TodoMe.ScrollbarSpex do
     end)
   end
 
-  # A tiny PNG scan for the hover fill; no image library on the box. A fill
-  # spans the row, so more than half the 21 columns on one line must match:
-  # a lone match is a title glyph's anti-aliased edge (QA B-177), which sits
-  # within the tolerance of the hover colour on the plain card.
+  # A tiny PNG scan for the hover fill, `Theme.color(:card_hover)` {54, 58,
+  # 71} at night; no image library on the box. A fill is a band at least six
+  # lines tall with more than half the 21 columns of each line matching
+  # (`Png.fill_bands/5`): a lone match is a title glyph's anti-aliased edge
+  # (QA B-177), and a whole line can be a card's outline, which at night
+  # blends to within 1 of the hover colour.
   defp hover_colour_present?(path, y_range) do
-    {width, _height, channels, pixels} = TodoMe.TestHelpers.Png.decode!(path)
-
-    Enum.any?(y_range, fn y ->
-      Enum.count(100..600//25, fn x ->
-        offset = (y * width + x) * channels
-        <<_skip::binary-size(^offset), r, g, b, _rest::binary>> = pixels
-        abs(r - 84) < 6 and abs(g - 87) < 6 and abs(b - 112) < 6
-      end) >= 11
-    end)
+    path
+    |> TodoMe.TestHelpers.Png.decode!()
+    |> TodoMe.TestHelpers.Png.fill_bands({54, 58, 71}, 100..600//25, y_range)
+    |> Enum.any?()
   end
 end

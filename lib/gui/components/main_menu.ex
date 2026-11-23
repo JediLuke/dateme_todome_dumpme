@@ -124,11 +124,13 @@ defmodule TodoMe.GUI.Components.MainMenu do
   def row_height, do: @row_h
 
   @doc """
-  The rows lit: the one under the pointer, and Time zone while its list is
-  open (shell spec §3, §7 item 5: the other rows still hover with it open).
+  The rows lit: the one under the pointer (its id), and Time zone while its
+  list is open (`{:open, :time_zone}`), which is drawn `selected` rather than
+  `card_hover` so the open parent reads apart from a hovered row (shell spec
+  §3's table, §7 item 5: the other rows still hover with it open).
   """
   def lit_rows(zone_list?, hover) do
-    open = if zone_list?, do: [:time_zone], else: []
+    open = if zone_list?, do: [{:open, :time_zone}], else: []
     Enum.uniq(open ++ List.wrap(hover))
   end
 
@@ -166,8 +168,8 @@ defmodule TodoMe.GUI.Components.MainMenu do
   The open menu, its top-right corner at `{right, top}`. The panel itself is
   pressable (`:main_menu_panel`) so a press on the heading or a divider is
   not a press outside; each row is `{:main_menu_row, id}`. `lit` is the id
-  or the ids lit (`lit_rows/2`). A disabled row is drawn `text_faint` and
-  never lit, however `lit` names it.
+  or the ids lit, an open parent as `{:open, id}` (`lit_rows/2`). A
+  disabled row is drawn `text_faint` and never lit, however `lit` names it.
   """
   def draw_panel(graph, model, {right, top}, lit) do
     hover = List.wrap(lit)
@@ -336,7 +338,6 @@ defmodule TodoMe.GUI.Components.MainMenu do
 
   defp draw_row(graph, row, left, y, hover) do
     size = Theme.font_size(:small)
-    lit? = row.enabled? and row.id in hover
     label = Theme.color(if row.enabled?, do: :text, else: :text_faint)
     key = Theme.color(if row.enabled?, do: :text_muted, else: :text_faint)
     baseline = y + @row_h / 2 + size * 0.36
@@ -345,7 +346,7 @@ defmodule TodoMe.GUI.Components.MainMenu do
     |> Scenic.Primitives.rect({@width - 2, @row_h},
       id: {:main_menu_row, row.id},
       input: [:cursor_button],
-      fill: if(lit?, do: Theme.color(:card_hover), else: :clear),
+      fill: row_fill(row, hover),
       translate: {left + 1, y}
     )
     |> Scenic.Primitives.text(row.label,
@@ -362,6 +363,16 @@ defmodule TodoMe.GUI.Components.MainMenu do
       translate: {left + @width - 12 - key_inset(row), baseline}
     )
     |> draw_triangle(row, {left + @width - 12, y + @row_h / 2}, key)
+  end
+
+  defp row_fill(%{enabled?: false}, _lit), do: :clear
+
+  defp row_fill(row, lit) do
+    cond do
+      {:open, row.id} in lit -> Theme.color(:selected)
+      row.id in lit -> Theme.color(:card_hover)
+      true -> :clear
+    end
   end
 
   # Time zone's list opens to the menu's left: a 5 × 8 triangle pointing

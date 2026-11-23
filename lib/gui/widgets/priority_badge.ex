@@ -1,13 +1,13 @@
 defmodule TodoMe.GUI.Widgets.PriorityBadge do
   @moduledoc """
-  The compact priority chip on a card.
+  The compact priority mark on a card.
 
   Priority is a Fibonacci integer where lower is more urgent — one scale,
   enforced at the facade. Legacy string priorities (`"high"`) exist in old
   memex data but `Core.Query.int_priority/1` reports them as unassigned, so
   they arrive here as `nil` and draw nothing rather than inventing a rank for
-  them. Three colour bands rather than a ramp, because ten shades cannot be
-  ranked by eye; the number is on the chip for anyone who needs the value.
+  them. The mark is text, not a coloured chip (T-53): colour means status,
+  and red means late.
   """
 
   import Scenic.Primitives
@@ -22,19 +22,20 @@ defmodule TodoMe.GUI.Widgets.PriorityBadge do
   def draw(graph, %{priority: nil}), do: graph
 
   def draw(graph, %{priority: priority, at: {x, y}}) do
-    graph
-    |> rrect({@width, @height, Theme.radius()},
-      fill: Theme.priority_color(priority),
-      translate: {x, y}
-    )
-    |> text(label(priority),
+    text(graph, label(priority),
       font: Theme.font_name(),
       font_size: Theme.font_size(:small),
-      fill: Theme.chip_text_color(),
+      fill: mark_color(priority),
       text_align: :center,
       translate: {x + @width / 2, y + @height - 5}
     )
   end
+
+  # Red means late, and only late (DESIGN.md "Components", Priority): the
+  # P-mark is plain text, P1 in `text`, every other rank in `text_muted`.
+  # Which ranks are drawn at all is the list's redesign (T-104).
+  defp mark_color(1), do: Theme.color(:text)
+  defp mark_color(_), do: Theme.color(:text_muted)
 
   defp label(priority) when is_integer(priority), do: "P#{priority}"
 end

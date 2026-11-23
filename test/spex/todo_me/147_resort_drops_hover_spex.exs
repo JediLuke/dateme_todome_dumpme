@@ -13,7 +13,7 @@ defmodule TodoMe.ResortDropsHoverSpex do
 
   alias ScenicMcp.Probes
   alias TodoMe.RadixCache.TodoStore
-  alias TodoMe.TestHelpers.{AppReset, Screenshot}
+  alias TodoMe.TestHelpers.{AppReset, Png, Screenshot}
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -75,18 +75,21 @@ defmodule TodoMe.ResortDropsHoverSpex do
     end
   end
 
-  # As spex 25: the hover fill is `Theme.color(:card_hover)` {84, 87, 112};
-  # more than half the 21 sample columns on one line must match, since a
-  # lone match is a glyph's anti-aliased edge (QA B-177).
+  # As spex 25: a band of `Theme.color(:card_hover)` {54, 58, 71} (night) at
+  # least six lines tall, so neither a glyph's edge (QA B-177) nor a card's
+  # outline counts. At night the keyboard cursor's row wears the same fill
+  # and is told from a hover by its `accent` bar {127, 178, 229}, drawn at
+  # x 1-3 (DESIGN.md "Today's `Theme` names, mapped": `cursor` →
+  # `card_hover` plus its bar). The tick puts the cursor on the ticked row,
+  # which then moves down: its fill is the cursor's, and is not the hover.
   defp hover_colour_present?(path, y_range) do
-    {width, _height, channels, pixels} = TodoMe.TestHelpers.Png.decode!(path)
+    image = Png.decode!(path)
 
-    Enum.any?(y_range, fn y ->
-      Enum.count(100..600//25, fn x ->
-        offset = (y * width + x) * channels
-        <<_skip::binary-size(^offset), r, g, b, _rest::binary>> = pixels
-        abs(r - 84) < 6 and abs(g - 87) < 6 and abs(b - 112) < 6
-      end) >= 11
-    end)
+    image
+    |> Png.fill_bands({54, 58, 71}, 100..600//25, y_range)
+    |> Enum.reject(fn {top, bottom} -> accent?(Png.pixel(image, 2, div(top + bottom, 2))) end)
+    |> Enum.any?()
   end
+
+  defp accent?({r, g, b}), do: abs(r - 127) < 6 and abs(g - 178) < 6 and abs(b - 229) < 6
 end

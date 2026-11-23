@@ -1021,7 +1021,7 @@ defmodule TodoMe.GUI.Components.TodoListPane do
   defp refill(graph, uuid, state) do
     hover? = uuid == state.hover
     cursor? = uuid == state.todos.cursor
-    card = TodoCard.surface_fill(cursor?, hover?)
+    card = TodoCard.surface_fill(uuid == state.view.selected_uuid, cursor?, hover?)
     loop = if hover?, do: Theme.color(:card_hover), else: Theme.color(:surface)
 
     graph =
@@ -1055,7 +1055,7 @@ defmodule TodoMe.GUI.Components.TodoListPane do
     scene |> assign(state: state) |> push(graph)
   end
 
-  # Rows draw two things from the view: the open TODO's outline, and (via
+  # Rows draw two things from the view: the open TODO's fill, and (via
   # a modal dropping it) the hover. Any other view snapshot, a status line or
   # a menu, changes no row, and rebuilding all 1009 for each, and twice for
   # each `j` with the pane open, kept the list seconds behind (QA B-392).
@@ -1069,16 +1069,11 @@ defmodule TodoMe.GUI.Components.TodoListPane do
       graph =
         open
         |> Enum.reject(&is_nil/1)
-        |> Enum.reduce(scene.assigns.graph, &restroke(&2, &1, state))
+        |> Enum.reduce(scene.assigns.graph, &refill(&2, &1, state))
 
       graph = Enum.reduce(unhover, graph, &refill(&2, &1, state))
       scene |> assign(state: state) |> push(graph)
     end
-  end
-
-  defp restroke(graph, uuid, state) do
-    stroke = TodoCard.surface_stroke(uuid == state.view.selected_uuid)
-    Graph.modify(graph, {:todo_card, uuid}, &Scenic.Primitive.put_style(&1, :stroke, stroke))
   end
 
   defp rerender(scene, state) do
