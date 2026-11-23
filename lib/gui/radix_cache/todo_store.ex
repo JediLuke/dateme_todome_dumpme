@@ -75,7 +75,8 @@ defmodule TodoMe.RadixCache.TodoStore do
     # `{uuid, above, below}` after a write re-sorted the open TODO `uuid`
     # within the list: the rows on either side of its old place, so `j`/`k`
     # step on from there (list spec §4, T-161; `Core.Cursor.moved_step/4`).
-    # nil once the cursor moves.
+    # nil once the cursor moves, or once the list says the row stayed in
+    # view (`moved_in_view/1`, T-168).
     moved_from: nil
   }
 
@@ -194,6 +195,16 @@ defmodule TodoMe.RadixCache.TodoStore do
   """
   def move_cursor(direction, mode) when mode in [:list, :kanban],
     do: GenServer.cast(__MODULE__, {:move_cursor, direction, mode})
+
+  @doc """
+  Says the re-sort that last moved the open TODO `uuid` left its row wholly
+  in view, so `j`/`k` step from where it is drawn and its old place
+  (`moved_from`) is forgotten (list spec §4 "j/k after it", T-168). Only the
+  list knows its scroll, so only it can tell; a record for another TODO, or
+  none, is left as it is.
+  """
+  def moved_in_view(uuid) when is_binary(uuid),
+    do: GenServer.cast(__MODULE__, {:moved_in_view, uuid})
 
   @doc "Opens a parent's row in the list to show its subtasks, or shuts it again."
   def toggle_expanded(uuid) when is_binary(uuid),
@@ -496,6 +507,11 @@ defmodule TodoMe.RadixCache.TodoStore do
     cursor = Core.Cursor.move_board(state.snap.cursor, state.snap.board, direction)
     {:noreply, publish(state, %{state.snap | cursor: cursor})}
   end
+
+  def handle_cast({:moved_in_view, uuid}, %{written_out: {uuid, {:moved, _}}} = state),
+    do: {:noreply, publish(%{state | written_out: nil}, %{state.snap | moved_from: nil})}
+
+  def handle_cast({:moved_in_view, _uuid}, state), do: {:noreply, state}
 
   def handle_cast({:toggle_expanded, uuid}, %{snap: snap} = state) do
     {set, _key} = expanded_set(snap)
