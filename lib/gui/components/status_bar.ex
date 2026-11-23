@@ -435,19 +435,21 @@ defmodule TodoMe.GUI.Components.StatusBar do
 
   # The query's matches, not the drawn rows: a dimmed parent drawn for its
   # subtask is no match, and a subtask behind a caret still is (QA B-165).
-  # A long search is cut with "…" inside its quotes at half the bar (QA
-  # B-222). The query is quoted as it reads:
-  # the bar keeps a trailing space for the caret (old Q-052), the quote does
-  # not (QA F-004). When the bar is full the query gives way before the
-  # message, which is drawn nowhere else, and never below `N matching "…"`
-  # (shell spec §2 "When the bar is full"; QA F-043, T-157).
+  # The query is quoted as it reads, whole: at 960 the search field shows
+  # only a long query's tail, so the bar is where it reads in full (T-162;
+  # its old cap at half the bar, QA B-222, kept room for key hints that went
+  # with T-98). The bar keeps a trailing space for the caret (old Q-052), the
+  # quote does not (QA F-004). Only the room decides a cut, with "…" inside
+  # the quotes: when the bar is full the query gives way before the message,
+  # which is drawn nowhere else, and never below `N matching "…"` (shell spec
+  # §2 "When the bar is full"; QA F-043, T-157).
   defp count_label(%{match_count: count, all: all, search: search} = todos, view, frame) do
     query = String.trim(search)
 
     cond do
       query != "" ->
         prefix = "#{count} matching "
-        natural = quoted(prefix, query, frame.size.width / 2 - Theme.space(:md))
+        natural = prefix <> "\"" <> query <> "\""
         floor = prefix <> "\"…\""
         avail = shared_room(todos, frame)
 
