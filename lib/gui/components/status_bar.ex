@@ -2,15 +2,14 @@ defmodule TodoMe.GUI.Components.StatusBar do
   @moduledoc """
   The bottom line: how many TODOs are showing and how many are open, late and
   due today (T-98); on the right the date in words and the zone when it is
-  not the system clock (T-98), and left of it the key hints or any transient
-  message.
+  not the system clock (T-98), and left of it any transient message or
+  write error. It draws no key hints: help says the keys (shell spec §2).
 
   It exists mostly so that two things stop being invisible. `last_error` was
   published by the store and rendered nowhere, so a failed write looked
-  exactly like a successful one (`DEEP_DIVE.md` D17). And a keyboard-driven
-  app that never says which keys exist is only usable by whoever wrote it.
+  exactly like a successful one (`DEEP_DIVE.md` D17).
 
-  Counts and hints are cheap text, so this component re-renders its own graph
+  Counts and messages are cheap text, so this component re-renders its own graph
   on a snapshot rather than modifying primitives — it owns no input widget and
   no focus, which is precisely why it is allowed to.
   """
@@ -97,7 +96,7 @@ defmodule TodoMe.GUI.Components.StatusBar do
     |> Scenic.Primitives.line({{0, 0}, {frame.size.width, 0}}, stroke: {1, Theme.color(:border)})
     |> draw_left(left_items(todos, view, frame), pad, baseline)
     |> draw_date(todos, frame, baseline)
-    |> message_or_hints(todos, view, frame, baseline)
+    |> message_or_nothing(todos, view, frame, baseline)
   end
 
   # The right end: today in words, then the zone when it is not the system
@@ -189,7 +188,7 @@ defmodule TodoMe.GUI.Components.StatusBar do
     FontMetrics.width(text, size, metrics)
   end
 
-  # What the count label shares with a gap and the message or hints once the
+  # What the count label shares with a gap and the message once the
   # date, the counts and the gaps have their room (shell spec §2 "When the
   # bar is full"): `W − 2·pad − date_w − gap − counts_w`, `counts_w` holding
   # the gap before the counts. The date and the counts are never cut.
@@ -200,7 +199,7 @@ defmodule TodoMe.GUI.Components.StatusBar do
       counts_w
   end
 
-  # The message or error the bar shows, before any cut; nil for the hints.
+  # The message or error the bar shows, before any cut; nil for none.
   defp message_text(%{last_error: error} = todos, view) when is_binary(error) do
     if newer_than_error?(view, todos),
       do: message_text(%{todos | last_error: nil}, view),
@@ -210,14 +209,14 @@ defmodule TodoMe.GUI.Components.StatusBar do
   defp message_text(_todos, %{status_message: %{text: text}}), do: text
   defp message_text(_todos, _view), do: nil
 
-  # A write error outranks a transient message, which outranks the hints: the
-  # least dismissable thing wins the line. A message newer than the error
+  # A write error outranks a transient message: the least dismissable thing
+  # wins the line. A message newer than the error
   # shows until it clears, then the error, still true, comes back: a refused
   # click under an old refusal looked dead (QA B-294).
-  defp message_or_hints(graph, %{last_error: error} = todos, view, frame, baseline)
+  defp message_or_nothing(graph, %{last_error: error} = todos, view, frame, baseline)
        when is_binary(error) do
     if newer_than_error?(view, todos),
-      do: message_or_hints(graph, %{todos | last_error: nil}, view, frame, baseline),
+      do: message_or_nothing(graph, %{todos | last_error: nil}, view, frame, baseline),
       else:
         centred(
           graph,
@@ -229,7 +228,7 @@ defmodule TodoMe.GUI.Components.StatusBar do
         )
   end
 
-  defp message_or_hints(
+  defp message_or_nothing(
          graph,
          todos,
          %{status_message: %{text: text, severity: severity}} = view,
@@ -246,15 +245,9 @@ defmodule TodoMe.GUI.Components.StatusBar do
     )
   end
 
-  defp message_or_hints(graph, todos, view, frame, baseline) do
-    Scenic.Primitives.text(graph, fit(space_hint(hints(view, todos), todos), frame, todos, view),
-      font: Theme.font_name(),
-      font_size: Theme.font_size(:small),
-      fill: Theme.color(:text_muted),
-      text_align: :right,
-      translate: {right_of_message(frame, todos), baseline}
-    )
-  end
+  # No message, nothing: the key hints went (shell spec §2; T-98). Help says
+  # the keys, and the line between the counts and the date stays bare.
+  defp message_or_nothing(graph, _todos, _view, _frame, _baseline), do: graph
 
   defp newer_than_error?(%{status_message: %{at: at}}, %{last_error_at: error_at})
        when is_integer(at) and is_integer(error_at),
@@ -405,8 +398,8 @@ defmodule TodoMe.GUI.Components.StatusBar do
 
   # The query's matches, not the drawn rows: a dimmed parent drawn for its
   # subtask is no match, and a subtask behind a caret still is (QA B-165).
-  # A long search is cut with "…" inside its quotes at half the bar, so the
-  # hint keeps the other half (QA B-222). The query is quoted as it reads:
+  # A long search is cut with "…" inside its quotes at half the bar (QA
+  # B-222). The query is quoted as it reads:
   # the bar keeps a trailing space for the caret (old Q-052), the quote does
   # not (QA F-004). When the bar is full the query gives way before the
   # message, which is drawn nowhere else, and never below `N matching "…"`
@@ -456,66 +449,4 @@ defmodule TodoMe.GUI.Components.StatusBar do
       _no_room -> prefix <> "\"…\""
     end
   end
-
-  # Over a pane whose TODO another client deleted, Enter, space and `<>` act
-  # on nothing (QA B-422), so they are not offered, in the list (QA B-423)
-  # or on the board (QA B-424).
-  defp hints(%{dialog: nil, focus: :list, mode: mode, selected_uuid: uuid} = view, %{all: all})
-       when mode in [:list, :kanban] and is_binary(uuid) do
-    if Enum.any?(all, &(&1.uuid == uuid)), do: hints(view), else: vanished_hints(mode)
-  end
-
-  # With the pane shut, a cursor the list doesn't draw (a search hid the TODO
-  # that was open) is on nothing you can see, so Enter and space act on
-  # nothing either (QA B-425).
-  defp hints(
-         %{dialog: nil, focus: :list, mode: :list, selected_uuid: nil} = view,
-         %{cursor: uuid, visible: visible}
-       )
-       when is_binary(uuid) do
-    if Enum.any?(visible, &(&1.uuid == uuid)), do: hints(view), else: vanished_hints(:list)
-  end
-
-  defp hints(view, _todos), do: hints(view)
-
-  # Enter presses the ringed button, whichever Tab left it on (QA Q-022). The
-  # ring starts on Delete, or Just this one with subtasks (B-076 piece 3b).
-  defp hints(%{dialog: :confirm_delete}), do: "tab choose    enter press    esc keep"
-  defp hints(%{dialog: :confirm_complete}), do: "tab choose    enter press    esc cancel"
-  defp hints(%{dialog: :new_todo}), do: "ctrl+enter create    esc cancel"
-  defp hints(%{dialog: dialog}) when not is_nil(dialog), do: "esc cancel"
-  # Tab is offered by the suggestion popup, the only thing that knows
-  # whether Tab would complete anything (QA B-162). Enter and Esc hand the
-  # keyboard back to whichever view is showing (QA B-280).
-  defp hints(%{focus: :search, mode: :kanban}), do: "enter/esc back to board"
-  defp hints(%{focus: :search, mode: :calendar}), do: "enter/esc back to calendar"
-  defp hints(%{focus: :search}), do: "enter/esc back to list"
-  # A field taking text keeps every letter (QA B-002), so offer only the keys
-  # that still act there (QA B-009).
-  defp hints(%{editing?: true}), do: "ctrl+s save    esc cancel"
-  defp hints(%{focus: :subtask}), do: "enter add    esc back"
-  # Enter takes the first TODO listed; Esc empties the field (QA B-196).
-  defp hints(%{focus: :parent_pick}), do: "enter move under first    esc clear"
-  defp hints(%{focus: :blocker_pick}), do: "enter blocked by first    esc clear"
-  defp hints(%{focus: :details}), do: "e edit    esc close"
-
-  defp hints(%{mode: :kanban}),
-    do: "j/k move   h/l column   <> status   space done   enter open"
-
-  # The calendar takes no list keys (QA B-296); a day or a TODO is a click.
-  defp hints(%{mode: :calendar}), do: "c back to list   n new   / search"
-
-  defp hints(_view), do: "j/k move   enter open   space done   n new   / search"
-
-  # Space toggles: over a done TODO it reopens it (QA B-432).
-  defp space_hint(hints, %{cursor: uuid, all: all}) when is_binary(uuid) do
-    if Enum.any?(all, &(&1.uuid == uuid and &1.status == "done")),
-      do: String.replace(hints, "space done", "space reopen"),
-      else: hints
-  end
-
-  defp space_hint(hints, _todos), do: hints
-
-  defp vanished_hints(:kanban), do: "j/k move   h/l column   n new   / search"
-  defp vanished_hints(:list), do: "j/k move   n new   / search"
 end

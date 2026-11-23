@@ -1,10 +1,12 @@
 defmodule TodoMe.ParentPickHintSpex do
   @moduledoc """
-  The status bar's hint follows the pane field that has the keyboard.
-  "↳ make subtask of…" showed New subtask…'s "enter add    esc back", but
-  its Enter moves the open TODO under the first TODO listed and its Esc
-  empties it (QA B-196). Pressing from one field to the other must leave
-  the keyboard with the field pressed.
+  The keyboard follows the pane field pressed. "↳ make subtask of…" showed
+  New subtask…'s "enter add    esc back" hint, but its Enter moves the open
+  TODO under the first TODO listed and its Esc empties it (QA B-196).
+  Pressing from one field to the other must leave the keyboard with the
+  field pressed. Since T-98 the status bar draws no key hints, so the field
+  holding the keyboard is read from the store (`focus`), and the bar is
+  checked to offer no keys.
 
   Typed with real key presses; the TODO and the fields are pressed by mouse.
   """
@@ -13,8 +15,6 @@ defmodule TodoMe.ParentPickHintSpex do
   alias TodoMe.TestHelpers.{AppReset, Keyboard}
 
   @open "Old idea"
-  @pick_hint ~r/^enter move under first\s+esc clear$/
-  @subtask_hint ~r/^enter add\s+esc back$/
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -37,8 +37,8 @@ defmodule TodoMe.ParentPickHintSpex do
     Process.sleep(300)
   end
 
-  spex "make subtask of… has a hint of its own",
-    description: "the status bar names that field's Enter and Esc, not New subtask…'s",
+  spex "make subtask of… holds the keyboard it was pressed for",
+    description: "the keyboard is make subtask of…'s, not New subtask…'s; no key hint drawn",
     tags: [:subtasks, :details, :status_bar] do
     scenario "typing in make subtask of… shows its keys, and Esc gives the list back" do
       given_ "a TODO is open in the pane", context do
@@ -53,12 +53,12 @@ defmodule TodoMe.ParentPickHintSpex do
         {:ok, context}
       end
 
-      then_ "the status bar names Enter's move and Esc's clear", context do
-        assert AppReset.wait_for_text_matching?(@pick_hint),
-               "the status bar does not show make subtask of…'s keys"
+      then_ "make subtask of… has the keyboard, and the bar names no keys", context do
+        assert AppReset.wait_for_view(&(&1.focus == :parent_pick)),
+               "the keyboard is not with make subtask of…: #{inspect(AppReset.view().focus)}"
 
-        refute AppReset.wait_for_text_matching?(@subtask_hint, 300),
-               "the status bar shows New subtask…'s hint over make subtask of…"
+        assert AppReset.wait_for_text_matching?(~r/^plan$/), "the query did not land"
+        assert AppReset.key_hints() == [], "key hints drawn: #{inspect(AppReset.key_hints())}"
 
         {:ok, context}
       end
@@ -69,9 +69,6 @@ defmodule TodoMe.ParentPickHintSpex do
         assert AppReset.wait_for_view(&(&1.focus == :list)),
                "Esc left the keyboard in make subtask of…"
 
-        refute AppReset.wait_for_text_matching?(@pick_hint, 300),
-               "the hint outlived the field's focus"
-
         refute AppReset.wait_for_text_matching?(~r/^plan$/, 300),
                "Esc did not empty make subtask of…"
 
@@ -79,13 +76,13 @@ defmodule TodoMe.ParentPickHintSpex do
       end
     end
 
-    scenario "pressing New subtask… from make subtask of… moves the keyboard and the hint" do
+    scenario "pressing New subtask… from make subtask of… moves the keyboard" do
       given_ "make subtask of… has the keyboard", context do
         open_in_pane!(@open)
         AppReset.click_element_at!(:parent_pick_field)
         Process.sleep(300)
         Keyboard.type("pl")
-        assert AppReset.wait_for_text_matching?(@pick_hint)
+        assert AppReset.wait_for_view(&(&1.focus == :parent_pick))
         {:ok, context}
       end
 
@@ -96,12 +93,9 @@ defmodule TodoMe.ParentPickHintSpex do
         {:ok, context}
       end
 
-      then_ "the subtask field has the keyboard and its own hint", context do
+      then_ "the subtask field has the keyboard", context do
         assert AppReset.wait_for_view(&(&1.focus == :subtask)),
                "the keyboard is not with New subtask…: #{inspect(AppReset.view().focus)}"
-
-        assert AppReset.wait_for_text_matching?(@subtask_hint),
-               "the status bar does not show New subtask…'s keys"
 
         assert AppReset.wait_for_text_matching?(~r/^jk$/),
                "the letters typed did not land in New subtask…"

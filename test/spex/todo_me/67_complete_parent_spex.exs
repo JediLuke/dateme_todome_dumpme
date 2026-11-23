@@ -60,8 +60,9 @@ defmodule TodoMe.CompleteParentSpex do
                ]),
                "the confirm doesn't draw Cancel, Just this one and Complete all"
 
-        assert AppReset.wait_for_text?("tab choose    enter press    esc cancel"),
-               "the status bar doesn't name the confirm's keys"
+        # T-98: the confirm's keys were a status-bar hint; the bar draws none.
+        assert AppReset.view().dialog == :confirm_complete, "the store has no confirm open"
+        assert AppReset.key_hints() == [], "key hints drawn: #{inspect(AppReset.key_hints())}"
 
         assert statuses(context) == %{top: :open, middle: :open, bottom: :open}
         {:ok, context}

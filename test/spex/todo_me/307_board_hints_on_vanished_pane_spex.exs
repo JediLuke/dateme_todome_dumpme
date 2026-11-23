@@ -9,6 +9,9 @@ defmodule TodoMe.BoardHintsOnVanishedPaneSpex do
   and `>` there are driven too: they must write nothing, to the deleted
   record or to any card, and `l` still lands on a card and opens it.
 
+  Since T-98 the status bar draws no key hints at all (help says the keys),
+  so this now holds that the vanished pane brings none back.
+
   The card is opened with a real press and the keys are real key events;
   the delete is another memex client's.
   """
@@ -19,8 +22,6 @@ defmodule TodoMe.BoardHintsOnVanishedPaneSpex do
   alias TodoMe.TestHelpers.{AppReset, Keyboard, MemexSeeder}
 
   @gone "Old idea"
-  @plain ~r/^j\/k move\s+h\/l column\s+<> status\s+space done\s+enter open$/
-  @vanished ~r/^j\/k move\s+h\/l column\s+n new\s+\/ search$/
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -50,11 +51,8 @@ defmodule TodoMe.BoardHintsOnVanishedPaneSpex do
 
   defp statuses(todos), do: Map.new(todos.all, &{&1.uuid, &1.status})
 
-  defp hints_drawn,
-    do: Enum.filter(ScenicMcp.Query.rendered_text_list(), &(&1 =~ ~r/j\/k/))
-
   spex "The board's hints over a pane whose TODO another client deleted",
-    description: "drop <> status, space done and enter open, which act on nothing there",
+    description: "offer no <> status, space done or enter open, which act on nothing there",
     tags: [:status_bar, :kanban, :memex, :hints] do
     scenario "the open card is deleted elsewhere" do
       given_ "the board, with \"#{@gone}\" opened by a press on its card", context do
@@ -68,8 +66,7 @@ defmodule TodoMe.BoardHintsOnVanishedPaneSpex do
         Probes.click(x, y)
         assert AppReset.wait_for_view(&(&1.selected_uuid == uuid)), "the press opened nothing"
 
-        assert AppReset.wait_for_text_matching?(@plain),
-               "the board's usual hints are not drawn: #{inspect(hints_drawn())}"
+        assert AppReset.key_hints() == [], "key hints drawn: #{inspect(AppReset.key_hints())}"
 
         {:ok, Map.put(context, :gone, uuid)}
       end
@@ -81,11 +78,9 @@ defmodule TodoMe.BoardHintsOnVanishedPaneSpex do
         {:ok, context}
       end
 
-      then_ "the hints offer only j/k, h/l, n and /", context do
-        assert AppReset.wait_for_text_matching?(@vanished),
-               "hints drawn: " <> inspect(hints_drawn())
-
-        refute AppReset.wait_for_text_matching?(@plain, 300)
+      then_ "the bar offers no keys over the vanished card", context do
+        Process.sleep(300)
+        assert AppReset.key_hints() == [], "key hints drawn: #{inspect(AppReset.key_hints())}"
         {:ok, context}
       end
 

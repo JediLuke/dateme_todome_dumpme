@@ -78,13 +78,14 @@ defmodule TodoMe.TypingShortcutsSpex do
         {:ok, context}
       end
 
-      # QA B-009: `e` types an `e` here, so the status bar must not offer it.
-      then_ "the status bar offers the editor's keys, not the viewer's", context do
-        assert AppReset.wait_for_text?("ctrl+s save    esc cancel"),
-               "the status bar does not offer ctrl+s while the editor is open"
+      # QA B-009: `e` types an `e` here. The status bar offered the editor's
+      # keys until T-98 took the hints out: the editor holding the keyboard
+      # is now the store's to say, and the bar offers no key at all.
+      then_ "the editor holds the keyboard, and the status bar offers no keys", context do
+        assert AppReset.view().editing?, "the editor is not open"
 
-        assert AppReset.wait_for_no_text?("e edit    esc close"),
-               "the status bar still offers `e edit` while the editor takes text"
+        assert AppReset.key_hints() == [],
+               "the status bar still offers keys: #{inspect(AppReset.key_hints())}"
 
         {:ok, context}
       end

@@ -1,7 +1,8 @@
 defmodule TodoMe.SpaceHintOnDoneRowSpex do
   @moduledoc """
   Space toggles: it completes an open TODO and reopens a done one
-  ("Complete / reopen" in Help). The status bar's hint says which.
+  ("Complete / reopen" in Help). The status bar's hint said which until
+  T-98 took the hints out; what space does is now held from the store.
 
   From QA B-432 (shift 20261019-001001; P2-02's B-425 leftover): with the
   highlight on "Shipped it", which is done, the hints read "space done",
@@ -14,8 +15,6 @@ defmodule TodoMe.SpaceHintOnDoneRowSpex do
 
   @done "Shipped it"
   @open "Write TodoMe spex"
-  @reopen ~r/^j\/k move\s+enter open\s+space reopen\s+n new\s+\/ search$/
-  @complete ~r/^j\/k move\s+enter open\s+space done\s+n new\s+\/ search$/
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -25,9 +24,6 @@ defmodule TodoMe.SpaceHintOnDoneRowSpex do
   end
 
   defp status(title), do: Enum.find(TodoStore.sync().all, &(&1.title == title)).status
-
-  defp hints_drawn,
-    do: Enum.filter(ScenicMcp.Query.rendered_text_list(), &(&1 =~ ~r/j\/k move/))
 
   spex "The space hint over a done row",
     description: "says reopen over a done TODO and done over an open one",
@@ -44,9 +40,8 @@ defmodule TodoMe.SpaceHintOnDoneRowSpex do
         {:ok, Map.put(context, :uuid, uuid)}
       end
 
-      then_ "the hints say space reopens it", context do
-        if not AppReset.wait_for_text_matching?(@reopen),
-          do: flunk("hints drawn over a done row: #{inspect(hints_drawn())}")
+      then_ "the status bar offers no keys over it", context do
+        assert AppReset.key_hints() == [], "key hints drawn: #{inspect(AppReset.key_hints())}"
 
         {:ok, context}
       end
@@ -62,21 +57,29 @@ defmodule TodoMe.SpaceHintOnDoneRowSpex do
         {:ok, context}
       end
 
-      then_ "the hints say space completes it again", context do
-        if not AppReset.wait_for_text_matching?(@complete),
-          do: flunk("hints drawn over the reopened row: #{inspect(hints_drawn())}")
+      then_ "space again completes it again", context do
+        Keyboard.type(" ")
+
+        assert AppReset.wait_for_todos(fn snap ->
+                 Enum.any?(snap.all, &(&1.uuid == context.uuid and &1.status == "done"))
+               end),
+               "the second space did not complete #{inspect(@done)}"
 
         {:ok, context}
       end
 
-      then_ "an open row says done too", context do
+      then_ "space on an open row completes it", context do
         uuid = AppReset.todo!(@open).uuid
         AppReset.click_todo!(@open)
         assert AppReset.wait_for_view(&(&1.selected_uuid == uuid))
         assert status(@open) != "done"
 
-        if not AppReset.wait_for_text_matching?(@complete),
-          do: flunk("hints drawn over an open row: #{inspect(hints_drawn())}")
+        Keyboard.type(" ")
+
+        assert AppReset.wait_for_todos(fn snap ->
+                 Enum.any?(snap.all, &(&1.uuid == uuid and &1.status == "done"))
+               end),
+               "space did not complete #{inspect(@open)}"
 
         AppReset.reset!()
         {:ok, context}

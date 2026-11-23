@@ -1,8 +1,8 @@
 defmodule TodoMe.LongSearchFitsSpex do
   @moduledoc """
   A long search that matches nothing keeps the empty list's headline inside
-  the list, the query cut with "…" inside its quotes, and leaves the status
-  bar room for its hint.
+  the list, the query cut with "…" inside its quotes, and the status bar's
+  count cut to half the bar (the key hint it made room for went with T-98).
 
   From QA B-222 (shift 20261015-151001): the headline `No TODOs match "…"`
   was drawn at full length and centred, so a long query ran it off both
@@ -19,7 +19,6 @@ defmodule TodoMe.LongSearchFitsSpex do
   # Theme.font_size(:heading) and (:small): the headline's and the bar's.
   @heading 20
   @small 12
-  @hint "enter/esc back to list"
 
   # With the details pane shut the list is the window's whole width.
   defp list_width do
@@ -71,16 +70,13 @@ defmodule TodoMe.LongSearchFitsSpex do
         {:ok, context}
       end
 
-      then_ "the status bar's count is cut and its hint is still drawn", context do
+      then_ "the status bar's count is cut to half the bar", context do
         count = drawn("0 matching")
         assert count, "no match count in the status bar"
         assert String.ends_with?(count, "…\""), "the count was not cut: #{count}"
 
-        assert AppReset.wait_for_text?(@hint),
-               "the hint is gone; the bar reads #{inspect(count)}"
-
-        assert text_width(count, @small) + text_width(@hint, @small) < list_width(),
-               "the count and the hint overlap"
+        assert text_width(count, @small) <= list_width() / 2,
+               "the count runs past half the bar: #{inspect(count)}"
 
         {:ok, context}
       end

@@ -38,12 +38,13 @@ defmodule TodoMe.DeleteKeyboardSpex do
         {:ok, Map.put(context, :uuid, uuid)}
       end
 
-      then_ "the status bar offers both answers" do
+      then_ "the confirm offers both answers" do
         assert AppReset.wait_for_text?("Delete this TODO?")
         assert AppReset.wait_for_on_screen?([:confirm_delete_no]), "the confirm is not on screen"
         # Enter presses the ringed button, which starts on Delete (QA Q-022).
-        assert AppReset.wait_for_text?("tab choose    enter press    esc keep"),
-               "the status bar doesn't name the confirm's keys"
+        # T-98: the confirm's keys were a status-bar hint; the bar draws none.
+        assert AppReset.view().dialog == :confirm_delete, "the store has no confirm open"
+        assert AppReset.key_hints() == [], "key hints drawn: #{inspect(AppReset.key_hints())}"
 
         :ok
       end

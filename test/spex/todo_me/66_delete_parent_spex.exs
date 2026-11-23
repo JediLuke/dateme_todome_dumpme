@@ -57,8 +57,9 @@ defmodule TodoMe.DeleteParentSpex do
                ]),
                "the confirm doesn't draw Keep, Just this one and Delete all"
 
-        assert AppReset.wait_for_text?("tab choose    enter press    esc keep"),
-               "the status bar doesn't name the confirm's keys"
+        # T-98: the confirm's keys were a status-bar hint; the bar draws none.
+        assert AppReset.view().dialog == :confirm_delete, "the store has no confirm open"
+        assert AppReset.key_hints() == [], "key hints drawn: #{inspect(AppReset.key_hints())}"
 
         {:ok, context}
       end
