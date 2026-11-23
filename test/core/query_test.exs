@@ -190,6 +190,53 @@ defmodule TodoMe.Core.QueryTest do
     refute "outside" in titles
   end
 
+  describe "counts/2 (the status bar's left end, T-98)" do
+    test "counts open, late and due-today TODOs across the whole collection" do
+      today = ~D[2026-11-23]
+
+      todos = [
+        due("late", ~D[2026-11-20]),
+        due("today", today),
+        due("later", ~D[2026-12-01]),
+        TidBitFactory.build(%{title: "no date"}),
+        TidBitFactory.build(%{title: "busy", status: "in_progress"}),
+        TidBitFactory.build(%{
+          title: "planned late",
+          meta: [%{"planned_date" => ~D[2026-11-01]}]
+        }),
+        TidBitFactory.build(%{
+          title: "done late",
+          status: "done",
+          meta: [%{"due_date" => ~D[2026-11-01]}]
+        }),
+        TidBitFactory.build(%{
+          title: "cancelled today",
+          status: "cancelled",
+          meta: [%{"due_date" => today}]
+        })
+      ]
+
+      assert Query.counts(todos, today) == %{open: 6, late: 2, due_today: 1}
+    end
+
+    test "a late or due-today count is the list's own label: one fact, one drawing" do
+      today = ~D[2026-11-23]
+      todos = [due("late", ~D[2026-11-22]), due("today", today), due("tomorrow", ~D[2026-11-24])]
+
+      cues = Enum.map(todos, &TodoMe.Core.Dates.cue(&1, true, today))
+      counts = Query.counts(todos, today)
+
+      assert counts.late == Enum.count(cues, &match?({:overdue, _}, &1))
+      assert counts.due_today == Enum.count(cues, &match?({:today, _}, &1))
+    end
+
+    test "nothing open counts zero everywhere" do
+      done = TidBitFactory.build(%{title: "done", status: "done"})
+      assert Query.counts([], ~D[2026-11-23]) == %{open: 0, late: 0, due_today: 0}
+      assert Query.counts([done], ~D[2026-11-23]) == %{open: 0, late: 0, due_today: 0}
+    end
+  end
+
   defp due(title, %Date{} = date) do
     TidBitFactory.build(%{title: title, meta: [%{"due_date" => date}]})
   end

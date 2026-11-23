@@ -57,6 +57,8 @@ defmodule TodoMe.GUI.Theme do
   def space(:md), do: 12
   def space(:lg), do: 20
   def space(:xl), do: 32
+  # Between the status bar's items (DESIGN.md "Status bar", T-98).
+  def space(:status_gap), do: 16
 
   @doc "Fixed chrome heights, in unscaled pixels."
   def height(:tools_bar), do: 52

@@ -1,7 +1,7 @@
 defmodule TodoMe.GUI.Components.StatusBar do
   @moduledoc """
-  The bottom line: how many TODOs are showing, the current key hints, and any
-  transient message.
+  The bottom line: how many TODOs are showing and how many are open, late and
+  due today (T-98), the current key hints, and any transient message.
 
   It exists mostly so that two things stop being invisible. `last_error` was
   published by the store and rendered nowhere, so a failed write looked
@@ -16,6 +16,7 @@ defmodule TodoMe.GUI.Components.StatusBar do
   use Scenic.Component
 
   alias Scenic.Graph
+  alias TodoMe.Core.Query
   alias TodoMe.GUI.Theme
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
 
@@ -92,13 +93,62 @@ defmodule TodoMe.GUI.Components.StatusBar do
       input: [:cursor_button]
     )
     |> Scenic.Primitives.line({{0, 0}, {frame.size.width, 0}}, stroke: {1, Theme.color(:border)})
-    |> Scenic.Primitives.text(count_label(todos, frame),
-      font: Theme.font_name(),
-      font_size: Theme.font_size(:small),
-      fill: Theme.color(:text_muted),
-      translate: {pad, baseline}
-    )
+    |> draw_left(left_items(todos, frame), pad, baseline)
     |> message_or_hints(todos, view, frame, baseline)
+  end
+
+  # The left end, `status_gap` apart: the view's count (until area 3's list
+  # line takes it), then what is open in the whole collection (T-98): "n
+  # open", "n late" in `overdue` and "n due today", the last two only when
+  # there are any, or "nothing open". An empty memex already says "no TODOs
+  # yet", so it says nothing more.
+  defp draw_left(graph, items, x, baseline) do
+    size = Theme.font_size(:small)
+    %{metrics: metrics} = Theme.font(size)
+
+    {graph, _x} =
+      Enum.reduce(items, {graph, x}, fn {text, color}, {graph, x} ->
+        graph =
+          Scenic.Primitives.text(graph, text,
+            font: Theme.font_name(),
+            font_size: size,
+            fill: Theme.color(color),
+            translate: {x, baseline}
+          )
+
+        {graph, x + FontMetrics.width(text, size, metrics) + Theme.space(:status_gap)}
+      end)
+
+    graph
+  end
+
+  defp left_items(%{all: all} = todos, frame) do
+    [{count_label(todos, frame), :text_muted} | open_counts(all)]
+  end
+
+  defp open_counts([]), do: []
+
+  defp open_counts(all) do
+    case Query.counts(all) do
+      %{open: 0} ->
+        [{"nothing open", :text_muted}]
+
+      %{open: open, late: late, due_today: due_today} ->
+        [{"#{open} open", :text_muted}] ++
+          if(late > 0, do: [{"#{late} late", :overdue}], else: []) ++
+          if due_today > 0, do: [{"#{due_today} due today", :text_muted}], else: []
+    end
+  end
+
+  defp left_width(todos, frame) do
+    size = Theme.font_size(:small)
+    %{metrics: metrics} = Theme.font(size)
+    items = left_items(todos, frame)
+
+    items
+    |> Enum.map(fn {text, _color} -> FontMetrics.width(text, size, metrics) end)
+    |> Enum.sum()
+    |> Kernel.+(Theme.space(:status_gap) * (length(items) - 1))
   end
 
   # A write error outranks a transient message, which outranks the hints: the
@@ -154,8 +204,7 @@ defmodule TodoMe.GUI.Components.StatusBar do
   defp fit(text, frame, todos) do
     size = Theme.font_size(:small)
     %{metrics: metrics} = Theme.font(size)
-    count_width = FontMetrics.width(count_label(todos, frame), size, metrics)
-    room = frame.size.width - Theme.space(:md) * 3 - count_width
+    room = frame.size.width - Theme.space(:md) * 3 - left_width(todos, frame)
 
     # `shorten/5` keeps room for its "…" even when the text would fit whole,
     # so a line exactly as wide as its room lost its last letter (QA B-384).
