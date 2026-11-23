@@ -75,8 +75,7 @@ defmodule TodoMe.MovedOpenTodoSaysWhereSpex do
       given_ "a row opened from mid-screen under Priority (high first), moved by P13", context do
         context = Map.merge(context, open_mid_row(:priority_high))
         pick_p13!(context.uuid)
-        assert_moved!(context, "down")
-        {:ok, Map.put(context, :first, ViewStore.sync().status_message.text)}
+        {:ok, Map.put(context, :first, assert_moved!(context, "down"))}
       end
 
       when_ "its Priority is set at once to No priority in the pane", context do
@@ -209,21 +208,40 @@ defmodule TodoMe.MovedOpenTodoSaysWhereSpex do
            "the pane's Priority dropdown did not store P13"
   end
 
+  # The line is read once, from the snapshot the wait saw: it clears after
+  # 4 s, and under a full run's load a second read can land after that
+  # (FULLRUN 2026-11-24 read nil there).
   defp assert_moved!(context, way) do
     prefix = ~s(Moved "#{context.title}" #{way} to row )
+    text = moved_line(prefix, System.monotonic_time(:millisecond) + 3_000)
 
-    assert AppReset.wait_for_view(fn view ->
-             match?(%{text: text} when is_binary(text), view.status_message) and
-               String.starts_with?(view.status_message.text, prefix)
-           end),
-           "no `#{prefix}N` line (status: #{inspect(ViewStore.sync().status_message)})"
+    assert text, "no `#{prefix}N` line (status: #{inspect(ViewStore.sync().status_message)})"
 
     todos = AppReset.todos()
     to = Enum.find_index(todos.rows, &(&1.uuid == context.uuid))
     if way == "down", do: assert(to > context.index), else: assert(to < context.index)
 
-    assert %{text: text} = ViewStore.sync().status_message
     assert text == prefix <> Integer.to_string(to + 1), "the row number is not its row as drawn"
+    text
+  end
+
+  defp moved_line(prefix, deadline) do
+    case ViewStore.sync().status_message do
+      %{text: text} when is_binary(text) ->
+        if String.starts_with?(text, prefix), do: text, else: moved_line_later(prefix, deadline)
+
+      _ ->
+        moved_line_later(prefix, deadline)
+    end
+  end
+
+  defp moved_line_later(prefix, deadline) do
+    if System.monotonic_time(:millisecond) >= deadline do
+      nil
+    else
+      Process.sleep(50)
+      moved_line(prefix, deadline)
+    end
   end
 
   defp title_of(todos, uuid), do: Enum.find_value(todos.all, &(&1.uuid == uuid && &1.title))
