@@ -410,7 +410,7 @@ defmodule TodoMe.RadixCache.TodoStore do
     Core.Clock.put_time_zone(zone)
 
     snap =
-      case TodoMe.RadixCache.SettingsFile.save(%{time_zone: zone}) do
+      case TodoMe.RadixCache.SettingsFile.update(%{time_zone: zone}) do
         {:ok, _path} -> %{state.snap | time_zone: zone}
         {:error, reason} -> %{state.snap | time_zone: zone, last_error: save_failed(reason)}
       end

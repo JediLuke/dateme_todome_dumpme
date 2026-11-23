@@ -40,6 +40,11 @@ defmodule TodoMe.GUI.RootScene do
       todos: Scenic.PubSub.get(Sources.todos()) || TodoStore.initial()
     }
 
+    # The saved theme mode (T-53) is in force before anything is drawn. A
+    # switch while running is saved and takes effect here, at the next
+    # start, until the live redraw lands (T-53 part 3c).
+    TodoMe.GUI.Theme.put_mode(Map.get(state.view, :theme, :night))
+
     graph = Renderizer.render(Scenic.Graph.build(), scene, nil, state)
     scene = scene |> assign(state: state, graph: graph) |> push_graph(graph)
     TodoStore.cursor_view(state.view.mode)

@@ -2,8 +2,8 @@ defmodule TodoMe.RadixCache.SettingsFile do
   @moduledoc """
   The saved defaults: the settings TodoMe starts with.
 
-  A setting saves itself: picking a time zone applies it and writes it here
-  at once (Luke, Q-111 B a; shell spec §2, T-96). There is no "Save Settings
+  A setting saves itself: picking a time zone or a theme mode (night, day;
+  T-53) applies it and writes it here at once (Luke, Q-111 B a; shell spec §2, T-96). There is no "Save Settings
   as Default" any more; it was Quillex's contract, and a picked zone was lost
   at restart unless that item was found too. Read on boot, written on every
   change.
@@ -19,7 +19,9 @@ defmodule TodoMe.RadixCache.SettingsFile do
 
   # Only these. A key added to a snapshot does not become a saved setting by
   # accident — it has to be named here, so what persists stays a decision.
-  @persisted [:time_zone]
+  @persisted [:time_zone, :theme]
+
+  @themes %{"night" => :night, "day" => :day}
 
   @doc "The settings file's path, whether or not it exists."
   def path do
@@ -67,8 +69,20 @@ defmodule TodoMe.RadixCache.SettingsFile do
     end
   end
 
-  defp encode(%{time_zone: :system} = settings), do: %{settings | time_zone: "system"}
-  defp encode(settings), do: settings
+  @doc """
+  Saves `changes` over the saved settings, keeping every other one: saving
+  the zone must not drop the saved theme, nor the other way round.
+  `{:ok, path}` or `{:error, reason}`.
+  """
+  def update(changes) when is_map(changes), do: load() |> Map.merge(changes) |> save()
+
+  defp encode(settings) do
+    Map.new(settings, fn
+      {:time_zone, :system} -> {:time_zone, "system"}
+      {:theme, mode} -> {:theme, Atom.to_string(mode)}
+      other -> other
+    end)
+  end
 
   defp decode(raw) do
     Enum.reduce(raw, %{}, fn
@@ -77,6 +91,9 @@ defmodule TodoMe.RadixCache.SettingsFile do
 
       {"time_zone", zone}, acc ->
         if Clock.valid?(zone), do: Map.put(acc, :time_zone, zone), else: acc
+
+      {"theme", mode}, acc when is_map_key(@themes, mode) ->
+        Map.put(acc, :theme, Map.fetch!(@themes, mode))
 
       _unknown, acc ->
         acc
