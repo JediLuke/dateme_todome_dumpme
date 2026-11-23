@@ -60,7 +60,10 @@ defmodule TodoMe.StatusBarQuotedTitleSpex do
             context do
         for title <- @titles do
           create!(title)
-          assert AppReset.wait_for_text_matching?(~r/^Created "/), "no Created message drawn"
+          # Posted without its reason, amended a snapshot later: wait for that.
+          assert AppReset.wait_for_text_matching?(~r/^Created ".*": hidden/u),
+                 "no Created message with a reason drawn"
+
           message = Enum.find(drawn(), &String.starts_with?(&1, "Created \""))
 
           assert String.ends_with?(message, "\": hidden by the search"),
