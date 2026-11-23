@@ -163,10 +163,15 @@ defmodule TodoMe.GUI.Components.TodoListPane do
     # 2026-11-23, replacing Q-037's "keep it in view"): its row moves at
     # once and the list stays where it was, so a triage carries on down the
     # list from the place the TODO left. A write that drops it from the
-    # filtered list is said, not scrolled to (QA B-175).
-    write = if query_changed?, do: nil, else: open_todo_write(old, scene.assigns.state)
+    # filtered list is said, not scrolled to (QA B-175); so is a re-sort
+    # that takes its row out of view (T-161, list spec §4).
+    write = if query_changed?, do: nil, else: open_todo_write(old, state)
 
-    if write == :dropped, do: announce_dropped(state)
+    case write do
+      :dropped -> announce_dropped(state)
+      {:moved, way, to} -> announce_moved(state, way, to)
+      nil -> :ok
+    end
 
     # A held row's pointer is in the list: a chase slid the rows from under
     # it after its drop target was worked out, so the release dropped onto
@@ -851,21 +856,58 @@ defmodule TodoMe.GUI.Components.TodoListPane do
   # What a snapshot's write did to the TODO the details pane has open:
   # `:dropped` when it was a row and no longer is (the filter or search now
   # hides it; a subtask still drawn under a dimmed parent is still a row),
-  # nil for anything else, including a re-sort that only moved its row
-  # (T-160) and snapshots that didn't change it.
-  defp open_todo_write(old, %{todos: todos, view: view}) do
+  # `{:moved, :down | :up, index}` when a re-sort put its row somewhere not
+  # wholly in view (the list does not follow it, T-160; a 4-px sliver at the
+  # foot is not in view, QA B-345), nil for anything else, including a
+  # re-sort that keeps the row in view and snapshots that didn't change it.
+  # `state` carries the new rows' scroll, which T-160 leaves where it was.
+  defp open_todo_write(old, %{todos: todos, view: view} = state) do
     uuid = view.selected_uuid
 
     with true <- is_binary(uuid) and todos.cursor == uuid,
          %{} = before <- Enum.find(old.all, &(&1.uuid == uuid)),
          %{} = now <- Enum.find(todos.all, &(&1.uuid == uuid)),
          true <- before != now,
-         true <- is_integer(row_index(old.rows, uuid)) do
-      if is_nil(row_index(todos.rows, uuid)), do: :dropped
+         from when is_integer(from) <- row_index(old.rows, uuid) do
+      case row_index(todos.rows, uuid) do
+        nil -> :dropped
+        ^from -> nil
+        to -> if wholly_on_screen?(state, to), do: nil, else: {:moved, way(from, to), to}
+      end
     else
       _unchanged -> nil
     end
   end
+
+  defp way(from, to) when to > from, do: :down
+  defp way(_from, _to), do: :up
+
+  defp wholly_on_screen?(state, index) do
+    top = index * row_height()
+
+    top >= state.scroll.offset_y and
+      top + Theme.height(:row) <= state.scroll.offset_y + state.frame.size.height
+  end
+
+  # Where a re-sort took the open TODO's row, when the list did not follow
+  # it there (T-161, list spec §4): `Moved "X" down to row 12`, counting the
+  # rows as drawn from 1. A line the gesture itself left that already names
+  # this TODO (`Moved "X" under "Y"` from a drop) says more, and stays.
+  defp announce_moved(%{todos: todos, view: view}, way, index) do
+    todo = Enum.find(todos.all, &(&1.uuid == view.selected_uuid))
+    quoted = ~s("#{title(todo)}")
+
+    case Map.get(view, :status_message) do
+      %{text: text} when is_binary(text) ->
+        unless String.contains?(text, quoted), do: show_moved(quoted, way, index)
+
+      _none ->
+        show_moved(quoted, way, index)
+    end
+  end
+
+  defp show_moved(quoted, way, index),
+    do: ViewStore.show_status("Moved #{quoted} #{way} to row #{index + 1}")
 
   # The gesture that dropped the open TODO may already have said what it did
   # ("Completed "X" and 2 subtasks", from the complete confirm), and the
