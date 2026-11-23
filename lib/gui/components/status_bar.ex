@@ -456,8 +456,9 @@ defmodule TodoMe.GUI.Components.StatusBar do
   # quote does not (QA F-004). Only the room decides a cut, with "…" inside
   # the quotes: when the bar is full the query gives way before the message,
   # which is drawn nowhere else, and never below its first six characters,
-  # `N matching "plumb…"` (shell spec §2 "When the bar is full"; QA F-043,
-  # T-157, T-165).
+  # `N matching "plumb…"`, unless those would cost the message its end; then
+  # `"…"` alone (shell spec §2 "When the bar is full"; QA F-043, T-157,
+  # T-165).
   defp count_label(%{match_count: count, all: all, search: search} = todos, view, frame) do
     query = String.trim(search)
 
@@ -466,19 +467,21 @@ defmodule TodoMe.GUI.Components.StatusBar do
         prefix = "#{count} matching "
         natural = prefix <> "\"" <> query <> "\""
         floor = prefix <> "\"" <> floor_query(query) <> "\""
-        avail = shared_room(todos, frame)
+        message = message_text(todos, view)
+        # What the message has beside a label of the given width.
+        beside = fn label_w -> shared_room(todos, frame) - label_w - message_reserve(message) end
 
         target =
-          case message_text(todos, view) do
-            nil -> avail
-            "! " <> _ = error -> avail - Theme.space(:status_gap) - width(error) - @dismiss_room
-            message -> avail - Theme.space(:status_gap) - width(message)
+          case message do
+            nil -> shared_room(todos, frame)
+            message -> beside.(Theme.space(:status_gap)) - width(message)
           end
 
         cond do
           width(natural) <= target -> natural
-          width(floor) >= target -> floor
-          true -> quoted(prefix, query, target)
+          width(floor) < target -> quoted(prefix, query, target)
+          keeps_end?(message, beside.(width(floor) + Theme.space(:status_gap))) -> floor
+          true -> prefix <> "\"…\""
         end
 
       all == [] ->
@@ -487,6 +490,36 @@ defmodule TodoMe.GUI.Components.StatusBar do
       true ->
         "#{count} of #{length(all)} TODOs"
     end
+  end
+
+  defp message_reserve("! " <> _error), do: @dismiss_room
+  defp message_reserve(_message), do: 0
+
+  # Whether a message keeps its end whole in `room` once its titles are at
+  # their own floor: `"…"` for one with a reason, 16 characters for one
+  # without (B-298). When the query's five characters would cost it that
+  # end, the query drops in one step to `"…"`: the message's reason is its
+  # only news, and a sliver of query (`"a v…"`) says nothing (shell spec §2
+  # item 2, T-165's ruling). A query of six or fewer is not exempt.
+  defp keeps_end?(nil, _room), do: true
+  defp keeps_end?(message, room), do: width(message_floor(message)) <= room
+
+  defp message_floor(message) do
+    Enum.reduce(titles(message), message, fn title, text ->
+      short =
+        cond do
+          reason?(message) ->
+            "…"
+
+          String.length(title) > @title_floor ->
+            close_gap(String.slice(title, 0, @title_floor) <> "…")
+
+          true ->
+            title
+        end
+
+      String.replace(text, ~s("#{title}"), ~s("#{short}"), global: false)
+    end)
   end
 
   # What of the query the count label keeps at its floor (shell spec §2
