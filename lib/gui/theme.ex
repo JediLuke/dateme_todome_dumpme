@@ -171,6 +171,81 @@ defmodule TodoMe.GUI.Theme do
   @doc "Foreground for text drawn on a status or priority chip."
   def chip_text_color, do: {24, 25, 32}
 
+  # ── the two modes (T-53; design/DESIGN.md "Tokens") ──────────────────────
+  #
+  # The approved direction's colours, each with a night and a day value.
+  # T-53 lands in parts: this table and the mode come first, and nothing
+  # draws from them yet; `color/1` above keeps today's palette until the next
+  # part maps today's names onto these (DESIGN.md "Today's `Theme` names,
+  # mapped"). A component will never branch on the mode: it asks for a token.
+
+  @modes [:night, :day]
+
+  # {night, day}, as DESIGN.md's table gives them.
+  @tokens %{
+    # toolbar, status bar, the views rail
+    chrome: {{30, 32, 41}, {236, 238, 243}},
+    # the page; list rows sit on it
+    surface: {{38, 40, 51}, {248, 249, 251}},
+    # details card, board cards, calendar cells, the segmented control's "on"
+    card: {{48, 51, 63}, {255, 255, 255}},
+    # hover on a row, card or cell
+    card_hover: {{54, 58, 71}, {239, 241, 245}},
+    # the open row, the selected day's fill
+    selected: {{52, 64, 90}, {226, 234, 246}},
+    # hairlines between rows, card outlines, the tab underline's track
+    line: {{59, 63, 76}, {221, 224, 232}},
+    # titles, values
+    text: {{232, 233, 239}, {31, 33, 41}},
+    # dates, labels, inactive tabs
+    text_muted: {{163, 166, 181}, {91, 95, 110}},
+    # counts, closed titles, "+ add" affordances
+    text_faint: {{138, 142, 158}, {125, 129, 145}},
+    # text on accent, and on overdue (a danger button)
+    text_inverse: {{23, 24, 30}, {255, 255, 255}},
+    # primary button, focus, today's day number, the active tab's underline
+    accent: {{127, 178, 229}, {45, 105, 173}},
+    # the primary button under the pointer or pressed
+    accent_hover: {{150, 192, 234}, {40, 95, 156}},
+    # selected text in the field that has focus
+    text_selection: {{56, 85, 124}, {188, 212, 240}},
+    # selected text in a field that does not have focus
+    text_selection_idle: {{69, 74, 90}, {212, 215, 223}},
+    # late, and only late
+    overdue: {{240, 148, 157}, {183, 61, 56}},
+    # the dim behind a modal
+    scrim: {{0, 0, 0, 160}, {31, 33, 41, 90}},
+    # the five status hues: marks, held to 3:1 (cancelled below it on purpose)
+    st_untriaged: {{138, 143, 163}, {125, 129, 145}},
+    st_in_progress: {{111, 163, 220}, {45, 105, 173}},
+    st_blocked: {{223, 154, 106}, {154, 87, 31}},
+    st_done: {{127, 185, 138}, {52, 116, 71}},
+    st_cancelled: {{106, 110, 126}, {169, 172, 182}}
+  }
+
+  @mode_key {__MODULE__, :mode}
+
+  @doc "The two modes, night first (the default)."
+  def modes, do: @modes
+
+  @doc "Every token name `token/2` knows."
+  def tokens, do: [:focus | Map.keys(@tokens)] |> Enum.sort()
+
+  @doc "The mode the app draws in: `:night` until `put_mode/1` says otherwise."
+  def mode, do: :persistent_term.get(@mode_key, :night)
+
+  @doc "Sets the mode. Callers redraw; this module only answers."
+  def put_mode(mode) when mode in @modes, do: :persistent_term.put(@mode_key, mode)
+
+  @doc "A DESIGN.md token's value in the current mode."
+  def token(name), do: token(name, mode())
+
+  @doc "A DESIGN.md token's value in the given mode."
+  # The focus ring is the accent in both modes (DESIGN.md: `focus` = `accent`).
+  def token(:focus, mode), do: token(:accent, mode)
+  def token(name, :night), do: @tokens |> Map.fetch!(name) |> elem(0)
+  def token(name, :day), do: @tokens |> Map.fetch!(name) |> elem(1)
+
   # ── widget themes ─────────────────────────────────────────────────────────
 
   @doc """
