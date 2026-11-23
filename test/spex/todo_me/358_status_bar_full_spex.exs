@@ -17,7 +17,9 @@ defmodule TodoMe.StatusBarFullSpex do
   goes down to `"…"` before "hidden by the search" is cut, and the cut
   message sits 16 to 24 px after the counts (shell spec §2 item 3, §7 item
   6 "Reason kept"; T-158, from QA's plan feedback on T-157, where it read
-  `Created "Ring the plumbe…": hidden…`).
+  `Created "Ring the plumbe…": hidden…`). The count label beside it reads
+  `0 matching "…"`: the query's first five characters would cost the reason,
+  so it drops to `"…"` in one step (T-165).
   """
   use SexySpex
 
@@ -141,11 +143,19 @@ defmodule TodoMe.StatusBarFullSpex do
       end
 
       then_ "the message ends in the whole reason, its title cut instead", context do
-        assert AppReset.wait_for_text_matching?(~r/^Created "R/), "no Created message drawn"
+        # The message is posted without its reason and amended once the
+        # tools bar sees the store's next snapshot (`announce_created/2`):
+        # wait for the amended one, or a loaded run reads the first.
+        assert AppReset.wait_for_text_matching?(~r/^Created ".*": hidden/u),
+               "no Created message with a reason drawn"
+
         message = drawn_starting("Created \"R")
         assert String.ends_with?(message, "\": hidden by the search"), "message: #{message}"
         assert String.contains?(message, "…"), "the title was not cut: #{message}"
+        # The query's five characters would cost the reason, so the label
+        # drops in one step to `"…"`, never a sliver (T-165's ruling).
         label = drawn_starting("0 matching \"")
+        assert label == "0 matching \"…\"", "label: #{inspect(label)}"
         items = [label | counts()] ++ [message, date()]
         assert_fits!(items, @narrow)
 
