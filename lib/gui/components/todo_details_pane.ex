@@ -2951,7 +2951,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # The parent picker's heading inside its box, 10 px in from each side as
   # its rows: the first form that fits, else the last cut with "…". At 960
   # the box is ~170 px and the whole heading ran across its right border
-  # (QA F-045); the short form is New TODO's own (`new_todo_dialog.ex`).
+  # (QA F-045). The short form, "Parent — click one", is the pane's own
+  # (T-166): New TODO's "Subtask of — click one" is one cell short of the
+  # long form, so at 960 it was cut too and read "Subtask of — click…".
   defp pick_heading([last], width, size, metrics), do: shortened(last, width, size, metrics)
 
   defp pick_heading([heading | shorter], width, size, metrics) do
@@ -3752,7 +3754,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
             do: "No TODO matches",
             else:
               pick_heading(
-                ["Make subtask of \u2014 click", "Subtask of \u2014 click one"],
+                ["Make subtask of \u2014 click", "Parent \u2014 click one"],
                 width - 20,
                 size,
                 metrics

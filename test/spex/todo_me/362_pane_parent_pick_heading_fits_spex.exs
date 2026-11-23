@@ -1,13 +1,17 @@
 defmodule TodoMe.PaneParentPickHeadingFitsSpex do
   @moduledoc """
   The details pane's "Make subtask of…" choices keep their heading inside
-  their box in a 960×640 window, where the box is at its narrowest; at 1680
-  the heading is still the whole "Make subtask of — click".
+  their box in a 960×640 window, where the box is at its narrowest; at 1280
+  and 1680 the heading is still the whole "Make subtask of — click".
 
   From QA F-045 / T-164 (shift 20261123-152401): at 960 the box is ~170 px
   wide and the 23-character heading, drawn 10 px in, put its last letter
   across the box's right border. The TODO is opened by a row press, the
   field pressed and the query typed with real key presses.
+
+  T-166 (designer 20261123-163601): at 960 the short form is the pane's
+  own "Parent — click one", whole; New TODO's "Subtask of — click one" was
+  cut there too and read "Subtask of — click…".
   """
   use SexySpex
 
@@ -18,6 +22,9 @@ defmodule TodoMe.PaneParentPickHeadingFitsSpex do
   @inset 10
   @open "Old idea"
   @query "cobalt exp"
+  @parent "Plan the cobalt expedition"
+  @long "Make subtask of — click"
+  @short "Parent — click one"
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -78,8 +85,16 @@ defmodule TodoMe.PaneParentPickHeadingFitsSpex do
     Process.sleep(300)
   end
 
+  defp parent_uuid(todo) do
+    Enum.find_value(todo.links || [], fn link ->
+      if to_string(Map.get(link, :kind)) == "subtask_of", do: Map.get(link, :uuid)
+    end)
+  end
+
+  defp stored(title), do: Enum.find(AppReset.todos().all, &(&1.title == title))
+
   defp heading do
-    found = Enum.find(ScenicMcp.Query.rendered_text_list(), &(&1 =~ ~r/subtask of —/i))
+    found = Enum.find(ScenicMcp.Query.rendered_text_list(), &(&1 =~ ~r/ — click/))
     assert found, "no choices heading drawn: #{inspect(ScenicMcp.Query.rendered_text_list())}"
     found
   end
@@ -87,7 +102,7 @@ defmodule TodoMe.PaneParentPickHeadingFitsSpex do
   spex "The pane's Make subtask of… heading fits its box",
     description: "at 960×640 the choices' heading stays inside the box's border",
     tags: [:subtasks, :details, :resize] do
-    scenario "960×640: the heading is cut to the box" do
+    scenario "960×640: the short heading reads whole inside the box, and its choice still links" do
       given_ "a TODO open in the pane, 960×640", context do
         open_and_query!(960, 640)
         {:ok, context}
@@ -101,6 +116,34 @@ defmodule TodoMe.PaneParentPickHeadingFitsSpex do
                "#{inspect(text)} is #{round(text_width(text))} px from #{@inset} px in, " <>
                  "in a #{round(width)} px box"
 
+        assert text == @short, "the heading at 960 reads #{inspect(text)}, not #{inspect(@short)}"
+        {:ok, context}
+      end
+
+      when_ "its choice is pressed", context do
+        AppReset.click_element_at!(:parent_pick_0)
+        {:ok, context}
+      end
+
+      then_ "storage holds the subtask_of link to the chosen TODO", context do
+        parent = AppReset.todo!(@parent).uuid
+
+        assert AppReset.wait_for_todos(fn _todos -> parent_uuid(stored(@open)) == parent end),
+               "#{inspect(@open)} was not moved under #{inspect(@parent)}: " <>
+                 inspect(stored(@open).links)
+
+        {:ok, context}
+      end
+    end
+
+    scenario "1280×800: the whole heading still reads" do
+      given_ "a TODO open in the pane, 1280×800", context do
+        open_and_query!(1280, 800)
+        {:ok, context}
+      end
+
+      then_ "the heading is the whole one", context do
+        assert heading() == @long
         {:ok, context}
       end
     end
@@ -112,7 +155,7 @@ defmodule TodoMe.PaneParentPickHeadingFitsSpex do
       end
 
       then_ "the heading is the whole one", context do
-        assert heading() == "Make subtask of — click"
+        assert heading() == @long
         {:ok, context}
       end
     end
