@@ -21,6 +21,12 @@ defmodule TodoMe.GUI.Components.StatusBar do
   alias TodoMe.GUI.Theme
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
 
+  # The error's × target and the gap between it and the error's text
+  # (shell spec §2: "a 20 × 20 × that dismisses it"; mockup 8 px gap).
+  @dismiss_size Theme.height(:dismiss)
+  @dismiss_gap Theme.space(:sm)
+  @dismiss_room @dismiss_size + @dismiss_gap
+
   @impl Scenic.Component
   def validate(%{frame: %Widgex.Frame{}} = data), do: {:ok, data}
   def validate(other), do: {:error, "StatusBar needs a :frame, got #{inspect(other)}"}
@@ -70,6 +76,14 @@ defmodule TodoMe.GUI.Components.StatusBar do
   # nothing else heard it to give the keyboard back (QA B-185).
   @impl Scenic.Scene
   def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, :status_background, scene) do
+    ViewStore.keep_typing()
+    {:noreply, scene}
+  end
+
+  # The error's × (shell spec §2): the error stays until the next good
+  # write, and this is how a person who has read it puts it away (T-98).
+  def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, :dismiss_error, scene) do
+    TodoStore.dismiss_error()
     ViewStore.keep_typing()
     {:noreply, scene}
   end
@@ -218,27 +232,29 @@ defmodule TodoMe.GUI.Components.StatusBar do
     if newer_than_error?(view, todos),
       do: message_or_nothing(graph, %{todos | last_error: nil}, view, frame, baseline),
       else:
-        centred(
-          graph,
-          fit("! " <> error, frame, todos, view),
-          Theme.color(:error),
+        graph
+        |> dismiss_button(frame, todos)
+        |> centred(
+          fit("! " <> error, frame, todos, view, @dismiss_room),
+          Theme.color(:overdue),
           frame,
           todos,
-          baseline
+          baseline,
+          @dismiss_room
         )
   end
 
   defp message_or_nothing(
          graph,
          todos,
-         %{status_message: %{text: text, severity: severity}} = view,
+         %{status_message: %{text: text}} = view,
          frame,
          baseline
        ) do
     centred(
       graph,
       fit(text, frame, todos, view),
-      severity_color(severity),
+      Theme.color(:text),
       frame,
       todos,
       baseline
@@ -255,13 +271,38 @@ defmodule TodoMe.GUI.Components.StatusBar do
 
   defp newer_than_error?(_view, _todos), do: false
 
-  defp centred(graph, text, fill, frame, todos, baseline) do
+  defp centred(graph, text, fill, frame, todos, baseline, room \\ 0) do
     Scenic.Primitives.text(graph, text,
       font: Theme.font_name(),
       font_size: Theme.font_size(:small),
       fill: fill,
       text_align: :right,
-      translate: {right_of_message(frame, todos), baseline}
+      translate: {right_of_message(frame, todos) - room, baseline}
+    )
+  end
+
+  # The error's × (shell spec §2, mockup `?state=error`): a 20 × 20 target
+  # right of the error and left of the date. The circle carries the id and
+  # the input (a group is never hit-tested); at rest it is the bar's own
+  # fill, so only the × shows.
+  defp dismiss_button(graph, frame, todos) do
+    r = @dismiss_size / 2
+    cx = right_of_message(frame, todos) - r
+    cy = frame.size.height / 2
+
+    graph
+    |> Scenic.Primitives.circle(r,
+      id: :dismiss_error,
+      fill: Theme.color(:bar),
+      input: [:cursor_button],
+      translate: {cx, cy}
+    )
+    |> Scenic.Primitives.text("×",
+      font: Theme.font_name(),
+      font_size: Theme.font_size(:small),
+      fill: Theme.color(:text_faint),
+      text_align: :center,
+      translate: {cx, frame.size.height / 2 + 4}
     )
   end
 
@@ -272,13 +313,13 @@ defmodule TodoMe.GUI.Components.StatusBar do
   # shortened with "…" rather than run back over the count (QA B-104: a long
   # title's "Created" message overprinted it in an 800px window) or under the
   # date (shell spec §2).
-  defp fit(text, frame, todos, view) do
+  defp fit(text, frame, todos, view, reserved \\ 0) do
     size = Theme.font_size(:small)
     %{metrics: metrics} = Theme.font(size)
 
     room =
       frame.size.width - Theme.space(:md) * 2 - left_width(todos, view, frame) -
-        Theme.space(:status_gap) * 2 - date_width(todos)
+        Theme.space(:status_gap) * 2 - date_width(todos) - reserved
 
     # `shorten/5` keeps room for its "…" even when the text would fit whole,
     # so a line exactly as wide as its room lost its last letter (QA B-384).
@@ -392,10 +433,6 @@ defmodule TodoMe.GUI.Components.StatusBar do
   # read "enter …", a gap before the "…" (QA B-255, as B-241).
   defp close_gap(shortened), do: String.replace(shortened, ~r/\s+…$/u, "…")
 
-  defp severity_color(:error), do: Theme.color(:error)
-  defp severity_color(:warning), do: Theme.color(:warning)
-  defp severity_color(_info), do: Theme.color(:accent)
-
   # The query's matches, not the drawn rows: a dimmed parent drawn for its
   # subtask is no match, and a subtask behind a caret still is (QA B-165).
   # A long search is cut with "…" inside its quotes at half the bar (QA
@@ -417,6 +454,7 @@ defmodule TodoMe.GUI.Components.StatusBar do
         target =
           case message_text(todos, view) do
             nil -> avail
+            "! " <> _ = error -> avail - Theme.space(:status_gap) - width(error) - @dismiss_room
             message -> avail - Theme.space(:status_gap) - width(message)
           end
 

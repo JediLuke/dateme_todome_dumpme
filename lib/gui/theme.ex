@@ -67,6 +67,8 @@ defmodule TodoMe.GUI.Theme do
   def height(:card), do: 64
   def height(:column_header), do: 30
   def height(:control), do: 32
+  # The status bar error's × (shell spec §2: "a 20 × 20 × that dismisses it").
+  def height(:dismiss), do: 20
 
   @doc "Corner radius for cards, tiles and panels."
   def radius, do: 4
@@ -261,6 +263,8 @@ defmodule TodoMe.GUI.Theme do
         {:accent, :bar},
         {:warning, :bar},
         {:error, :bar},
+        # "n late" and a write error ("! …") on the status bar.
+        {:overdue, :bar},
         {:error, :panel},
         # A card's "n/m" subtasks count when all are done, in any fill.
         {:success, :card},
@@ -289,7 +293,9 @@ defmodule TodoMe.GUI.Theme do
       [
         {:accent, :cursor},
         {:overdue, :card},
-        {:overdue, :card_hover}
+        {:overdue, :card_hover},
+        # The status bar error's × (shell spec §2).
+        {:text_faint, :bar}
       ]
   end
 
