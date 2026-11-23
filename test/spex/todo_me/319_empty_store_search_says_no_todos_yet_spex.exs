@@ -32,6 +32,16 @@ defmodule TodoMe.EmptyStoreSearchSaysNoTodosYetSpex do
         {:ok, context}
       end
 
+      then_ "the status bar's left end is nothing open alone, no count", context do
+        assert AppReset.wait_for_text_matching?(~r/^nothing open$/),
+               "an empty store's status bar does not say nothing open"
+
+        refute AppReset.wait_for_text_matching?(~r/^(no TODOs yet|0 of 0 TODOs)$/, 600),
+               "the status bar repeats the list's No TODOs yet"
+
+        {:ok, context}
+      end
+
       when_ "random:20 is typed into the search bar", context do
         Keyboard.type("/")
         Process.sleep(300)
@@ -51,6 +61,15 @@ defmodule TodoMe.EmptyStoreSearchSaysNoTodosYetSpex do
         # pass before the list redraws: watch for the bad line (QA B-447).
         refute AppReset.wait_for_text?(~s(No TODOs match "random:20"), 1_200),
                "an empty store blamed the search"
+
+        {:ok, context}
+      end
+
+      then_ "the status bar says 0 matching, then nothing open (T-98, shell spec §3)", context do
+        assert AppReset.wait_for_text_matching?(~r/^0 matching "random:20"$/)
+
+        assert AppReset.wait_for_text_matching?(~r/^nothing open$/),
+               "an empty store's status bar does not say nothing open"
 
         {:ok, context}
       end

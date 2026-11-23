@@ -3,7 +3,8 @@ defmodule TodoMe.StatusBarOpenCountsSpex do
   The status bar's left end says how much is open in the whole collection:
   "n open", "n late" (only when there are any) and "n due today" (only when
   there are any), after the view's own "N of M TODOs" (T-98 part 1a; shell
-  spec §2, DESIGN.md "Status bar").
+  spec §2, DESIGN.md "Status bar"). Its right end is today in words, as
+  "Saturday 21 November" (part 1b).
 
   The expected counts are worked out here from the store's snapshot, not
   from the app's code. The gesture is a real press on a late TODO's
@@ -38,6 +39,19 @@ defmodule TodoMe.StatusBarOpenCountsSpex do
         assert expected.late > 0, "the fixture has no late TODO to tick"
         assert_counts_drawn!(expected)
         {:ok, Map.put(context, :before, expected)}
+      end
+
+      then_ "the right end is today in words", context do
+        todos = AppReset.todos()
+        in_words = Calendar.strftime(todos.today, "%A %-d %B")
+
+        expected =
+          if is_binary(todos.time_zone), do: in_words <> " · " <> todos.time_zone, else: in_words
+
+        assert AppReset.wait_for_text_matching?(~r/^#{Regex.escape(expected)}$/),
+               "the status bar does not end #{inspect(expected)}: #{inspect(drawn())}"
+
+        {:ok, context}
       end
 
       when_ "the late TODO's checkbox is pressed", context do
