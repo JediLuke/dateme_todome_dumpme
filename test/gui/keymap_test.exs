@@ -221,6 +221,31 @@ defmodule TodoMe.GUI.KeymapTest do
              ]
     end
 
+    test "after a re-sort of the open TODO, j and k step from its old place (T-161)" do
+      # todo-2 sat between todo-1 and todo-3; a write sorted it to the foot.
+      context =
+        open_pane(%{
+          cursor: "todo-2",
+          selected_uuid: "todo-2",
+          visible: rows(~w(todo-1 todo-3 todo-4 todo-2)),
+          moved_from: {"todo-2", "todo-1", "todo-3"}
+        })
+
+      assert Keymap.translate(press(:key_j), context) == [
+               {TodoStore, :set_cursor, ["todo-3"]},
+               {ViewStore, :open_details, ["todo-3"]}
+             ]
+
+      assert Keymap.translate(press(:key_k), context) == [
+               {TodoStore, :set_cursor, ["todo-1"]},
+               {ViewStore, :open_details, ["todo-1"]}
+             ]
+
+      # Without the record, j steps from the new place: the foot.
+      assert Keymap.translate(press(:key_j), %{context | moved_from: nil}) ==
+               [{TodoStore, :set_cursor, ["todo-2"]}]
+    end
+
     test "a move that lands on the open TODO only sets the cursor" do
       assert Keymap.translate(press(:key_k), open_pane()) ==
                [{TodoStore, :set_cursor, ["todo-1"]}]
