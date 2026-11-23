@@ -170,7 +170,7 @@ defmodule TodoMe.GUI.Components.TodoListPane do
     case write do
       :dropped -> announce_dropped(state)
       {:moved, way, to} -> announce_moved(state, way, to)
-      :in_view -> withdraw_moved(state)
+      :in_view -> moved_in_view(state)
       nil -> :ok
     end
 
@@ -901,6 +901,16 @@ defmodule TodoMe.GUI.Components.TodoListPane do
 
     unless names_open_todo?(state.view, quoted),
       do: ViewStore.show_status("Moved #{quoted} #{way} to row #{index + 1}")
+  end
+
+  # A re-sort that leaves the open TODO's row wholly in view is no move for
+  # `j`/`k` either: they step from where it is drawn, as from any row, and
+  # the old place the store keeps for them (`moved_from`, T-161) is only for
+  # a row that left view (list spec §4, T-168). Before, a one-place move down
+  # made `j` light the row now drawn above it.
+  defp moved_in_view(state) do
+    TodoStore.moved_in_view(state.view.selected_uuid)
+    withdraw_moved(state)
   end
 
   # A re-sort that brings the open TODO's row back into view says nothing
