@@ -20,6 +20,7 @@ defmodule TodoMe.TagChipNoBoxSpex do
   alias TodoMe.TestHelpers.{AppReset, Png, Screenshot}
 
   @card {48, 51, 63}
+  @todo_tags ["#TODO", "TODO", "#todo", "todo"]
   # Inside a list row: right of the checkbox, across the title's and the
   # chip's lines.
   @xs 40..700
@@ -41,8 +42,12 @@ defmodule TodoMe.TagChipNoBoxSpex do
         TodoStore.set_sort(:default)
         assert AppReset.wait_for_todos(&(&1.sort == :default))
 
+        # `#TODO` is on every TODO and never drawn: a row with a chip has
+        # another tag (the fixture's dated rows carry their ISO day).
         [open, hovered | _] =
-          for todo <- AppReset.todos().visible, todo.tags != [], do: todo.title
+          for todo <- AppReset.todos().visible,
+              Enum.reject(todo.tags, &(&1 in @todo_tags)) != [],
+              do: todo.title
 
         {:ok, Map.merge(context, %{open: open, hovered: hovered})}
       end
