@@ -1,6 +1,7 @@
 defmodule TodoMe.GUI.Widgets.TagsRow do
   @moduledoc """
-  Tag chips for a TidBit.
+  Tag chips for a TidBit: each tag's label in `text_muted`, spaced as a
+  chip, with no box behind it (T-172).
 
   `#TODO` is filtered out: it is what makes a TidBit a TODO in the first
   place, so showing it on every row would be noise. Chips are clipped to the
@@ -126,12 +127,12 @@ defmodule TodoMe.GUI.Widgets.TagsRow do
     end
   end
 
-  defp chip(graph, label, x, y, width, font_size) do
+  # The chip keeps its place and width but draws no box (T-172, designer
+  # 20261124-043201): a `card` fill was the resting row's own, so it showed
+  # only under the pointer and on the open row. T-104 turns these into
+  # `#tag` text in the row's meta.
+  defp chip(graph, label, x, y, _width, font_size) do
     graph
-    |> rrect({width, font_size + 6, 3},
-      fill: Theme.color(:surface_raised),
-      translate: {x, y}
-    )
     |> text(label,
       font: Theme.font_name(),
       font_size: font_size,
