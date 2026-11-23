@@ -879,7 +879,9 @@ defmodule TodoMe.TestHelpers.AppReset do
   end
 
   # The status bar's old key hints (T-98 removed them; help says the keys).
-  @key_hint ~r{j/k move|h/l column|<> status|space done|space reopen|enter open|enter/esc back|ctrl\+s save|ctrl\+enter create|tab choose|enter add|e edit|esc close|esc cancel|esc keep|esc clear|esc back|c back to list|n new}
+  # Anchored at the start, as the bar drew them, so the editor's own "ctrl+s
+  # saves, esc cancels" and a title like "Shave edit…" never count.
+  @key_hint ~r{^(j/k move|c back to list|tab choose|ctrl\+enter create|esc cancel$|enter/esc back|ctrl\+s save\s|enter add\s|enter move under first|enter blocked by first|e edit\s)}
 
   @doc """
   Every drawn string that reads as one of the status bar's old key hints
