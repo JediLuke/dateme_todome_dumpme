@@ -9,7 +9,8 @@ defmodule TodoMe.TagChipNoBoxSpex do
   open row (`selected`). So on a hovered tagged row and on the open tagged
   row, no block of `card` pixels may remain. Glyph edges cannot pass for
   one: `card` is darker in every channel than both fills, and the tag's
-  `text_muted` only blends lighter.
+  `text_muted` only blends lighter. Only a block counts (six lines or more,
+  each with 20 `card` pixels or more), so a one-pixel edge line is not a box.
 
   Night values (the test build runs at night): `card` {48, 51, 63}.
   """
@@ -26,6 +27,8 @@ defmodule TodoMe.TagChipNoBoxSpex do
   @xs 40..700
   # A chip is about 100 x 20 px; a stray handful of pixels is not a box.
   @box_pixels 200
+  @line_pixels 20
+  @box_lines 6
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -77,15 +80,25 @@ defmodule TodoMe.TagChipNoBoxSpex do
     end
   end
 
+  # The `card` pixels that stand in a block: lines holding at least
+  # @line_pixels of them, in runs of at least @box_lines lines. A box is
+  # many lines tall; a row's one-pixel edge or a glyph's rim is one line
+  # (the gate at 05:39 counted exactly one 661-px line on a hovered row whose
+  # chip had no box).
   defp card_pixels({width, _height, channels, pixels}, title) do
     y = round(AppReset.row_y!(title))
     {tr, tg, tb} = @card
 
-    for y <- (y - 8)..(y + 28), x <- @xs, reduce: 0 do
-      n ->
+    for y <- (y - 8)..(y + 28) do
+      Enum.count(@xs, fn x ->
         offset = (y * width + x) * channels
         <<_skip::binary-size(^offset), r, g, b, _rest::binary>> = pixels
-        if abs(r - tr) < 3 and abs(g - tg) < 3 and abs(b - tb) < 3, do: n + 1, else: n
+        abs(r - tr) < 3 and abs(g - tg) < 3 and abs(b - tb) < 3
+      end)
     end
+    |> Enum.chunk_by(&(&1 >= @line_pixels))
+    |> Enum.filter(&(length(&1) >= @box_lines and hd(&1) >= @line_pixels))
+    |> List.flatten()
+    |> Enum.sum()
   end
 end
