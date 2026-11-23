@@ -177,7 +177,7 @@ defmodule TodoMe.GUI.Theme do
     # titles, values
     text: {{232, 233, 239}, {31, 33, 41}},
     # dates, labels, inactive tabs
-    text_muted: {{163, 166, 181}, {91, 95, 110}},
+    text_muted: {{170, 173, 188}, {91, 95, 110}},
     # counts, closed titles, "+ add" affordances
     text_faint: {{138, 142, 158}, {125, 129, 145}},
     # text on accent, and on overdue (a danger button)
