@@ -98,6 +98,15 @@ defmodule TodoMe.MainMenuTimeZoneSpex do
         assert AppReset.wait_for_no_text?("Europe/London"), "the pick left the zone list open"
         {:ok, context}
       end
+
+      then_ "the status bar ends with the zone after the date (T-98, shell spec §7 item 4)",
+            context do
+        assert AppReset.wait_for_text_matching?(~r/^\w+ \d+ \w+ · #{@last_zone}$/),
+               "the status bar does not end \" · #{@last_zone}\": " <>
+                 inspect(ScenicMcp.Query.rendered_text_list())
+
+        {:ok, context}
+      end
     end
 
     scenario "at 1680 a pick shows in the row, and Esc shuts the menu with its list" do

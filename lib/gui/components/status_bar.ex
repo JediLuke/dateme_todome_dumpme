@@ -1,7 +1,9 @@
 defmodule TodoMe.GUI.Components.StatusBar do
   @moduledoc """
   The bottom line: how many TODOs are showing and how many are open, late and
-  due today (T-98), the current key hints, and any transient message.
+  due today (T-98); on the right the date in words and the zone when it is
+  not the system clock (T-98), and left of it the key hints or any transient
+  message.
 
   It exists mostly so that two things stop being invisible. `last_error` was
   published by the store and rendered nowhere, so a failed write looked
@@ -16,7 +18,7 @@ defmodule TodoMe.GUI.Components.StatusBar do
   use Scenic.Component
 
   alias Scenic.Graph
-  alias TodoMe.Core.Query
+  alias TodoMe.Core.{Clock, Query}
   alias TodoMe.GUI.Theme
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
 
@@ -94,14 +96,45 @@ defmodule TodoMe.GUI.Components.StatusBar do
     )
     |> Scenic.Primitives.line({{0, 0}, {frame.size.width, 0}}, stroke: {1, Theme.color(:border)})
     |> draw_left(left_items(todos, frame), pad, baseline)
+    |> draw_date(todos, frame, baseline)
     |> message_or_hints(todos, view, frame, baseline)
+  end
+
+  # The right end: today in words, then the zone when it is not the system
+  # clock, so a picked zone shows where it lands (shell spec §2, §7 item 4).
+  # `today` is the store's, which turns at midnight (its day check), so the
+  # bar does too.
+  defp draw_date(graph, todos, frame, baseline) do
+    Scenic.Primitives.text(graph, date_text(todos),
+      font: Theme.font_name(),
+      font_size: Theme.font_size(:small),
+      fill: Theme.color(:text_muted),
+      text_align: :right,
+      translate: {frame.size.width - Theme.space(:md), baseline}
+    )
+  end
+
+  defp date_text(todos) do
+    today = Map.get(todos, :today) || Clock.today()
+    in_words = Calendar.strftime(today, "%A %-d %B")
+
+    case Map.get(todos, :time_zone, :system) do
+      zone when is_binary(zone) -> in_words <> " · " <> Clock.label(zone)
+      _system -> in_words
+    end
+  end
+
+  defp date_width(todos) do
+    size = Theme.font_size(:small)
+    %{metrics: metrics} = Theme.font(size)
+    FontMetrics.width(date_text(todos), size, metrics)
   end
 
   # The left end, `status_gap` apart: the view's count (until area 3's list
   # line takes it), then what is open in the whole collection (T-98): "n
   # open", "n late" in `overdue` and "n due today", the last two only when
-  # there are any, or "nothing open". An empty memex already says "no TODOs
-  # yet", so it says nothing more.
+  # there are any, or "nothing open", which is also all an empty memex says:
+  # the list's body already reads "No TODOs yet" (shell spec §3).
   defp draw_left(graph, items, x, baseline) do
     size = Theme.font_size(:small)
     %{metrics: metrics} = Theme.font(size)
@@ -123,10 +156,11 @@ defmodule TodoMe.GUI.Components.StatusBar do
   end
 
   defp left_items(%{all: all} = todos, frame) do
-    [{count_label(todos, frame), :text_muted} | open_counts(all)]
+    case count_label(todos, frame) do
+      nil -> open_counts(all)
+      label -> [{label, :text_muted} | open_counts(all)]
+    end
   end
-
-  defp open_counts([]), do: []
 
   defp open_counts(all) do
     case Query.counts(all) do
@@ -159,7 +193,15 @@ defmodule TodoMe.GUI.Components.StatusBar do
        when is_binary(error) do
     if newer_than_error?(view, todos),
       do: message_or_hints(graph, %{todos | last_error: nil}, view, frame, baseline),
-      else: centred(graph, fit("! " <> error, frame, todos), Theme.color(:error), frame, baseline)
+      else:
+        centred(
+          graph,
+          fit("! " <> error, frame, todos),
+          Theme.color(:error),
+          frame,
+          todos,
+          baseline
+        )
   end
 
   defp message_or_hints(
@@ -169,7 +211,7 @@ defmodule TodoMe.GUI.Components.StatusBar do
          frame,
          baseline
        ) do
-    centred(graph, fit(text, frame, todos), severity_color(severity), frame, baseline)
+    centred(graph, fit(text, frame, todos), severity_color(severity), frame, todos, baseline)
   end
 
   defp message_or_hints(graph, todos, view, frame, baseline) do
@@ -178,7 +220,7 @@ defmodule TodoMe.GUI.Components.StatusBar do
       font_size: Theme.font_size(:small),
       fill: Theme.color(:text_muted),
       text_align: :right,
-      translate: {frame.size.width - Theme.space(:md), baseline}
+      translate: {right_of_message(frame, todos), baseline}
     )
   end
 
@@ -188,23 +230,30 @@ defmodule TodoMe.GUI.Components.StatusBar do
 
   defp newer_than_error?(_view, _todos), do: false
 
-  defp centred(graph, text, fill, frame, baseline) do
+  defp centred(graph, text, fill, frame, todos, baseline) do
     Scenic.Primitives.text(graph, text,
       font: Theme.font_name(),
       font_size: Theme.font_size(:small),
       fill: fill,
       text_align: :right,
-      translate: {frame.size.width - Theme.space(:md), baseline}
+      translate: {right_of_message(frame, todos), baseline}
     )
   end
 
-  # The right-hand text gets what the count leaves it, shortened with "…"
-  # rather than run back over the count (QA B-104: a long title's "Created"
-  # message overprinted it in an 800px window).
+  defp right_of_message(frame, todos),
+    do: frame.size.width - Theme.space(:md) - date_width(todos) - Theme.space(:status_gap)
+
+  # The text left of the date gets what the left end and the date leave it,
+  # shortened with "…" rather than run back over the count (QA B-104: a long
+  # title's "Created" message overprinted it in an 800px window) or under the
+  # date (shell spec §2).
   defp fit(text, frame, todos) do
     size = Theme.font_size(:small)
     %{metrics: metrics} = Theme.font(size)
-    room = frame.size.width - Theme.space(:md) * 3 - left_width(todos, frame)
+
+    room =
+      frame.size.width - Theme.space(:md) * 3 - left_width(todos, frame) -
+        Theme.space(:status_gap) - date_width(todos)
 
     # `shorten/5` keeps room for its "…" even when the text would fit whole,
     # so a line exactly as wide as its room lost its last letter (QA B-384).
@@ -275,7 +324,7 @@ defmodule TodoMe.GUI.Components.StatusBar do
         quoted("#{count} matching ", query, frame.size.width / 2 - Theme.space(:md))
 
       all == [] ->
-        "no TODOs yet"
+        nil
 
       true ->
         "#{count} of #{length(all)} TODOs"
