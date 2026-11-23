@@ -290,19 +290,80 @@ defmodule TodoMe.GUI.Components.StatusBar do
     # `shorten/5` keeps room for its "…" even when the text would fit whole,
     # so a line exactly as wide as its room lost its last letter (QA B-384).
     fits? = FontMetrics.width(text, size, metrics) <= room
+    # Titles squeezed into the whole room first: a line they make fit needs
+    # no end cut, so it keeps no room for a "…" it doesn't draw and sits
+    # `status_gap` after the counts (shell spec §2 item 3; T-158).
+    whole = if room > 0 and not fits?, do: squeeze_message(text, room, size, metrics)
 
     squeezed =
       if room > 0 and not fits?,
-        do: squeeze_titles(text, room - FontMetrics.width("…", size, metrics), size, metrics),
+        do: squeeze_message(text, room - FontMetrics.width("…", size, metrics), size, metrics),
         else: text
 
-    case room > 0 and not fits? and
-           FontMetrics.shorten(squeezed, room, size, metrics, terminator: "…") do
-      false when fits? -> text
-      ^text -> text
-      shortened when is_binary(shortened) -> close_gap(shortened)
-      _no_room -> ""
+    if is_binary(whole) and FontMetrics.width(whole, size, metrics) <= room do
+      whole
+    else
+      case room > 0 and not fits? and
+             FontMetrics.shorten(squeezed, room, size, metrics, terminator: "…") do
+        false when fits? -> text
+        ^text -> text
+        shortened when is_binary(shortened) -> close_gap(shortened)
+        _no_room -> ""
+      end
     end
+  end
+
+  # A message that ends in a reason after its last quoted title (`Created
+  # "…": hidden by the search`) keeps the reason, its only news: once its
+  # titles are at their floor they go on down, longest first, to `"…"`
+  # alone before the end is cut (shell spec §2 item 3, §7 item 6 "Reason
+  # kept"; QA's plan feedback on T-157). `Moved "…" under "…"` has no reason
+  # and keeps B-298's order: titles to 16, then the end.
+  defp squeeze_message(text, room, size, metrics) do
+    floored = squeeze_titles(text, room, size, metrics)
+
+    if reason?(text),
+      do: squeeze_titles_to_ellipsis(floored, room, size, metrics),
+      else: floored
+  end
+
+  defp reason?(text) do
+    case String.split(text, "\"") do
+      [_no_quotes] -> false
+      parts -> String.match?(List.last(parts), ~r/\p{L}/u)
+    end
+  end
+
+  defp squeeze_titles_to_ellipsis(text, room, size, metrics) do
+    excess = FontMetrics.width(text, size, metrics) - room
+
+    longest =
+      ~r/"([^"]+)"/u
+      |> Regex.scan(text, capture: :all_but_first)
+      |> List.flatten()
+      |> Enum.reject(&(&1 == "…"))
+      |> Enum.max_by(&String.length/1, fn -> nil end)
+
+    if excess > 0 and is_binary(longest) do
+      target = FontMetrics.width(longest, size, metrics) - excess
+      short = shortest_cut(longest, target, size, metrics)
+
+      text
+      |> String.replace(~s("#{longest}"), ~s("#{short}"), global: false)
+      |> squeeze_titles_to_ellipsis(room, size, metrics)
+    else
+      text
+    end
+  end
+
+  # The longest start of `title` that, with its "…", is no wider than
+  # `target`; `"…"` alone when none is.
+  defp shortest_cut(title, target, size, metrics) do
+    base = String.replace(title, ~r/…$/u, "")
+
+    (String.length(base) - 1)..1//-1
+    |> Enum.map(&close_gap(String.slice(base, 0, &1) <> "…"))
+    |> Enum.find("…", &(FontMetrics.width(&1, size, metrics) <= target))
   end
 
   # A line too long for the room shortens its longest quoted title first,

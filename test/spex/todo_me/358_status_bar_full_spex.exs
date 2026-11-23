@@ -12,6 +12,12 @@ defmodule TodoMe.StatusBarFullSpex do
   Create; the zone and the due-today TODO are setup through the store.
   What is checked is that every item the bar draws fits the window, 16 px
   apart, worked out from the drawn text alone.
+
+  At 930 a long title's "Created" message keeps its reason whole: its title
+  goes down to `"…"` before "hidden by the search" is cut, and the cut
+  message sits 16 to 24 px after the counts (shell spec §2 item 3, §7 item
+  6 "Reason kept"; T-158, from QA's plan feedback on T-157, where it read
+  `Created "Ring the plumbe…": hidden…`).
   """
   use SexySpex
 
@@ -26,6 +32,8 @@ defmodule TodoMe.StatusBarFullSpex do
   @pad 12
   @gap 16
   @width 960
+  @narrow 930
+  @long_title "Ring the plumber about the upstairs bathroom leak before the weekend comes"
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -105,6 +113,49 @@ defmodule TodoMe.StatusBarFullSpex do
         {:ok, context}
       end
     end
+
+    scenario "Reason kept at 930: a 75-character title's Created message ends whole" do
+      given_ "930 wide, a picked zone, a TODO due today and the long search", context do
+        ViewportResizer.resize(@narrow, 640)
+        Process.sleep(500)
+        assert AppReset.wait_for_todos(&(&1.time_zone == @zone)), "the zone is not set"
+        assert AppReset.wait_for_text_matching?(~r/^\d+ due today$/), "nothing is due today"
+        assert AppReset.wait_for_todos(&(&1.search == @query)), "the search is not on"
+        {:ok, context}
+      end
+
+      when_ "a TODO with a 75-character title is created through New TODO", context do
+        AppReset.press_element!(:new_todo)
+        assert AppReset.wait_for_view(&(&1.dialog == :new_todo)), "the button opened no dialog"
+        assert AppReset.wait_for_on_screen?([:cancel_todo, :create_todo]), "no dialog on screen"
+        Process.sleep(400)
+        AppReset.focus_field!(:title_field)
+        Keyboard.type(@long_title)
+        Process.sleep(300)
+        Keyboard.chord(:key_enter, [:ctrl])
+
+        assert AppReset.wait_for_todos(&Enum.any?(&1.all, fn t -> t.title == @long_title end)),
+               "Create stored nothing"
+
+        {:ok, context}
+      end
+
+      then_ "the message ends in the whole reason, its title cut instead", context do
+        assert AppReset.wait_for_text_matching?(~r/^Created "R/), "no Created message drawn"
+        message = drawn_starting("Created \"R")
+        assert String.ends_with?(message, "\": hidden by the search"), "message: #{message}"
+        assert String.contains?(message, "…"), "the title was not cut: #{message}"
+        label = drawn_starting("0 matching \"")
+        items = [label | counts()] ++ [message, date()]
+        assert_fits!(items, @narrow)
+
+        # Right-aligned against the date, so the room it leaves over is the
+        # extra on its left gap: no more than 8 px past the 16.
+        slack = @narrow - needed(items)
+        assert slack <= 8.5, "the message starts #{round(16 + slack)} px after the counts"
+        {:ok, context}
+      end
+    end
   end
 
   defp drawn, do: ScenicMcp.Query.rendered_text_list()
@@ -131,10 +182,13 @@ defmodule TodoMe.StatusBarFullSpex do
   # The bar draws its items left to right from `pad`, the date right-aligned
   # at `W − pad`, each `gap` apart: they overprint exactly when their widths
   # and gaps add up to more than the window.
-  defp assert_fits!(items) do
-    total = Enum.sum(Enum.map(items, &text_width/1)) + @gap * (length(items) - 1) + 2 * @pad
+  defp assert_fits!(items, width \\ @width) do
+    total = needed(items)
 
-    assert total <= @width + 0.5,
-           "the status bar needs #{round(total)} px in #{@width}: #{inspect(items)}"
+    assert total <= width + 0.5,
+           "the status bar needs #{round(total)} px in #{width}: #{inspect(items)}"
   end
+
+  defp needed(items),
+    do: Enum.sum(Enum.map(items, &text_width/1)) + @gap * (length(items) - 1) + 2 * @pad
 end

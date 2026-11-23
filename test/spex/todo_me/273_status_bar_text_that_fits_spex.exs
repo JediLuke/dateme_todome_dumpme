@@ -136,9 +136,10 @@ defmodule TodoMe.StatusBarTextThatFitsSpex do
         delete_as!("Water the plants", probe(300))
         cut = wait_for_quoted(@deleted, &String.ends_with?(&1, "…"))
         assert cut, "the message never named the long title cut: #{inspect(quoted(@deleted))}"
-        # The message is squeezed to leave room for one "…": a title one
-        # glyph longer than the cut makes the line exactly its room.
-        {:ok, Map.put(context, :room, String.length(cut) + 1)}
+        # The title is squeezed into the whole room (T-158), "…" and all, so
+        # a title as many glyphs long as the cut makes the line exactly its
+        # room.
+        {:ok, Map.put(context, :room, String.length(cut))}
       end
 
       when_ "another TODO, renamed to exactly that many glyphs, is deleted", context do
