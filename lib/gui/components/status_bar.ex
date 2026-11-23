@@ -456,10 +456,11 @@ defmodule TodoMe.GUI.Components.StatusBar do
   # quote does not (QA F-004). Only the room decides a cut, with "…" inside
   # the quotes: when the bar is full the query gives way before the message,
   # which is drawn nowhere else, and never below its first six characters,
-  # `N matching "plumb…"`, unless those would cost the message its end; then
-  # `"…"` alone (shell spec §2 "When the bar is full"; QA F-043, T-157,
-  # T-165).
-  defp count_label(%{match_count: count, all: all, search: search} = todos, view, frame) do
+  # `N matching "plumb…"`, unless those would cost the message its end and
+  # `"…"` alone would save it; then `"…"` (shell spec §2 "When the bar is
+  # full"; QA F-043, T-157, T-165, T-167). Public for its unit tests only.
+  @doc false
+  def count_label(%{match_count: count, all: all, search: search} = todos, view, frame) do
     query = String.trim(search)
 
     cond do
@@ -467,6 +468,7 @@ defmodule TodoMe.GUI.Components.StatusBar do
         prefix = "#{count} matching "
         natural = prefix <> "\"" <> query <> "\""
         floor = prefix <> "\"" <> floor_query(query) <> "\""
+        dropped = prefix <> "\"…\""
         message = message_text(todos, view)
         # What the message has beside a label of the given width.
         beside = fn label_w -> shared_room(todos, frame) - label_w - message_reserve(message) end
@@ -481,7 +483,8 @@ defmodule TodoMe.GUI.Components.StatusBar do
           width(natural) <= target -> natural
           width(floor) < target -> quoted(prefix, query, target)
           keeps_end?(message, beside.(width(floor) + Theme.space(:status_gap))) -> floor
-          true -> prefix <> "\"…\""
+          keeps_end?(message, beside.(width(dropped) + Theme.space(:status_gap))) -> dropped
+          true -> floor
         end
 
       all == [] ->
@@ -500,7 +503,10 @@ defmodule TodoMe.GUI.Components.StatusBar do
   # without (B-298). When the query's five characters would cost it that
   # end, the query drops in one step to `"…"`: the message's reason is its
   # only news, and a sliver of query (`"a v…"`) says nothing (shell spec §2
-  # item 2, T-165's ruling). A query of six or fewer is not exempt.
+  # item 2, T-165's ruling). A query of six or fewer is not exempt, but the
+  # drop must free the room the end lacks: when the end is lost beside `"…"`
+  # too, or a one-character query is as wide as `"…"`, the floor stays and
+  # the message is cut as `fit/4` cuts it (T-167).
   defp keeps_end?(nil, _room), do: true
   defp keeps_end?(message, room), do: width(message_floor(message)) <= room
 
