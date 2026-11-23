@@ -14,6 +14,57 @@ defmodule TodoMe.TestHelpers.Png do
 
   def decode!(path), do: decode_binary!(File.read!(path))
 
+  @doc """
+  The horizontal bands of a decoded image filled with `colour`, as
+  `{first_y, last_y}` pairs, top to bottom.
+
+  A line of `y_range` counts when more than half the sample columns `xs`
+  are within `tolerance` of `colour` on every channel; a band is a run of at
+  least `min_lines` such lines. Both rules are there to keep edges out: a
+  glyph's anti-aliased edge matches a lone sample (QA B-177), and a card's
+  one-pixel outline can blend to a fill's colour across a whole line (at
+  night `line` over `card` comes within 1 of `card_hover`).
+  """
+  def fill_bands({width, _height, channels, pixels}, {tr, tg, tb}, xs, y_range, opts \\ []) do
+    tolerance = Keyword.get(opts, :tolerance, 6)
+    min_lines = Keyword.get(opts, :min_lines, 6)
+    xs = Enum.to_list(xs)
+
+    y_range
+    |> Enum.filter(fn y ->
+      hits =
+        Enum.count(xs, fn x ->
+          {r, g, b} = rgb(pixels, width, channels, x, y)
+          abs(r - tr) < tolerance and abs(g - tg) < tolerance and abs(b - tb) < tolerance
+        end)
+
+      hits * 2 > length(xs)
+    end)
+    |> Enum.chunk_while(
+      [],
+      fn
+        y, [] -> {:cont, [y]}
+        y, [last | _] = run when y == last + 1 -> {:cont, [y | run]}
+        y, run -> {:cont, run, [y]}
+      end,
+      fn
+        [] -> {:cont, []}
+        run -> {:cont, run, []}
+      end
+    )
+    |> Enum.filter(&(length(&1) >= min_lines))
+    |> Enum.map(&{List.last(&1), hd(&1)})
+  end
+
+  @doc "The `{r, g, b}` of a decoded image's pixel at `{x, y}`."
+  def pixel({width, _height, channels, pixels}, x, y), do: rgb(pixels, width, channels, x, y)
+
+  defp rgb(pixels, width, channels, x, y) do
+    offset = (y * width + x) * channels
+    <<_skip::binary-size(^offset), r, g, b, _rest::binary>> = pixels
+    {r, g, b}
+  end
+
   @doc "Decodes PNG bytes already in hand (`Screenshot.capture!/2`'s)."
   def decode_binary!(data) do
     <<0x89, "PNG\r\n", 0x1A, "\n", rest::binary>> = data

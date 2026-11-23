@@ -406,7 +406,7 @@ defmodule TodoMe.TagsSpex do
         chip_x = trunc(bx + 24 + 178)
         w = trunc(chip_width!("a fairly long label typed here"))
 
-        # The panel is {45, 48, 55}; the label text is near-white.
+        # The panel is {38, 40, 51} at night; the label text is near-white.
         refute eventually(
                  fn ->
                    {:ok, shot} = screenshot("/tmp/spex27_long_chip.png")
@@ -610,9 +610,9 @@ defmodule TodoMe.TagsSpex do
 
   defp screenshot(path), do: TodoMe.TestHelpers.Screenshot.take!(path)
 
-  # The chip body: `surface_raised` {55, 58, 70} somewhere in the chips row.
+  # The chip body: `surface_raised` ({48, 51, 63} at night) somewhere in the chips row.
   defp chip_pixels?(path, x0, y) do
-    any_colour?(path, {55, 58, 70}, trunc(x0)..trunc(x0 + 120), (trunc(y) - 4)..(trunc(y) + 4))
+    any_colour?(path, {48, 51, 63}, trunc(x0)..trunc(x0 + 120), (trunc(y) - 4)..(trunc(y) + 4))
   end
 
   # The label band's accent border under the field. A one-pixel stroke lands

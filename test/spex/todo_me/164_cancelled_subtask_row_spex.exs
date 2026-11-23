@@ -19,8 +19,8 @@ defmodule TodoMe.CancelledSubtaskRowSpex do
   @cancelled "drop the cobalt crate"
 
   # `Theme.status_color/1`: the box fills a 14 px square (QA B-259).
-  @done_green {122, 178, 130}
-  @cancelled_grey {96, 99, 115}
+  @done_green {127, 185, 138}
+  @cancelled_grey {106, 110, 126}
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)

@@ -148,7 +148,7 @@ defmodule TodoMe.MainMenuGreyRowAndScrimSpex do
 
   # More than half the sample columns on the row's upper and lower bands
   # (clear of the label's glyphs) match `Theme.color(:card_hover)`
-  # {84, 87, 112}, as spex 202 reads a card's hover.
+  # {54, 58, 71} (night), as spex 202 reads a card's hover.
   defp lit?(path, {left, top, width, height}) do
     {png_width, _height, channels, pixels} = TodoMe.TestHelpers.Png.decode!(path)
     xs = Enum.to_list(round(left + 6)..round(left + width - 6)//12)
@@ -157,7 +157,7 @@ defmodule TodoMe.MainMenuGreyRowAndScrimSpex do
       Enum.count(xs, fn x ->
         offset = (y * png_width + x) * channels
         <<_skip::binary-size(^offset), r, g, b, _rest::binary>> = pixels
-        abs(r - 84) < 6 and abs(g - 87) < 6 and abs(b - 112) < 6
+        abs(r - 54) < 6 and abs(g - 58) < 6 and abs(b - 71) < 6
       end) > div(length(xs), 2)
     end)
   end

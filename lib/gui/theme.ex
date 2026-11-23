@@ -86,90 +86,69 @@ defmodule TodoMe.GUI.Theme do
   `:success`, `:error`. `:panel` and `:scrim` belong to modals, `:slate` is
   quillex's editor blue for content emphasis.
   """
-  # The window background, behind every layer.
-  def color(:chrome), do: {35, 37, 47}
+  # Today's names, answered from the current mode's DESIGN.md token (T-53
+  # part 2; DESIGN.md "Today's `Theme` names, mapped"). Merged names give
+  # the same value.
 
-  # Tools and status bars — one step up from the chrome.
-  def color(:bar), do: {45, 45, 50}
+  # The window background and the tools and status bars: one chrome colour.
+  def color(:chrome), do: token(:chrome)
+  def color(:bar), do: token(:chrome)
 
-  # Panes and Kanban columns.
-  def color(:surface), do: {48, 51, 62}
+  # Panes, Kanban columns and dialog panels: the page.
+  def color(:surface), do: token(:surface)
+  def color(:panel), do: token(:surface)
 
-  # A Kanban column header.
-  def color(:surface_raised), do: {55, 58, 70}
+  # A Kanban column header, a chip, a TODO card at rest.
+  def color(:surface_raised), do: token(:card)
+  def color(:card), do: token(:card)
 
-  # Dialog panels (matches ScenicWidgets.ModalShell's own panel).
-  def color(:panel), do: {45, 48, 55}
+  # The card under the mouse, and the keyboard cursor row: the cursor is the
+  # hover fill plus its accent bar (`TodoCard.accent_color/2`), so the two
+  # differ by more than colour when both show.
+  def color(:card_hover), do: token(:card_hover)
+  def color(:cursor), do: token(:card_hover)
+
+  # The open (details) TODO: a quiet fill's colour, not a saturated blue.
+  def color(:selected), do: token(:selected)
 
   # The dim behind a modal.
-  def color(:scrim), do: {0, 0, 0, 160}
+  def color(:scrim), do: token(:scrim)
 
-  # A TODO card at rest.
-  def color(:card), do: {72, 74, 96}
-
-  # The card under the mouse.
-  def color(:card_hover), do: {84, 87, 112}
-
-  # The keyboard cursor row.
-  def color(:cursor), do: {60, 80, 120}
-
-  # The open (details) TODO's outline.
-  def color(:selected), do: {0, 150, 255}
-
-  # The focus ring / active bar accent.
-  def color(:accent), do: {100, 160, 220}
-
-  # Content emphasis — quillex's editor slate.
-  def color(:slate), do: :medium_slate_blue
+  # One blue: focus, a description's links, content emphasis.
+  def color(:accent), do: token(:accent)
+  def color(:link), do: token(:accent)
+  def color(:slate), do: token(:accent)
 
   # ── text ──────────────────────────────────────────────────────────────────
 
-  def color(:text), do: {235, 236, 242}
-  def color(:text_muted), do: {150, 152, 165}
-  # A disabled menu row's label and key (DESIGN.md `text_faint`, Night
-  # `#8a8e9e`; T-97). T-53 brings the rest of that palette.
-  def color(:text_faint), do: {138, 142, 158}
-  def color(:text_inverse), do: {24, 25, 32}
-  def color(:border), do: {66, 69, 84}
-
-  # A link in a description (QA B-075): brighter than the accent, so it
-  # reads as clickable text rather than as focus.
-  def color(:link), do: {120, 180, 255}
+  def color(:text), do: token(:text)
+  def color(:text_muted), do: token(:text_muted)
+  def color(:text_faint), do: token(:text_faint)
+  def color(:text_inverse), do: token(:text_inverse)
+  def color(:border), do: token(:line)
 
   # ── semantics ─────────────────────────────────────────────────────────────
 
-  # Overdue: warm, but not an alarm.
-  def color(:overdue), do: {214, 106, 106}
-  def color(:warning), do: {214, 166, 106}
-  def color(:success), do: {122, 178, 130}
-  def color(:error), do: {224, 118, 118}
+  # Red means late. `error` is its value under its own name: a field's
+  # validation message and a failed write, never decoration.
+  def color(:overdue), do: token(:overdue)
+  def color(:error), do: token(:overdue)
+  # Wherever these are used they mean waiting / done.
+  def color(:warning), do: token(:st_blocked)
+  def color(:success), do: token(:st_done)
 
   @doc """
-  Status colours, `nil` being untriaged.
+  Status colours, `nil` (and anything unknown) being untriaged.
 
   Done and cancelled recede rather than advance: a finished TODO should not be
   the brightest thing on the board.
   """
-  def status_color(nil), do: {120, 124, 145}
-  def status_color("in_progress"), do: {100, 160, 220}
-  def status_color("blocked"), do: {214, 140, 106}
-  def status_color("done"), do: {122, 178, 130}
-  def status_color("cancelled"), do: {96, 99, 115}
-  def status_color(_unknown), do: {120, 124, 145}
-
-  @doc """
-  Priority colours across the Fibonacci ladder.
-
-  Three bands rather than a continuous ramp: the eye cannot rank ten shades,
-  and the number is on the badge for anyone who needs the exact value.
-  """
-  def priority_color(nil), do: {110, 113, 132}
-  def priority_color(priority) when is_integer(priority) and priority <= 2, do: {214, 106, 106}
-  def priority_color(priority) when is_integer(priority) and priority <= 8, do: {214, 166, 106}
-  def priority_color(priority) when is_integer(priority), do: {120, 150, 190}
-
-  @doc "Foreground for text drawn on a status or priority chip."
-  def chip_text_color, do: {24, 25, 32}
+  def status_color(nil), do: token(:st_untriaged)
+  def status_color("in_progress"), do: token(:st_in_progress)
+  def status_color("blocked"), do: token(:st_blocked)
+  def status_color("done"), do: token(:st_done)
+  def status_color("cancelled"), do: token(:st_cancelled)
+  def status_color(_unknown), do: token(:st_untriaged)
 
   # ── the two modes (T-53; design/DESIGN.md "Tokens") ──────────────────────
   #
@@ -302,15 +281,26 @@ defmodule TodoMe.GUI.Theme do
   This is a declaration, for `test/architecture/design_discipline_test.exs`
   to hold every pair at WCAG's 4.5:1. A component that puts a text token on
   a surface not listed here should add the pair. A token is a `color/1` name,
-  `{:status, status}`, `{:priority, priority}` or `:chip_text`.
+  or `{:status, status}`.
   """
   def text_pairs do
     # Body text and muted text go on every surface. A card is filled with
-    # `:cursor` or `:card_hover` instead of `:card` when it is the cursor's
-    # or the pointer's (`TodoCard.surface_fill/2`), and keeps all its text.
+    # `:selected`, `:cursor` or `:card_hover` instead of `:card` when it is
+    # the open TODO, the cursor's or the pointer's (`TodoCard.surface_fill/3`),
+    # and keeps all its text.
     for(
       fg <- [:text, :text_muted],
-      bg <- [:chrome, :bar, :surface, :surface_raised, :panel, :card, :card_hover, :cursor],
+      bg <- [
+        :chrome,
+        :bar,
+        :surface,
+        :surface_raised,
+        :panel,
+        :card,
+        :card_hover,
+        :cursor,
+        :selected
+      ],
       do: {fg, bg}
     ) ++
       [
@@ -347,9 +337,15 @@ defmodule TodoMe.GUI.Theme do
         {:success, :cursor},
         # A primary and a danger button's label.
         {:text_inverse, :accent},
-        {:text_inverse, :error}
-      ] ++
-      for(p <- [nil, 1, 5, 13], do: {:chip_text, {:priority, p}})
+        {:text_inverse, :error},
+        # The open row becomes a `selected` fill (DESIGN.md "Tokens"): the
+        # dates and counts drawn in a hue must read on it too (designer,
+        # T-53, 2026-11-20). Waiting's hue is never text there (4.42 at night).
+        {:overdue, :selected},
+        {:accent, :selected},
+        {:success, :selected},
+        {:warning, :card_hover}
+      ]
   end
 
   @doc """
@@ -357,18 +353,21 @@ defmodule TodoMe.GUI.Theme do
   4.5, on the surfaces they are drawn on. The status hues: a card's stripe in
   its three fills, the board's column bar on its header (`:surface_raised`).
   A card's left bar takes two more hues (`TodoCard.accent_color/2`): the
-  cursor's accent on the cursor fill, and overdue on the card's other two.
+  cursor's accent on the cursor fill and on the open TODO's, and overdue on
+  the card's other fills.
   """
   def mark_pairs do
     for(
       s <- [nil, "in_progress", "blocked", "done", "cancelled"],
-      bg <- [:surface, :surface_raised, :card, :card_hover, :cursor],
+      bg <- [:surface, :surface_raised, :card, :card_hover, :cursor, :selected],
       do: {{:status, s}, bg}
     ) ++
       [
         {:accent, :cursor},
+        {:accent, :selected},
         {:overdue, :card},
         {:overdue, :card_hover},
+        {:overdue, :selected},
         # The status bar error's × (shell spec §2).
         {:text_faint, :bar}
       ]
@@ -376,7 +375,5 @@ defmodule TodoMe.GUI.Theme do
 
   @doc "The colour behind a token named in `text_pairs/0` or `mark_pairs/0`."
   def pair_color({:status, status}), do: status_color(status)
-  def pair_color({:priority, priority}), do: priority_color(priority)
-  def pair_color(:chip_text), do: chip_text_color()
   def pair_color(name) when is_atom(name), do: color(name)
 end

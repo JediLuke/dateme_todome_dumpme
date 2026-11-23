@@ -13,7 +13,7 @@ defmodule TodoMe.BoardCardHoverSpex do
 
   alias ScenicMcp.Probes
   alias TodoMe.RadixCache.TodoStore
-  alias TodoMe.TestHelpers.{AppReset, Keyboard, Screenshot}
+  alias TodoMe.TestHelpers.{AppReset, Keyboard, Png, Screenshot}
 
   # Untriaged's third card ("Write TodoMe spex" under Default) spans about
   # y 283-345 in the 1680×1005 window; its neighbours sit 70 px either side.
@@ -78,18 +78,13 @@ defmodule TodoMe.BoardCardHoverSpex do
     end
   end
 
-  # As spex 147: more than half the sample columns on one line must match
-  # `Theme.color(:card_hover)` {84, 87, 112}, since a lone match is a
-  # glyph's anti-aliased edge (QA B-177). Untriaged's cards span x≈5-330.
+  # As spex 25: a band of `Theme.color(:card_hover)` {54, 58, 71} (night) at
+  # least six lines tall, so neither a glyph's anti-aliased edge (QA B-177)
+  # nor a card's one-pixel outline counts. Untriaged's cards span x≈5-330.
   defp hover_colour_present?(path, y_range) do
-    {width, _height, channels, pixels} = TodoMe.TestHelpers.Png.decode!(path)
-
-    Enum.any?(y_range, fn y ->
-      Enum.count(40..310//15, fn x ->
-        offset = (y * width + x) * channels
-        <<_skip::binary-size(^offset), r, g, b, _rest::binary>> = pixels
-        abs(r - 84) < 6 and abs(g - 87) < 6 and abs(b - 112) < 6
-      end) >= 10
-    end)
+    path
+    |> Png.decode!()
+    |> Png.fill_bands({54, 58, 71}, 40..310//15, y_range)
+    |> Enum.any?()
   end
 end

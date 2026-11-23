@@ -12,7 +12,7 @@ defmodule TodoMe.DesignDisciplineTest do
   The sources are read as Elixir AST, so comments never count and a literal
   is found wherever it sits in an expression.
   """
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
 
   alias TodoMe.GUI.Theme
 
@@ -326,62 +326,52 @@ defmodule TodoMe.DesignDisciplineTest do
 
   # Below 4.5 today, pinned at the ratio they have (rounded down), for the
   # designer: design/DESIGN.md "Tokens" raises them.
-  # The cursor's and the pointer's card fills (`:cursor`, `:card_hover`) are
-  # the lowest: the row Luke reads most.
-  @pinned %{
-    {:text_muted, :surface} => 4.39,
-    {:text_muted, :surface_raised} => 3.94,
-    {:text_muted, :card} => 3.02,
-    {:text_muted, :card_hover} => 2.46,
-    {:text_muted, :cursor} => 2.8,
-    {:overdue, :surface} => 3.67,
-    # "n late" (T-98 1a) and a write error's "! …" (T-98 part 2) on the
-    # status bar, in `overdue` as shell spec §2 says.
-    {:overdue, :bar} => 3.99,
-    {:overdue, :card} => 2.52,
-    {:overdue, :card_hover} => 2.06,
-    {:overdue, :cursor} => 2.34,
-    {:accent, :card} => 3.13,
-    {:accent, :card_hover} => 2.55,
-    {:accent, :cursor} => 2.91,
-    {:success, :card} => 3.51,
-    {:success, :card_hover} => 2.86,
-    {:success, :cursor} => 3.26,
-    {:error, :panel} => 4.41,
-    {:chip_text, {:priority, nil}} => 3.63
-  }
-  @mark_pinned %{
-    # Drawn with its word, always (design/DESIGN.md "Tokens"): receding is the point.
-    {{:status, "cancelled"}, :surface} => 2.11,
-    {{:status, "cancelled"}, :surface_raised} => 1.9,
-    {{:status, "cancelled"}, :card} => 1.45,
-    {{:status, "cancelled"}, :card_hover} => 1.18,
-    {{:status, "cancelled"}, :cursor} => 1.35,
-    # Below 3:1 today, pinned for the designer: untriaged's grey on the
-    # board's column header and on a card, and every hue but done's on the
-    # cursor's or the pointer's card (done misses on the pointer's only).
-    {{:status, nil}, :surface_raised} => 2.74,
-    {{:status, nil}, :card} => 2.1,
-    {{:status, nil}, :card_hover} => 1.71,
-    {{:status, nil}, :cursor} => 1.94,
-    {{:status, "in_progress"}, :card_hover} => 2.55,
-    {{:status, "in_progress"}, :cursor} => 2.91,
-    {{:status, "blocked"}, :card_hover} => 2.62,
-    {{:status, "blocked"}, :cursor} => 2.99,
-    {{:status, "done"}, :card_hover} => 2.86,
-    # A card's left bar: the cursor's accent, and overdue on a card that is
-    # not the cursor.
-    {:accent, :cursor} => 2.91,
-    {:overdue, :card} => 2.52,
-    {:overdue, :card_hover} => 2.06
-  }
+  # Keyed by mode: a pair can fall short in one mode only.
+  # Muted text (a row's dates, its second line) on the open TODO's `selected`
+  # fill, at night: 4.28 (T-53 part 2 made the open row that fill; the token
+  # is the designer's, asked for on T-53).
+  @pinned %{night: %{{:text_muted, :selected} => 4.28}, day: %{}}
+  @mark_pinned %{night: %{}, day: %{}}
 
-  test "every text token reaches 4.5:1 on the surfaces Theme puts it on" do
-    check_pairs(Theme.text_pairs(), @text_floor, @pinned)
+  # The named exemption (DESIGN.md P6, its one exception): cancelled's hue
+  # sits under 3:1 on purpose, receded, and is always drawn with its word.
+  # Not a pin: it is held *below* the floor, so it cannot drift up into a
+  # hue that competes with the live ones.
+  @receded {:status, "cancelled"}
+
+  test "every text token reaches 4.5:1 on the surfaces Theme puts it on, in both modes" do
+    in_each_mode(fn -> check_pairs(Theme.text_pairs(), @text_floor, @pinned[Theme.mode()]) end)
   end
 
-  test "every mark reaches 3:1 on the surfaces Theme puts it on" do
-    check_pairs(Theme.mark_pairs(), @mark_floor, @mark_pinned)
+  test "every mark reaches 3:1 on the surfaces Theme puts it on, in both modes" do
+    {receded, marks} = Enum.split_with(Theme.mark_pairs(), fn {fg, _} -> fg == @receded end)
+
+    in_each_mode(fn ->
+      check_pairs(marks, @mark_floor, @mark_pinned[Theme.mode()])
+
+      for {fg, bg} <- receded do
+        r = ratio(rgb(fg), rgb(bg))
+
+        assert r < @mark_floor,
+               "#{inspect(fg)} on #{inspect(bg)} (#{Theme.mode()}) reaches #{Float.round(r, 2)}: " <>
+                 "cancelled recedes on purpose (DESIGN.md P6)"
+      end
+    end)
+
+    assert receded != [], "Theme no longer declares the cancelled marks"
+  end
+
+  defp in_each_mode(fun) do
+    before = Theme.mode()
+
+    try do
+      for mode <- Theme.modes() do
+        Theme.put_mode(mode)
+        fun.()
+      end
+    after
+      Theme.put_mode(before)
+    end
   end
 
   test "the contrast formula matches WCAG's own examples" do

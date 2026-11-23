@@ -28,8 +28,8 @@ defmodule TodoMe.DropdownHoverSpex do
   @row_h 32
 
   # Theme colours the assertions look for.
-  @hover_fill {55, 58, 70}
-  @row_hover_fill {84, 87, 112}
+  @hover_fill {48, 51, 63}
+  @row_hover_fill {54, 58, 71}
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -482,15 +482,15 @@ defmodule TodoMe.DropdownHoverSpex do
     hits * 2 > length(points)
   end
 
-  defp colour_in_band?(path, {tr, tg, tb}, x_range, y_range) do
-    {width, _height, channels, pixels} = Png.decode!(path)
-
-    Enum.any?(y_range, fn y ->
-      Enum.any?(Enum.take_every(x_range, 20), fn x ->
-        offset = (y * width + x) * channels
-        <<_skip::binary-size(^offset), r, g, b, _rest::binary>> = pixels
-        abs(r - tr) < 5 and abs(g - tg) < 5 and abs(b - tb) < 5
-      end)
-    end)
+  # A fill, not an edge: a band at least six lines tall, more than half the
+  # sampled columns of each line matching (`Png.fill_bands/5`). At night an
+  # option's hover fill is `card`, which glyph edges of the options at rest
+  # pass through on their way from `surface` to the text: a lone matching
+  # pixel is one of those.
+  defp colour_in_band?(path, colour, x_range, y_range) do
+    path
+    |> Png.decode!()
+    |> Png.fill_bands(colour, Enum.take_every(x_range, 20), y_range, tolerance: 5)
+    |> Enum.any?()
   end
 end
