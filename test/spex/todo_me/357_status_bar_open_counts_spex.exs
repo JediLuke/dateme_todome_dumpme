@@ -46,7 +46,9 @@ defmodule TodoMe.StatusBarOpenCountsSpex do
         in_words = Calendar.strftime(todos.today, "%A %-d %B")
 
         expected =
-          if is_binary(todos.time_zone), do: in_words <> " · " <> todos.time_zone, else: in_words
+          if is_binary(todos.time_zone),
+            do: in_words <> " · " <> String.replace(todos.time_zone, "_", " "),
+            else: in_words
 
         assert AppReset.wait_for_text_matching?(~r/^#{Regex.escape(expected)}$/),
                "the status bar does not end #{inspect(expected)}: #{inspect(drawn())}"

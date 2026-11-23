@@ -95,7 +95,7 @@ defmodule TodoMe.GUI.Components.StatusBar do
       input: [:cursor_button]
     )
     |> Scenic.Primitives.line({{0, 0}, {frame.size.width, 0}}, stroke: {1, Theme.color(:border)})
-    |> draw_left(left_items(todos, frame), pad, baseline)
+    |> draw_left(left_items(todos, view, frame), pad, baseline)
     |> draw_date(todos, frame, baseline)
     |> message_or_hints(todos, view, frame, baseline)
   end
@@ -155,8 +155,8 @@ defmodule TodoMe.GUI.Components.StatusBar do
     graph
   end
 
-  defp left_items(%{all: all} = todos, frame) do
-    case count_label(todos, frame) do
+  defp left_items(%{all: all} = todos, view, frame) do
+    case count_label(todos, view, frame) do
       nil -> open_counts(all)
       label -> [{label, :text_muted} | open_counts(all)]
     end
@@ -174,16 +174,41 @@ defmodule TodoMe.GUI.Components.StatusBar do
     end
   end
 
-  defp left_width(todos, frame) do
+  defp left_width(todos, view, frame), do: items_width(left_items(todos, view, frame))
+
+  defp items_width(items) do
+    items
+    |> Enum.map(fn {text, _color} -> width(text) end)
+    |> Enum.sum()
+    |> Kernel.+(Theme.space(:status_gap) * max(length(items) - 1, 0))
+  end
+
+  defp width(text) do
     size = Theme.font_size(:small)
     %{metrics: metrics} = Theme.font(size)
-    items = left_items(todos, frame)
-
-    items
-    |> Enum.map(fn {text, _color} -> FontMetrics.width(text, size, metrics) end)
-    |> Enum.sum()
-    |> Kernel.+(Theme.space(:status_gap) * (length(items) - 1))
+    FontMetrics.width(text, size, metrics)
   end
+
+  # What the count label shares with a gap and the message or hints once the
+  # date, the counts and the gaps have their room (shell spec §2 "When the
+  # bar is full"): `W − 2·pad − date_w − gap − counts_w`, `counts_w` holding
+  # the gap before the counts. The date and the counts are never cut.
+  defp shared_room(%{all: all} = todos, frame) do
+    counts_w = items_width(open_counts(all)) + Theme.space(:status_gap)
+
+    frame.size.width - 2 * Theme.space(:md) - date_width(todos) - Theme.space(:status_gap) -
+      counts_w
+  end
+
+  # The message or error the bar shows, before any cut; nil for the hints.
+  defp message_text(%{last_error: error} = todos, view) when is_binary(error) do
+    if newer_than_error?(view, todos),
+      do: message_text(%{todos | last_error: nil}, view),
+      else: "! " <> error
+  end
+
+  defp message_text(_todos, %{status_message: %{text: text}}), do: text
+  defp message_text(_todos, _view), do: nil
 
   # A write error outranks a transient message, which outranks the hints: the
   # least dismissable thing wins the line. A message newer than the error
@@ -196,7 +221,7 @@ defmodule TodoMe.GUI.Components.StatusBar do
       else:
         centred(
           graph,
-          fit("! " <> error, frame, todos),
+          fit("! " <> error, frame, todos, view),
           Theme.color(:error),
           frame,
           todos,
@@ -207,15 +232,22 @@ defmodule TodoMe.GUI.Components.StatusBar do
   defp message_or_hints(
          graph,
          todos,
-         %{status_message: %{text: text, severity: severity}},
+         %{status_message: %{text: text, severity: severity}} = view,
          frame,
          baseline
        ) do
-    centred(graph, fit(text, frame, todos), severity_color(severity), frame, todos, baseline)
+    centred(
+      graph,
+      fit(text, frame, todos, view),
+      severity_color(severity),
+      frame,
+      todos,
+      baseline
+    )
   end
 
   defp message_or_hints(graph, todos, view, frame, baseline) do
-    Scenic.Primitives.text(graph, fit(space_hint(hints(view, todos), todos), frame, todos),
+    Scenic.Primitives.text(graph, fit(space_hint(hints(view, todos), todos), frame, todos, view),
       font: Theme.font_name(),
       font_size: Theme.font_size(:small),
       fill: Theme.color(:text_muted),
@@ -247,13 +279,13 @@ defmodule TodoMe.GUI.Components.StatusBar do
   # shortened with "…" rather than run back over the count (QA B-104: a long
   # title's "Created" message overprinted it in an 800px window) or under the
   # date (shell spec §2).
-  defp fit(text, frame, todos) do
+  defp fit(text, frame, todos, view) do
     size = Theme.font_size(:small)
     %{metrics: metrics} = Theme.font(size)
 
     room =
-      frame.size.width - Theme.space(:md) * 3 - left_width(todos, frame) -
-        Theme.space(:status_gap) - date_width(todos)
+      frame.size.width - Theme.space(:md) * 2 - left_width(todos, view, frame) -
+        Theme.space(:status_gap) * 2 - date_width(todos)
 
     # `shorten/5` keeps room for its "…" even when the text would fit whole,
     # so a line exactly as wide as its room lost its last letter (QA B-384).
@@ -315,13 +347,30 @@ defmodule TodoMe.GUI.Components.StatusBar do
   # A long search is cut with "…" inside its quotes at half the bar, so the
   # hint keeps the other half (QA B-222). The query is quoted as it reads:
   # the bar keeps a trailing space for the caret (old Q-052), the quote does
-  # not (QA F-004).
-  defp count_label(%{match_count: count, all: all, search: search}, frame) do
+  # not (QA F-004). When the bar is full the query gives way before the
+  # message, which is drawn nowhere else, and never below `N matching "…"`
+  # (shell spec §2 "When the bar is full"; QA F-043, T-157).
+  defp count_label(%{match_count: count, all: all, search: search} = todos, view, frame) do
     query = String.trim(search)
 
     cond do
       query != "" ->
-        quoted("#{count} matching ", query, frame.size.width / 2 - Theme.space(:md))
+        prefix = "#{count} matching "
+        natural = quoted(prefix, query, frame.size.width / 2 - Theme.space(:md))
+        floor = prefix <> "\"…\""
+        avail = shared_room(todos, frame)
+
+        target =
+          case message_text(todos, view) do
+            nil -> avail
+            message -> avail - Theme.space(:status_gap) - width(message)
+          end
+
+        cond do
+          width(natural) <= target -> natural
+          width(floor) >= target -> floor
+          true -> quoted(prefix, query, target)
+        end
 
       all == [] ->
         nil
