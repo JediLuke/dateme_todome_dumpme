@@ -6,7 +6,27 @@ defmodule TodoMe.Core.Query do
   for filtering and sorting; they appear in `:needs_triage`.
   """
 
-  alias TodoMe.Core.Dates
+  alias TodoMe.Core.{Clock, Dates}
+
+  @doc """
+  How much is open across the whole collection, for the status bar (T-98):
+  `%{open:, late:, due_today:}`. Late and due today are what each row's own
+  date says (`Dates.cue/3`), so the bar never counts a TODO the list doesn't
+  call late or due today. Done and cancelled count nowhere.
+  """
+  def counts(todos, today \\ Clock.today()) do
+    Enum.reduce(todos, %{open: 0, late: 0, due_today: 0}, fn todo, acc ->
+      if terminal?(todo) do
+        acc
+      else
+        case Dates.cue(todo, true, today) do
+          {:overdue, _label} -> %{acc | open: acc.open + 1, late: acc.late + 1}
+          {:today, _label} -> %{acc | open: acc.open + 1, due_today: acc.due_today + 1}
+          _other -> %{acc | open: acc.open + 1}
+        end
+      end
+    end)
+  end
 
   def apply(todos, :all), do: todos
 
