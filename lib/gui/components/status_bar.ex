@@ -372,9 +372,8 @@ defmodule TodoMe.GUI.Components.StatusBar do
     excess = FontMetrics.width(text, size, metrics) - room
 
     longest =
-      ~r/"([^"]+)"/u
-      |> Regex.scan(text, capture: :all_but_first)
-      |> List.flatten()
+      text
+      |> titles()
       |> Enum.reject(&(&1 == "…"))
       |> Enum.max_by(&String.length/1, fn -> nil end)
 
@@ -387,6 +386,25 @@ defmodule TodoMe.GUI.Components.StatusBar do
       |> squeeze_titles_to_ellipsis(room, size, metrics)
     else
       text
+    end
+  end
+
+  # The TODO titles a message quotes, found from the message's shape rather
+  # than by pairing quote marks: a title may hold a `"` of its own (`12"
+  # pipe`, `email "Bob"`), and pairing took its pieces for titles, cut them
+  # to `"…"` and still lost the reason (QA F-044, T-159). Only `Moved "…"
+  # under "…"` names two TODOs; every other message names one, from its
+  # first quote to its last, its reason or count after it carrying none.
+  defp titles(text) do
+    case Regex.run(~r/^Moved "(.+)" under "(.+)"$/su, text, capture: :all_but_first) do
+      [child, parent] ->
+        [child, parent]
+
+      nil ->
+        case Regex.run(~r/^[^"]*"(.+)"[^"]*$/su, text, capture: :all_but_first) do
+          [title] -> [title]
+          nil -> []
+        end
     end
   end
 
@@ -409,11 +427,7 @@ defmodule TodoMe.GUI.Components.StatusBar do
   defp squeeze_titles(text, room, size, metrics) do
     excess = FontMetrics.width(text, size, metrics) - room
 
-    longest =
-      ~r/"([^"]+)"/u
-      |> Regex.scan(text, capture: :all_but_first)
-      |> List.flatten()
-      |> Enum.max_by(&String.length/1, fn -> nil end)
+    longest = text |> titles() |> Enum.max_by(&String.length/1, fn -> nil end)
 
     with true <- excess > 0 and is_binary(longest),
          true <- String.length(longest) > @title_floor,
