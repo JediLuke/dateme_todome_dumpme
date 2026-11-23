@@ -3,7 +3,9 @@ defmodule TodoMe.NewTodoPrimaryButtonSpex do
   The band's "+ New TODO" is the primary button (shell spec §2 item 5, §3,
   §7 item 2; T-95 part 1a): it reads "+ New TODO", and a press on it opens
   the dialog from every view. With a dialog up the scrim covers the band, so
-  a press where the button is drawn does nothing.
+  a press where the button is drawn opens nothing: under the delete confirm
+  it is a press on the scrim, which answers the question No (shell spec §4,
+  U-159).
 
   The button is pressed by its registered bounds (`press_element!`); the
   checks are the view store and the collection.
@@ -66,7 +68,7 @@ defmodule TodoMe.NewTodoPrimaryButtonSpex do
       end
     end
 
-    scenario "with a confirm up, a press where the button is does nothing" do
+    scenario "with a confirm up, a press where the button is opens nothing and keeps the TODO" do
       given_ "the list's cursor TODO is asked about with x", context do
         AppReset.reset_view!()
         assert AppReset.wait_for_view(&(&1.focus == :list and &1.mode == :list))
@@ -77,33 +79,43 @@ defmodule TodoMe.NewTodoPrimaryButtonSpex do
         assert AppReset.wait_for_view(&(&1.dialog == :confirm_delete)),
                "x did not ask to delete"
 
+        assert AppReset.wait_for_on_screen?([:confirm_delete_no, :confirm_delete_yes]),
+               "the confirm's buttons never drew"
+
+        # Past the confirm's opening-press guard (for 500 ms after it opens a
+        # scrim press is taken for the opening double-click's second and
+        # ignored): this press must be read as the press it is, whatever the
+        # machine's load (U-159).
+        Process.sleep(700)
         {:ok, context}
       end
 
       when_ "the point where + New TODO is drawn is pressed", context do
         {x, y} = AppReset.element_point!(:new_todo)
         Probes.click(x, y)
-        Process.sleep(600)
         {:ok, context}
       end
 
-      then_ "the confirm is still up and New TODO did not open" do
+      then_ "the press landed on the scrim: the confirm closed as a No" do
+        assert AppReset.wait_for_view(&(&1.dialog != :confirm_delete)),
+               "the press on the scrim left the confirm up"
+
+        Process.sleep(300)
         view = AppReset.view()
 
-        assert view.dialog == :confirm_delete,
+        assert view.dialog == nil,
                "the press reached the band: #{inspect(view.dialog)}"
 
         :ok
       end
 
-      when_ "the confirm is dismissed with Esc", context do
-        Keyboard.chord(:key_esc)
-        assert AppReset.wait_for_view(&(&1.dialog == nil))
-        {:ok, context}
-      end
+      then_ "nothing was deleted or created" do
+        todos = AppReset.todos().all
+        assert length(todos) == 9, "the collection holds #{length(todos)} TODOs, not 9"
 
-      then_ "nothing was deleted" do
-        assert length(AppReset.todos().all) == 9
+        assert Enum.any?(todos, &(&1.title == "Cancelled thing")),
+               "Cancelled thing is gone after a No"
+
         :ok
       end
     end
