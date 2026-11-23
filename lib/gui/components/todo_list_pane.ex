@@ -159,20 +159,21 @@ defmodule TodoMe.GUI.Components.TodoListPane do
     # snapshot (a tick, another client's write) leaves the rows where the
     # wheel put them: jumping back to an off-screen cursor slid the ticked row
     # out from under the pointer, so the next click hit another TODO (QA B-164).
-    # A write to the open TODO is the one other case (QA B-175, Q-037): a
-    # re-sort that takes its on-screen row out of view is followed, and a
-    # write that drops it from the filtered list is said, not scrolled to.
-    # The pointer is in the details pane then, so no click is misdirected.
+    # A write that re-sorts the open TODO is not chased either (T-160, Luke
+    # 2026-11-23, replacing Q-037's "keep it in view"): its row moves at
+    # once and the list stays where it was, so a triage carries on down the
+    # list from the place the TODO left. A write that drops it from the
+    # filtered list is said, not scrolled to (QA B-175).
     write = if query_changed?, do: nil, else: open_todo_write(old, scene.assigns.state)
 
     if write == :dropped, do: announce_dropped(state)
 
-    # A held row's pointer is in the list, not the pane: a chase slid the
-    # rows from under it after its drop target was worked out, so the
-    # release dropped onto a row the outline never marked (QA B-406). A held
-    # scrollbar thumb is the pointer's scroll too: a chase yanked the list
-    # and the thumb from under it until the next move (QA B-409).
-    chase? = cursor_moved?(old, todos) or write == :moved
+    # A held row's pointer is in the list: a chase slid the rows from under
+    # it after its drop target was worked out, so the release dropped onto
+    # a row the outline never marked (QA B-406). A held scrollbar thumb is
+    # the pointer's scroll too: a chase yanked the list and the thumb from
+    # under it until the next move (QA B-409).
+    chase? = cursor_moved?(old, todos)
     held? = not (is_nil(state.row_drag) and is_nil(state.scrollbar_drag))
 
     if query_changed? or (chase? and not held?),
@@ -850,23 +851,17 @@ defmodule TodoMe.GUI.Components.TodoListPane do
   # What a snapshot's write did to the TODO the details pane has open:
   # `:dropped` when it was a row and no longer is (the filter or search now
   # hides it; a subtask still drawn under a dimmed parent is still a row),
-  # `:moved` when its row was on screen and the re-sort put it off screen,
-  # or only part of it on (a 4-px sliver at the foot counted as in view, and
-  # the moved TODO was left under it: QA B-345), nil for anything else,
-  # including snapshots that didn't change it.
-  defp open_todo_write(old, %{todos: todos, view: view} = state) do
+  # nil for anything else, including a re-sort that only moved its row
+  # (T-160) and snapshots that didn't change it.
+  defp open_todo_write(old, %{todos: todos, view: view}) do
     uuid = view.selected_uuid
 
     with true <- is_binary(uuid) and todos.cursor == uuid,
          %{} = before <- Enum.find(old.all, &(&1.uuid == uuid)),
          %{} = now <- Enum.find(todos.all, &(&1.uuid == uuid)),
          true <- before != now,
-         from when is_integer(from) <- row_index(old.rows, uuid) do
-      case row_index(todos.rows, uuid) do
-        nil -> :dropped
-        ^from -> nil
-        to -> if on_screen?(state, from) and not wholly_on_screen?(state, to), do: :moved
-      end
+         true <- is_integer(row_index(old.rows, uuid)) do
+      if is_nil(row_index(todos.rows, uuid)), do: :dropped
     else
       _unchanged -> nil
     end
@@ -903,20 +898,6 @@ defmodule TodoMe.GUI.Components.TodoListPane do
   defp hover_moved?(old, old_scroll, %{hover: uuid} = state) do
     row_index(old.rows, uuid) != row_index(state.todos.rows, uuid) or
       old_scroll.offset_y != state.scroll.offset_y
-  end
-
-  defp on_screen?(state, index) do
-    top = index * row_height()
-
-    top + Theme.height(:row) > state.scroll.offset_y and
-      top < state.scroll.offset_y + state.frame.size.height
-  end
-
-  defp wholly_on_screen?(state, index) do
-    top = index * row_height()
-
-    top >= state.scroll.offset_y and
-      top + Theme.height(:row) <= state.scroll.offset_y + state.frame.size.height
   end
 
   # `y` is already local to this component — the parent places it with a

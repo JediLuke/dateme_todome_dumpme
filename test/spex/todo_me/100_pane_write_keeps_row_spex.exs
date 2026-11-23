@@ -4,10 +4,13 @@ defmodule TodoMe.PaneWriteKeepsRowSpex do
   re-sorts the open TODO moved its row off screen, and the list stayed put,
   so the highlighted row was simply gone.
 
-  The user's answer: if the TODO still passes the filter and search, scroll
-  just enough to bring its row back (only when it was on screen before the
-  write); if the write takes it out of the filtered list, don't scroll, and
-  say so on the status line.
+  The user's answer then: scroll just enough to bring its row back; if the
+  write takes it out of the filtered list, don't scroll, and say so on the
+  status line.
+
+  T-160 (Luke, 2026-11-23, INBOX U-155) replaces the first half: the row
+  still moves at once, but the list stays where it was, so a triage goes on
+  down the list from the place the TODO left. The second half stands.
   """
   use SexySpex
 
@@ -25,10 +28,10 @@ defmodule TodoMe.PaneWriteKeepsRowSpex do
     :ok
   end
 
-  spex "A write in the pane keeps the open TODO's row in sight",
-    description: "re-sorted rows are followed; a row the filter drops is announced",
+  spex "A write in the pane re-sorts the open TODO's row and leaves the list where it was",
+    description: "a re-sorted row moves, the scroll stays; a row the filter drops is announced",
     tags: [:list, :scroll, :details, :sort, :mouse] do
-    scenario "lowering the priority under Priority (high first) follows the row down" do
+    scenario "lowering the priority under Priority (high first) leaves the list where it was" do
       given_ "a P1 row opened from mid-screen under Priority (high first)", context do
         AppReset.reset_view!()
         TodoStore.set_sort(:priority_high)
@@ -42,8 +45,24 @@ defmodule TodoMe.PaneWriteKeepsRowSpex do
         assert AppReset.wait_for_view(&(&1.selected_uuid == uuid)),
                "the clicked row's pane did not open"
 
-        assert AppReset.priority_of(Enum.find(AppReset.todos().all, &(&1.uuid == uuid))) == 1
-        {:ok, Map.put(context, :uuid, uuid)}
+        todos = AppReset.todos()
+        assert AppReset.priority_of(Enum.find(todos.all, &(&1.uuid == uuid))) == 1
+
+        # The rows either side of the open one, and where each is drawn.
+        index = Enum.find_index(todos.rows, &(&1.uuid == uuid))
+        above = title_at(todos, index - 1)
+        below = title_at(todos, index + 1)
+        open_y = AppReset.row_y!(title_of(todos, uuid))
+
+        {:ok,
+         Map.merge(context, %{
+           uuid: uuid,
+           index: index,
+           above: above,
+           above_y: AppReset.row_y!(above),
+           below: below,
+           open_y: open_y
+         })}
       end
 
       when_ "its Priority is set to P13 in the pane", context do
@@ -60,12 +79,42 @@ defmodule TodoMe.PaneWriteKeepsRowSpex do
         {:ok, context}
       end
 
-      then_ "its row is now the bottom row on screen, and nothing is announced", context do
+      then_ "its row has left its place, the list has not scrolled, and the pane still shows it",
+            context do
         refute AppReset.wait_for_text?(@gone, 600),
                "a TODO still in the list was announced as gone"
 
-        assert AppReset.bottom_row_owner() == context.uuid,
-               "the re-sorted row was left off screen: the list did not follow it"
+        todos = AppReset.todos()
+        assert todos.cursor == context.uuid
+        assert ViewStore.sync().selected_uuid == context.uuid, "the pane let go of the TODO"
+
+        assert Enum.find_index(todos.rows, &(&1.uuid == context.uuid)) > context.index + 1,
+               "P13 did not re-sort the open TODO down the list"
+
+        assert AppReset.row_y!(context.above) == context.above_y,
+               "the row above the open one moved: the list scrolled after the re-sorted row"
+
+        assert AppReset.row_y!(context.below) == context.open_y,
+               "the row below the open one did not move up into its place"
+
+        {:ok, context}
+      end
+
+      when_ "the place the TODO left is pressed", context do
+        Process.sleep(600)
+        AppReset.click_todo!(context.below)
+        {:ok, context}
+      end
+
+      then_ "the row under the pointer opens", context do
+        below = AppReset.todo!(context.below).uuid
+
+        assert AppReset.wait_for_view(&(&1.selected_uuid == below)),
+               "the press on #{context.below} did not open it " <>
+                 "(open: #{inspect(ViewStore.sync().selected_uuid)})"
+
+        assert AppReset.row_y!(context.below) == context.open_y,
+               "the press scrolled the list"
 
         AppReset.reset_view!()
         TodoStore.set_sort(:default)
@@ -214,4 +263,7 @@ defmodule TodoMe.PaneWriteKeepsRowSpex do
     {sx, sy} = if x < w / 2, do: {x + w / 2, y + 52}, else: {x, y}
     {sx + 120, sy + 16}
   end
+
+  defp title_of(todos, uuid), do: Enum.find_value(todos.all, &(&1.uuid == uuid && &1.title))
+  defp title_at(todos, index), do: title_of(todos, Enum.at(todos.rows, index).uuid)
 end
