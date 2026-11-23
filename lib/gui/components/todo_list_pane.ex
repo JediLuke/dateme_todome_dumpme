@@ -170,6 +170,7 @@ defmodule TodoMe.GUI.Components.TodoListPane do
     case write do
       :dropped -> announce_dropped(state)
       {:moved, way, to} -> announce_moved(state, way, to)
+      :in_view -> withdraw_moved(state)
       nil -> :ok
     end
 
@@ -858,8 +859,8 @@ defmodule TodoMe.GUI.Components.TodoListPane do
   # hides it; a subtask still drawn under a dimmed parent is still a row),
   # `{:moved, :down | :up, index}` when a re-sort put its row somewhere not
   # wholly in view (the list does not follow it, T-160; a 4-px sliver at the
-  # foot is not in view, QA B-345), nil for anything else, including a
-  # re-sort that keeps the row in view and snapshots that didn't change it.
+  # foot is not in view, QA B-345), `:in_view` for a re-sort that keeps it
+  # in view, nil for anything else, including snapshots that didn't change it.
   # `state` carries the new rows' scroll, which T-160 leaves where it was.
   defp open_todo_write(old, %{todos: todos, view: view} = state) do
     uuid = view.selected_uuid
@@ -872,7 +873,7 @@ defmodule TodoMe.GUI.Components.TodoListPane do
       case row_index(todos.rows, uuid) do
         nil -> :dropped
         ^from -> nil
-        to -> if wholly_on_screen?(state, to), do: nil, else: {:moved, way(from, to), to}
+        to -> if wholly_on_screen?(state, to), do: :in_view, else: {:moved, way(from, to), to}
       end
     else
       _unchanged -> nil
@@ -892,46 +893,72 @@ defmodule TodoMe.GUI.Components.TodoListPane do
   # Where a re-sort took the open TODO's row, when the list did not follow
   # it there (T-161, list spec §4): `Moved "X" down to row 12`, counting the
   # rows as drawn from 1. A line the gesture itself left that already names
-  # this TODO (`Moved "X" under "Y"` from a drop) says more, and stays.
-  defp announce_moved(%{todos: todos, view: view}, way, index) do
-    todo = Enum.find(todos.all, &(&1.uuid == view.selected_uuid))
-    quoted = ~s("#{title(todo)}")
+  # this TODO (`Moved "X" under "Y"` from a drop) says more, and stays; this
+  # function's own earlier line does not, or a second re-sort within the
+  # line's few seconds would leave it naming the row the TODO has just left.
+  defp announce_moved(state, way, index) do
+    quoted = quoted_open_title(state)
 
-    case Map.get(view, :status_message) do
-      %{text: text} when is_binary(text) ->
-        unless String.contains?(text, quoted), do: show_moved(quoted, way, index)
-
-      _none ->
-        show_moved(quoted, way, index)
-    end
+    unless names_open_todo?(state.view, quoted),
+      do: ViewStore.show_status("Moved #{quoted} #{way} to row #{index + 1}")
   end
 
-  defp show_moved(quoted, way, index),
-    do: ViewStore.show_status("Moved #{quoted} #{way} to row #{index + 1}")
+  # A re-sort that brings the open TODO's row back into view says nothing
+  # (T-161), but a `Moved "X" … to row N` line still showing from an earlier
+  # one now names a row it has left: it goes. Only while it still reads that
+  # line, so a newer message is never cleared.
+  defp withdraw_moved(state) do
+    case Map.get(state.view, :status_message) do
+      %{text: text} when is_binary(text) ->
+        if row_moved_line?(text, quoted_open_title(state)), do: ViewStore.clear_status(text)
+
+      _none ->
+        :ok
+    end
+  end
 
   # The gesture that dropped the open TODO may already have said what it did
   # ("Completed "X" and 2 subtasks", from the complete confirm), and the
   # store's publish comes after that line: replacing it lost the half that
   # says what happened (QA B-179). The status line clears itself within
   # seconds, so a line still showing that names this TODO is this gesture's;
-  # the note is joined to it. Otherwise the note stands alone.
-  defp announce_dropped(%{todos: todos, view: view}) do
-    todo = Enum.find(todos.all, &(&1.uuid == view.selected_uuid))
+  # the note is joined to it. Otherwise the note stands alone. An earlier
+  # re-sort's `Moved "X" … to row N` is not this gesture's, and is replaced.
+  defp announce_dropped(%{view: view} = state) do
+    quoted = quoted_open_title(state)
 
-    case Map.get(view, :status_message) do
-      %{text: text} when is_binary(text) and is_map(todo) ->
-        if String.contains?(text, ~s("#{todo.title || "Untitled"}")),
-          do:
-            ViewStore.amend_status(
-              text,
-              text <> "; it is no longer visible with the current filters"
-            ),
-          else: ViewStore.show_status(@dropped)
+    if names_open_todo?(view, quoted) do
+      text = view.status_message.text
 
-      _none ->
-        ViewStore.show_status(@dropped)
+      ViewStore.amend_status(
+        text,
+        text <> "; it is no longer visible with the current filters"
+      )
+    else
+      ViewStore.show_status(@dropped)
     end
   end
+
+  defp quoted_open_title(%{todos: todos, view: view}) do
+    todo = Enum.find(todos.all, &(&1.uuid == view.selected_uuid))
+    ~s("#{title(todo)}")
+  end
+
+  # Whether the status line is one the current gesture left about the open
+  # TODO: it quotes its title, and is not a row-move line from an earlier
+  # re-sort (which says where the row was, not what the gesture did).
+  defp names_open_todo?(view, quoted) do
+    case Map.get(view, :status_message) do
+      %{text: text} when is_binary(text) ->
+        String.contains?(text, quoted) and not row_moved_line?(text, quoted)
+
+      _none ->
+        false
+    end
+  end
+
+  defp row_moved_line?(text, quoted),
+    do: text =~ ~r/\AMoved #{Regex.escape(quoted)} (down|up) to row \d+\z/u
 
   defp row_index(rows, uuid), do: Enum.find_index(rows, &(&1.uuid == uuid and not &1.loop?))
 

@@ -19,6 +19,7 @@ defmodule TodoMe.MovedOpenTodoSaysWhereSpex do
   @bulk 60
   # The pane's Priority options: No priority, P1, P2, P3, P5, P8, P13, …
   @p13 6
+  @no_priority 0
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -63,6 +64,45 @@ defmodule TodoMe.MovedOpenTodoSaysWhereSpex do
         # Going up, the rows above its old place each shift down one and the
         # row below stays (T-160 as built; Q-114 may change this).
         assert AppReset.row_y!(context.below) == context.below_y, "the list scrolled after it"
+        {:ok, context}
+      end
+    end
+
+    # Reviewer 20261123-191602: the line names the row of the *last* re-sort.
+    # A second edit inside the first line's few seconds must not leave it
+    # naming the row the TODO has just left.
+    scenario "a second re-sort at once replaces the first line with its own row" do
+      given_ "a row opened from mid-screen under Priority (high first), moved by P13", context do
+        context = Map.merge(context, open_mid_row(:priority_high))
+        pick_p13!(context.uuid)
+        assert_moved!(context, "down")
+        {:ok, Map.put(context, :first, ViewStore.sync().status_message.text)}
+      end
+
+      when_ "its Priority is set at once to No priority in the pane", context do
+        AppReset.choose_option!(:priority_select, @no_priority)
+
+        assert AppReset.wait_for_todos(fn todos ->
+                 AppReset.priority_of(Enum.find(todos.all, &(&1.uuid == context.uuid))) == 0
+               end),
+               "the pane's Priority dropdown did not clear the priority"
+
+        {:ok, context}
+      end
+
+      then_ "the status line names the row it now has, not the first one", context do
+        todos = AppReset.todos()
+        to = Enum.find_index(todos.rows, &(&1.uuid == context.uuid))
+        p13_row = context.first |> String.split(" to row ") |> List.last()
+        assert Integer.to_string(to + 1) != p13_row, "No priority left it on the P13 row"
+        way = if to + 1 > String.to_integer(p13_row), do: "down", else: "up"
+        expected = ~s(Moved "#{context.title}" #{way} to row #{to + 1})
+
+        assert AppReset.wait_for_view(fn view ->
+                 match?(%{text: ^expected}, view.status_message)
+               end),
+               "wanted `#{expected}` (status: #{inspect(ViewStore.sync().status_message)})"
+
         {:ok, context}
       end
     end
@@ -142,7 +182,7 @@ defmodule TodoMe.MovedOpenTodoSaysWhereSpex do
     todo = Enum.find(todos.all, &(&1.uuid == uuid))
     # P13 has to re-sort it: under high first it goes down, under low first up.
     priority = AppReset.priority_of(todo)
-    assert is_integer(priority) and priority < 13, "row 4 is P#{inspect(priority)} under #{sort}"
+    assert priority < 13, "row 4 is P#{inspect(priority)} under #{sort}"
 
     index = Enum.find_index(todos.rows, &(&1.uuid == uuid))
     above = title_of(todos, Enum.at(todos.rows, index - 1).uuid)

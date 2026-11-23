@@ -192,6 +192,13 @@ defmodule TodoMe.RadixCache.ViewStore do
   def clear_status, do: GenServer.cast(__MODULE__, :clear_status)
 
   @doc """
+  Clears the status line only while it still reads `expected`, as
+  `amend_status/2` replaces it: a newer message is never cleared.
+  """
+  def clear_status(expected) when is_binary(expected),
+    do: GenServer.cast(__MODULE__, {:clear_status, expected})
+
+  @doc """
   Replaces the status line's text, keeping its severity, but only while it
   still reads `expected`: an amendment that arrives late never overwrites a
   newer message. Restarts the clear timer.
@@ -379,6 +386,14 @@ defmodule TodoMe.RadixCache.ViewStore do
   def handle_cast(:clear_status, state) do
     {:noreply, %{publish(state, %{state.view | status_message: nil}) | status_ref: nil}}
   end
+
+  def handle_cast(
+        {:clear_status, expected},
+        %{view: %{status_message: %{text: expected}}} = state
+      ),
+      do: handle_cast(:clear_status, state)
+
+  def handle_cast({:clear_status, _expected}, state), do: {:noreply, state}
 
   def handle_cast(
         {:amend_status, expected, text},
