@@ -63,6 +63,9 @@ defmodule TodoMe.StatusBarShortQuerySpex do
         assert AppReset.wait_for_text_matching?(~r/^Created "Buy/), "no Created message drawn"
         message = drawn_starting("Created \"Buy")
         assert String.contains?(message, "…"), "the title was not cut: #{message}"
+        # The count comes with the store's next snapshot, not the message's:
+        # under load the message is drawn first, beside `0 matching`.
+        assert AppReset.wait_for_text_matching?(~r/^1 matching "/), "the count never read 1"
         label = drawn_starting("1 matching \"")
         assert label == "1 matching \"pipe\"", "the query was cut: #{inspect(label)}"
         assert_fits!([label | counts()] ++ [message, date()])
