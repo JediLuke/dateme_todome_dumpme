@@ -1,8 +1,8 @@
 defmodule TodoMe.RadixCache.ViewStore do
   @moduledoc """
   Owns TodoMe's retained UI-chrome snapshot: which view is showing, which TODO
-  is open, who has the keyboard, which overlay is up, and the transient status
-  message.
+  is open, who has the keyboard, which overlay is up, the theme mode (night
+  or day, T-53), and the transient status message.
 
   What is deliberately *not* here is any in-progress form. The pass-1 store
   held the new-TODO draft, so every keystroke published a view snapshot, which
@@ -18,7 +18,7 @@ defmodule TodoMe.RadixCache.ViewStore do
 
   use GenServer
 
-  alias TodoMe.RadixCache.Sources
+  alias TodoMe.RadixCache.{SettingsFile, Sources}
 
   @status_clear_after_ms 4_000
 
@@ -64,6 +64,9 @@ defmodule TodoMe.RadixCache.ViewStore do
     # so an editor, a half-typed subtask or the New TODO dialog carry on as
     # they were. Set only while `dialog` is `:confirm_quit`.
     quit_return: nil,
+    # Night or day (T-53), saved with the settings. The root scene hands it
+    # to `TodoMe.GUI.Theme.put_mode/1`, which every `draw/2` reads.
+    theme: :night,
     status_message: nil
   }
 
@@ -87,6 +90,15 @@ defmodule TodoMe.RadixCache.ViewStore do
 
   @doc "Calendar from anywhere; back to the list from the calendar."
   def toggle_calendar, do: GenServer.cast(__MODULE__, :toggle_calendar)
+
+  # ── theme ─────────────────────────────────────────────────────────────────
+
+  @doc """
+  Switches the theme mode and saves it, so a restart keeps it (T-53).
+  Only `:night` and `:day`.
+  """
+  def set_theme(mode) when mode in [:night, :day],
+    do: GenServer.cast(__MODULE__, {:set_theme, mode})
 
   # ── selection ─────────────────────────────────────────────────────────────
 
@@ -210,9 +222,13 @@ defmodule TodoMe.RadixCache.ViewStore do
 
   @impl GenServer
   def init(:ok) do
+    # The saved mode is in the first snapshot, so the root scene never
+    # draws in the other one.
+    view = %{@initial | theme: Map.get(SettingsFile.load(), :theme, :night)}
+
     Scenic.PubSub.register(Sources.view())
-    Scenic.PubSub.publish(Sources.view(), @initial)
-    {:ok, %{view: @initial, status_ref: nil}}
+    Scenic.PubSub.publish(Sources.view(), view)
+    {:ok, %{view: view, status_ref: nil}}
   end
 
   @impl GenServer
@@ -378,6 +394,19 @@ defmodule TodoMe.RadixCache.ViewStore do
     }
 
     {:noreply, publish(state, view)}
+  end
+
+  def handle_cast({:set_theme, mode}, state) do
+    state = publish(state, %{state.view | theme: mode})
+
+    case SettingsFile.update(%{theme: mode}) do
+      {:ok, _path} ->
+        {:noreply, state}
+
+      {:error, reason} ->
+        text = "Could not save settings to #{SettingsFile.path()}: #{inspect(reason)}"
+        {:noreply, put_status(state, text, :error)}
+    end
   end
 
   def handle_cast({:show_status, text, severity}, state),
