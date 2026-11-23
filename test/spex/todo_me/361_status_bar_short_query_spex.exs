@@ -82,7 +82,10 @@ defmodule TodoMe.StatusBarShortQuerySpex do
       end
 
       then_ "the label keeps `plumb…` and the message its whole reason", context do
-        assert AppReset.wait_for_text_matching?(~r/^Created "Buy/), "no Created message drawn"
+        # Posted without its reason, amended a snapshot later: wait for that.
+        assert AppReset.wait_for_text_matching?(~r/^Created "Buy.*": hidden/u),
+               "no Created message with a reason drawn"
+
         message = drawn_starting("Created \"Buy")
 
         assert String.ends_with?(message, "\": hidden by the search"),

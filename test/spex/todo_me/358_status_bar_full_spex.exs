@@ -143,7 +143,12 @@ defmodule TodoMe.StatusBarFullSpex do
       end
 
       then_ "the message ends in the whole reason, its title cut instead", context do
-        assert AppReset.wait_for_text_matching?(~r/^Created "R/), "no Created message drawn"
+        # The message is posted without its reason and amended once the
+        # tools bar sees the store's next snapshot (`announce_created/2`):
+        # wait for the amended one, or a loaded run reads the first.
+        assert AppReset.wait_for_text_matching?(~r/^Created ".*": hidden/u),
+               "no Created message with a reason drawn"
+
         message = drawn_starting("Created \"R")
         assert String.ends_with?(message, "\": hidden by the search"), "message: #{message}"
         assert String.contains?(message, "…"), "the title was not cut: #{message}"
