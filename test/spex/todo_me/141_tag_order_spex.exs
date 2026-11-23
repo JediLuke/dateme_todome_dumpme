@@ -48,7 +48,8 @@ defmodule TodoMe.TagOrderSpex do
         Keyboard.type("r")
         Process.sleep(300)
 
-        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the match.
+        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the
+        # match.
         Keyboard.chord(:key_down)
         Process.sleep(200)
         Keyboard.chord(:key_down)

@@ -259,7 +259,8 @@ defmodule TodoMe.EditorTagsSpex do
         Keyboard.type("pe")
         Process.sleep(400)
 
-        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the match.
+        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the
+        # match.
         Keyboard.chord(:key_down)
         Process.sleep(200)
         Keyboard.chord(:key_down)
@@ -335,7 +336,8 @@ defmodule TodoMe.EditorTagsSpex do
         Keyboard.chord(:key_esc)
         Process.sleep(500)
 
-        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the match.
+        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the
+        # match.
         Keyboard.chord(:key_down)
         Process.sleep(200)
         Keyboard.chord(:key_down)
@@ -416,7 +418,8 @@ defmodule TodoMe.EditorTagsSpex do
         AppReset.click_element_at!(:tag_editor)
         Process.sleep(500)
 
-        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the match.
+        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the
+        # match.
         Keyboard.chord(:key_down)
         Process.sleep(200)
         Keyboard.chord(:key_down)
