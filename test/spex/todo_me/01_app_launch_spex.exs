@@ -28,8 +28,9 @@ defmodule TodoMe.AppLaunchSpex do
         :ok
       end
 
-      then_ "the keyboard hints are offered rather than hidden" do
-        assert AppReset.wait_for_text?("j/k move")
+      # T-98: the key hints went from the status bar; help says the keys.
+      then_ "the status bar draws no key hints" do
+        assert AppReset.key_hints() == [], "key hints drawn: #{inspect(AppReset.key_hints())}"
         :ok
       end
     end

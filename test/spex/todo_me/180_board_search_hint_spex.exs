@@ -1,6 +1,6 @@
 defmodule TodoMe.BoardSearchHintSpex do
   @moduledoc """
-  The search bar's hint names the view Enter and Esc go back to.
+  Enter and Esc in the search bar go back to the view it was pressed on.
 
   From QA B-280 (shift 20261016-121001): with the search bar pressed on
   the board, the status bar said "enter/esc back to list", though Esc left
@@ -8,8 +8,9 @@ defmodule TodoMe.BoardSearchHintSpex do
   same.
 
   The board is chosen from the View box and the bar pressed with the mouse;
-  Esc is a real key press. The hint is read off the screen, the view from
-  the store.
+  Esc is a real key press. Since T-98 the status bar draws no key hints, so
+  where Esc goes is read from the store, on the board and on the calendar,
+  and the bar is checked to name no keys.
   """
   use SexySpex
 
@@ -21,7 +22,7 @@ defmodule TodoMe.BoardSearchHintSpex do
     :ok
   end
 
-  spex "The search bar's hint names the view it goes back to",
+  spex "The search bar gives the keyboard back to the view it was pressed on",
     description: "on the board it says board, on the calendar calendar",
     tags: [:kanban, :query, :status_bar] do
     scenario "the bar pressed on the board, then on the calendar" do
@@ -37,14 +38,9 @@ defmodule TodoMe.BoardSearchHintSpex do
         {:ok, context}
       end
 
-      then_ "the hint says Enter and Esc go back to the board", context do
-        assert AppReset.wait_for_view(&(&1.focus == :search))
-
-        assert AppReset.wait_for_text?("enter/esc back to board"),
-               "the hint never named the board"
-
-        refute AppReset.wait_for_text?("enter/esc back to list", 300),
-               "the hint still says the list"
+      then_ "the bar has the keyboard on the board, and no key hint is drawn", context do
+        assert AppReset.wait_for_view(&(&1.focus == :search and &1.mode == :kanban))
+        assert AppReset.key_hints() == [], "key hints drawn: #{inspect(AppReset.key_hints())}"
 
         {:ok, context}
       end
@@ -68,11 +64,20 @@ defmodule TodoMe.BoardSearchHintSpex do
         {:ok, context}
       end
 
-      then_ "the hint names the calendar", context do
-        assert AppReset.wait_for_view(&(&1.focus == :search))
+      then_ "the bar has the keyboard on the calendar", context do
+        assert AppReset.wait_for_view(&(&1.focus == :search and &1.mode == :calendar))
+        assert AppReset.key_hints() == [], "key hints drawn: #{inspect(AppReset.key_hints())}"
+        {:ok, context}
+      end
 
-        assert AppReset.wait_for_text?("enter/esc back to calendar"),
-               "the hint never named the calendar"
+      when_ "Esc is pressed on the calendar", context do
+        Keyboard.chord(:key_esc)
+        {:ok, context}
+      end
+
+      then_ "the calendar is still the view, and the bar has let go", context do
+        assert AppReset.wait_for_view(&(&1.focus == :list and &1.mode == :calendar)),
+               "Esc left #{inspect(Map.take(AppReset.view(), [:mode, :focus]))}"
 
         {:ok, context}
       end

@@ -6,14 +6,15 @@ defmodule TodoMe.HintsOnVanishedPaneSpex do
   From QA B-423 (shift 20261018-194001): after B-422 made Enter and space do
   nothing over "This TODO is no longer here", the bar still offered
   "enter open" and "space done".
+
+  Since T-98 the status bar draws no key hints at all (help says the keys),
+  so this now holds that the vanished pane brings none back.
   """
   use SexySpex
 
   alias TodoMe.TestHelpers.{AppReset, MemexSeeder}
 
   @gone "Old idea"
-  @plain ~r/^j\/k move\s+enter open\s+space done\s+n new\s+\/ search$/
-  @vanished ~r/^j\/k move\s+n new\s+\/ search$/
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -23,15 +24,15 @@ defmodule TodoMe.HintsOnVanishedPaneSpex do
   end
 
   spex "Hints over a pane whose TODO another client deleted",
-    description: "drop enter open and space done, which act on nothing there",
+    description: "offer no enter open or space done, which act on nothing there",
     tags: [:status_bar, :memex, :hints] do
     scenario "the open TODO is deleted elsewhere" do
-      given_ "\"#{@gone}\" open, with the list's usual hints", context do
+      given_ "\"#{@gone}\" open, and no key hints", context do
         AppReset.reset!()
         uuid = AppReset.todo!(@gone).uuid
         AppReset.click_todo!(@gone)
         assert AppReset.wait_for_view(&(&1.selected_uuid == uuid))
-        assert AppReset.wait_for_text_matching?(@plain), "the usual hints are not drawn"
+        assert AppReset.key_hints() == [], "key hints drawn: #{inspect(AppReset.key_hints())}"
         {:ok, context}
       end
 
@@ -42,12 +43,10 @@ defmodule TodoMe.HintsOnVanishedPaneSpex do
         {:ok, context}
       end
 
-      then_ "the hints offer only j/k, n and /", context do
-        assert AppReset.wait_for_text_matching?(@vanished),
-               "hints drawn: " <>
-                 inspect(Enum.filter(ScenicMcp.Query.rendered_text_list(), &(&1 =~ ~r/j\/k/)))
-
-        refute AppReset.wait_for_text_matching?(@plain, 300)
+      then_ "the pane stays open, and the bar offers no keys", context do
+        assert is_binary(AppReset.view().selected_uuid), "the pane shut"
+        Process.sleep(300)
+        assert AppReset.key_hints() == [], "key hints drawn: #{inspect(AppReset.key_hints())}"
         AppReset.reset!()
         {:ok, context}
       end

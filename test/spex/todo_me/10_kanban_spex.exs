@@ -53,8 +53,10 @@ defmodule TodoMe.KanbanSpex do
         :ok
       end
 
-      then_ "the hints change to the board's own keys" do
-        assert AppReset.wait_for_text?("h/l column")
+      # T-98: the board's keys were a status-bar hint; the bar draws none now.
+      then_ "the board has the keyboard, and the status bar names no keys" do
+        assert AppReset.view().mode == :kanban
+        assert AppReset.key_hints() == [], "key hints drawn: #{inspect(AppReset.key_hints())}"
         :ok
       end
     end

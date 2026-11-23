@@ -878,6 +878,18 @@ defmodule TodoMe.TestHelpers.AppReset do
     poll(fn -> ScenicMcp.Query.text_visible?(text) end, timeout_ms)
   end
 
+  # The status bar's old key hints (T-98 removed them; help says the keys).
+  # Anchored at the start, as the bar drew them, so the editor's own "ctrl+s
+  # saves, esc cancels" and a title like "Shave edit…" never count.
+  @key_hint ~r{^(j/k move|c back to list|tab choose|ctrl\+enter create|esc cancel$|enter/esc back|ctrl\+s save\s|enter add\s|enter move under first|enter blocked by first|e edit\s)}
+
+  @doc """
+  Every drawn string that reads as one of the status bar's old key hints
+  ("j/k move …", "esc cancel", …). T-98 took them out, so `[]` is the bar's
+  own claim that it draws none.
+  """
+  def key_hints, do: Enum.filter(ScenicMcp.Query.rendered_text_list(), &(&1 =~ @key_hint))
+
   @doc "Waits for `text` to *stop* being on screen."
   def wait_for_no_text?(text, timeout_ms \\ 3_000) do
     poll(fn -> not ScenicMcp.Query.text_visible?(text) end, timeout_ms)

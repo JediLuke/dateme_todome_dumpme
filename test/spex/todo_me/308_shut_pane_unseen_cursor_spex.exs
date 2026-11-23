@@ -8,7 +8,8 @@ defmodule TodoMe.ShutPaneUnseenCursorSpex do
   plants" open, a search for "tap" and the pane's ×, no row was highlighted
   but space completed Water, `>` stepped its status, Enter opened it again,
   `x` asked to delete it and `e` opened its editor, all unseen in the list;
-  the hints still offered "enter open   space done".
+  the hints still offered "enter open   space done". Since T-98 the status
+  bar draws no key hints; the keys acting on nothing is what is held here.
   """
   use SexySpex
 
@@ -16,8 +17,6 @@ defmodule TodoMe.ShutPaneUnseenCursorSpex do
   alias TodoMe.TestHelpers.{AppReset, Keyboard}
 
   @open "Water the plants"
-  @plain ~r/^j\/k move\s+enter open\s+space done\s+n new\s+\/ search$/
-  @unseen ~r/^j\/k move\s+n new\s+\/ search$/
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -62,10 +61,8 @@ defmodule TodoMe.ShutPaneUnseenCursorSpex do
         {:ok, Map.merge(context, %{uuid: uuid, before: statuses(snap)})}
       end
 
-      then_ "the hints offer only j/k, n and /", context do
-        assert AppReset.wait_for_text_matching?(@unseen),
-               "hints drawn: " <>
-                 inspect(Enum.filter(ScenicMcp.Query.rendered_text_list(), &(&1 =~ ~r/j\/k/)))
+      then_ "the status bar offers no keys", context do
+        assert AppReset.key_hints() == [], "key hints drawn: #{inspect(AppReset.key_hints())}"
 
         {:ok, context}
       end
@@ -105,14 +102,11 @@ defmodule TodoMe.ShutPaneUnseenCursorSpex do
         {:ok, context}
       end
 
-      then_ "j steps onto a drawn row, with the usual hints", context do
+      then_ "j steps onto a drawn row", context do
         Keyboard.type("j")
 
         assert AppReset.wait_for_todos(&highlighted?/1),
                "j left no row highlighted (cursor #{inspect(TodoStore.sync().cursor)})"
-
-        assert AppReset.wait_for_text_matching?(@plain),
-               "the usual hints are not back over a highlighted row"
 
         {:ok, Map.put(context, :row, TodoStore.sync().cursor)}
       end
