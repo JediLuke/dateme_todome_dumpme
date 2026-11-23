@@ -282,7 +282,8 @@ defmodule TodoMe.TagsSpex do
         TodoMe.TestHelpers.Keyboard.type("urg")
         Process.sleep(300)
 
-        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the match.
+        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the
+        # match.
         TodoMe.TestHelpers.Keyboard.chord(:key_down)
         Process.sleep(200)
         TodoMe.TestHelpers.Keyboard.chord(:key_down)
@@ -571,7 +572,8 @@ defmodule TodoMe.TagsSpex do
         Keyboard.chord(:key_esc)
         Process.sleep(500)
 
-        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the match.
+        # Down lights "+ new tag …" first, the band's first bubble (T-131); the second Down the
+        # match.
         Keyboard.chord(:key_down)
         Process.sleep(200)
         Keyboard.chord(:key_down)

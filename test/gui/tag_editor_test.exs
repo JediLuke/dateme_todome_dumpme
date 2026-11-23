@@ -72,6 +72,9 @@ defmodule TodoMe.GUI.Widgets.TagEditorTest do
   # the host gave it, so with one row of chosen chips it was 64 high and the
   # third row of labels showed its tops for 6 px under the band's edge.
   test "the band is a whole number of label rows tall, in any room" do
+    # Rooms 20..31 are below one row (6 + 26 = 32): no host gives one (New
+    # TODO's least is 56, the editor's 84), but the band must still be one
+    # whole row there, overhanging the room rather than drawing none.
     for room <- 20..200, extra <- [0, 1] do
       tags =
         if extra == 0, do: ["a"], else: for(n <- 1..5, do: String.duplicate("x", 15) <> "#{n}")
