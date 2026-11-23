@@ -181,6 +181,17 @@ defmodule TodoMe.RadixCache.ViewStoreTest do
     assert ViewStore.sync().status_message == nil
   end
 
+  # T-161: a stale `Moved "X" down to row N` is withdrawn, never a newer line.
+  test "a guarded clear clears only the message it names" do
+    ViewStore.show_status("Moved \"A\" down to row 9")
+    ViewStore.show_status("something newer")
+    ViewStore.clear_status("Moved \"A\" down to row 9")
+    assert %{text: "something newer"} = ViewStore.sync().status_message
+
+    ViewStore.clear_status("something newer")
+    assert ViewStore.sync().status_message == nil
+  end
+
   # QA B-123 (Q-031): unsaved text in the pane holds it on its TODO.
   test "opening another TODO is refused while the pane holds unsaved text" do
     ViewStore.open_details("a")
