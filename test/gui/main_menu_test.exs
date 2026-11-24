@@ -298,4 +298,32 @@ defmodule TodoMe.GUI.Components.MainMenuTest do
       assert [%{styles: %{input: [:cursor_button]}}] = Scenic.Graph.get(graph, :main_menu_button)
     end
   end
+
+  describe "the panels on card (T-176)" do
+    alias TodoMe.GUI.Theme
+
+    # DESIGN.md "Menu": the open list is `card`, one step above the page, so
+    # Day · Night's `surface` track shows in it (DF-006). `panel` is the
+    # page's `surface`.
+    test "the menu's panel and the zone list fill card, outlined in line" do
+      {r, g, b} = Theme.color(:card)
+      card = {:color, {:color_rgba, {r, g, b, 255}}}
+      {lr, lg, lb} = Theme.color(:border)
+      line = {1, {:color, {:color_rgba, {lr, lg, lb, 255}}}}
+      refute Theme.color(:card) == Theme.color(:surface)
+
+      {todos, view} = snapshots([], nil, %{})
+      model = MainMenu.model(todos, view)
+      graph = MainMenu.draw_panel(Scenic.Graph.build(), model, {1668, 46}, nil)
+
+      assert [%{styles: %{fill: ^card, stroke: ^line}}] =
+               Scenic.Graph.get(graph, :main_menu_panel)
+
+      rows = MainMenu.zone_rows(:system)
+      graph = MainMenu.draw_zone_list(Scenic.Graph.build(), rows, {1000, 46}, 300, 0, nil)
+
+      assert [%{styles: %{fill: ^card, stroke: ^line}}] =
+               Scenic.Graph.get(graph, :main_menu_zone_list)
+    end
+  end
 end

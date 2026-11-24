@@ -204,7 +204,9 @@ defmodule TodoMe.GUI.Components.MainMenu do
       |> Scenic.Primitives.rect({@width, height(model)},
         id: :main_menu_panel,
         input: [:cursor_button],
-        fill: Theme.color(:panel),
+        # `card`, one step above the page it opens over, so Day · Night's
+        # `surface` track shows in it (DESIGN.md "Menu", T-176).
+        fill: Theme.color(:card),
         stroke: {1, Theme.color(:border)},
         translate: {left, top}
       )
@@ -322,7 +324,7 @@ defmodule TodoMe.GUI.Components.MainMenu do
       Scenic.Primitives.rect(graph, {@zone_width, height},
         id: :main_menu_zone_list,
         input: [:cursor_button],
-        fill: Theme.color(:panel),
+        fill: Theme.color(:card),
         stroke: {1, Theme.color(:border)},
         translate: {left, top}
       )
