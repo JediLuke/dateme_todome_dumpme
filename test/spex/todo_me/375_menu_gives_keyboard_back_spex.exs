@@ -63,7 +63,7 @@ defmodule TodoMe.MenuGivesKeyboardBackSpex do
         end
 
         when_ "the menu opens on ⋯ and closes by #{label}, then box and Enter", context do
-          close_menu!(unquote(route))
+          close_menu!(route)
           Keyboard.type("box")
           Process.sleep(400)
 
@@ -101,7 +101,7 @@ defmodule TodoMe.MenuGivesKeyboardBackSpex do
         end
 
         when_ "the menu opens on ⋯ and closes by #{label}, then er", context do
-          close_menu!(unquote(route))
+          close_menu!(route)
           Keyboard.type("er")
           {:ok, context}
         end
@@ -132,7 +132,9 @@ defmodule TodoMe.MenuGivesKeyboardBackSpex do
     {x, y} = AppReset.element_point!(:main_menu_button)
     Probes.click(x, y)
     assert AppReset.wait_for_text?("Keyboard shortcuts"), "the dots opened no menu"
-    Process.sleep(300)
+    # Past the open's double-click hold (500 ms, QA B-156): a second press
+    # inside it is the same click's and would not reach the dots.
+    Process.sleep(700)
   end
 
   defp close_menu!(:again) do

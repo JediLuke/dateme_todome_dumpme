@@ -103,6 +103,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # The pane's own fields, as the view store's focus names them: the ones a
   # dialog's close hands back from `:list` (`:open_held`).
   @pane_fields [:subtask, :parent_pick, :blocker_pick]
+  # How long after a field's blur a menu opening counts as the press
+  # that blurred it (T-181).
+  @menu_blur_ms 500
   @pane_field_ids [
     subtask: :subtask_field,
     parent_pick: :parent_pick_field,
@@ -475,8 +478,12 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
           {:blocker_pick, String.trim(state.blocker_query) != "", :blocker_pick_field}
         ]
 
+        # That one goes back empty too: its outline and caret said typing
+        # goes there (shell spec §4, T-181).
         {back, rest} =
           Enum.split_with(fields, fn {focus, _, _} -> focus == state.return_field end)
+
+        back = Enum.map(back, fn {focus, _, field} -> {focus, true, field} end)
 
         case Enum.find(back ++ rest, fn {_, text?, _} -> text? end) do
           {focus, _, field} ->
@@ -579,12 +586,36 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
 
   # The press on a menu row reaches the field under it after the menu has
   # closed, so the guard outlasts the menu by a moment (QA B-152).
-  def handle_put(:menu_opened, scene),
-    do: {:noreply, assign(scene, state: %{scene.assigns.state | pointer_guard?: true})}
+  #
+  # The press on ⋯ blurs the field typed in, which releases the focus to
+  # `:list`, so the field is remembered here, whichever lands first: the
+  # store still naming it, or its blur just now (T-181).
+  def handle_put(:menu_opened, scene) do
+    state = scene.assigns.state
 
-  def handle_put(:menu_closed, scene) do
+    {:noreply,
+     assign(scene, state: %{state | pointer_guard?: true}, menu_field: menu_field(scene))}
+  end
+
+  # Closed with nothing sent elsewhere: the field it took the keyboard from
+  # has it back, empty or not (shell spec §4, T-181), once the blur has
+  # landed. The field stays remembered for a Day / Night carry.
+  def handle_put({:menu_closed, :give_back}, scene) do
     Process.send_after(self(), :pointer_settled, 150)
-    {:noreply, scene}
+
+    case scene.assigns[:menu_field] do
+      nil ->
+        {:noreply, scene}
+
+      field ->
+        Process.send_after(self(), :open_held, @keep_typing_ms)
+        {:noreply, assign(scene, state: %{scene.assigns.state | return_field: field})}
+    end
+  end
+
+  def handle_put({:menu_closed, _how}, scene) do
+    Process.send_after(self(), :pointer_settled, 150)
+    {:noreply, assign(scene, menu_field: nil)}
   end
 
   def handle_put(:blur, scene) do
@@ -648,7 +679,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
           subtask_text: state.subtask_text,
           parent_query: state.parent_query,
           blocker_query: state.blocker_query,
-          focus: Map.get(state.view, :focus),
+          focus: carried_focus(scene),
           editor_field: state.editor_field
         }
       end
@@ -1295,7 +1326,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   def handle_event({:focus_lost, :blocker_pick_field}, _from, scene) do
     ViewStore.release_focus(:blocker_pick)
     Scenic.Scene.put_child(scene, :blocker_pick_field, :blur)
-    {:halt, scene}
+    {:halt, field_lost(scene, :blocker_pick)}
   end
 
   # Pasted lines become one, as the search bar's do: kept, the one-line
@@ -1314,7 +1345,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   def handle_event({:focus_lost, :parent_pick_field}, _from, scene) do
     ViewStore.release_focus(:parent_pick)
     Scenic.Scene.put_child(scene, :parent_pick_field, :blur)
-    {:halt, scene}
+    {:halt, field_lost(scene, :parent_pick)}
   end
 
   # Pasted lines become one, as in "make subtask of…": kept, the one-line
@@ -1340,7 +1371,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   def handle_event({:focus_lost, :subtask_field}, _from, scene) do
     ViewStore.release_focus(:subtask)
     Scenic.Scene.put_child(scene, :subtask_field, :blur)
-    {:halt, scene}
+    {:halt, field_lost(scene, :subtask)}
   end
 
   # A pick or Clear closes the calendar, and a double-click's second press
@@ -2070,6 +2101,30 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       scene |> rerender(%{state | draft: carry.draft}) |> report_unsaved() |> keep_keyboard(carry)
     else
       keep_keyboard(scene, carry)
+    end
+  end
+
+  # The pane field that had the keyboard when ⋯ was pressed (T-181).
+  defp menu_field(scene) do
+    focus = Map.get(scene.assigns.state.view, :focus)
+    now = System.monotonic_time(:millisecond)
+
+    case scene.assigns[:field_lost] do
+      _ when focus in @pane_fields -> focus
+      {field, at} when focus == :list and now - at <= @menu_blur_ms -> field
+      _other -> nil
+    end
+  end
+
+  defp field_lost(scene, focus),
+    do: assign(scene, field_lost: {focus, System.monotonic_time(:millisecond)})
+
+  # A switch from the menu reads `:list` once the ⋯ press has blurred a
+  # field here: the carry names that field instead (T-181).
+  defp carried_focus(scene) do
+    case Map.get(scene.assigns.state.view, :focus) do
+      :list -> scene.assigns[:menu_field] || :list
+      focus -> focus
     end
   end
 
