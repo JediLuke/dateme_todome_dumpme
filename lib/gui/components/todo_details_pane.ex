@@ -103,6 +103,11 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # The pane's own fields, as the view store's focus names them: the ones a
   # dialog's close hands back from `:list` (`:open_held`).
   @pane_fields [:subtask, :parent_pick, :blocker_pick]
+  @pane_field_ids [
+    subtask: :subtask_field,
+    parent_pick: :parent_pick_field,
+    blocker_pick: :blocker_pick_field
+  ]
   # A second press on the same TODO's Complete within this is the same click.
   @double_click_ms 500
 
@@ -424,6 +429,25 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       else: handle_info(:open_held, assign(scene, settling: nil))
   end
 
+  # After a theme switch (T-179, see `keep_keyboard/2`): unless something
+  # has taken the keyboard since, the field it came from has it back.
+  def handle_info({:keep_carried_focus, focus}, %{assigns: %{state: state}} = scene) do
+    case state do
+      # The store still names the field: only the widget lost its focus.
+      %{view: %{editing?: false, focus: ^focus}, open_dropdown: nil} when focus in @pane_fields ->
+        field = Keyword.fetch!(@pane_field_ids, focus)
+        if drawn?(state, field), do: Scenic.Scene.put_child(scene, field, :focus)
+        {:noreply, scene}
+
+      %{view: %{editing?: false, focus: :list}, open_dropdown: nil} ->
+        return_field = if focus in @pane_fields, do: focus
+        handle_info(:open_held, assign(scene, state: %{state | return_field: return_field}))
+
+      _state ->
+        {:noreply, scene}
+    end
+  end
+
   # A switch refused, or the open TODO's own row pressed, while text here is
   # unsaved: you stay where you were, keyboard included. The editor field
   # the press blurred, or the half-typed subtask's field once the keyboard
@@ -623,7 +647,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
           tag_text: state.tag_text,
           subtask_text: state.subtask_text,
           parent_query: state.parent_query,
-          blocker_query: state.blocker_query
+          blocker_query: state.blocker_query,
+          focus: Map.get(state.view, :focus),
+          editor_field: state.editor_field
         }
       end
 
@@ -2041,9 +2067,35 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
           do: Scenic.Scene.put_child(scene, id, Map.get(carry.draft, key))
 
       if carry.tag_text != "", do: Scenic.Scene.put_child(scene, :tag_editor, carry.tag_text)
-      scene |> rerender(%{state | draft: carry.draft}) |> report_unsaved()
+      scene |> rerender(%{state | draft: carry.draft}) |> report_unsaved() |> keep_keyboard(carry)
     else
-      scene
+      keep_keyboard(scene, carry)
+    end
+  end
+
+  # The field that had the keyboard when ⋯ was pressed has it again (T-179,
+  # QA F-051): the keyboard's place is part of "colour only" (shell spec
+  # §4). Without it the editor read Editing with no field focused: typing
+  # and Ctrl+S went nowhere, and Esc, the pane's own key, threw the carried
+  # edit away. The caret comes back at the end of the text the put left.
+  # The press on ⋯ blurred a subtask or picker field, which released the
+  # focus to `:list`; the field it came from goes first, then the first
+  # with text, as after a dialog (`:open_held`). Later, by a message: a
+  # render still queued would build that field again, unfocused.
+  defp keep_keyboard(%{assigns: %{state: state}} = scene, carry) do
+    focus = Map.get(carry, :focus)
+
+    cond do
+      focus == :details and carry.editing? and state.view.editing? ->
+        editor_field = Map.get(carry, :editor_field) || :title_editor
+        focus_editor(assign(scene, state: %{state | editor_field: editor_field}))
+
+      focus in [:list | @pane_fields] and not state.view.editing? ->
+        Process.send_after(self(), {:keep_carried_focus, focus}, @keep_typing_ms)
+        scene
+
+      true ->
+        scene
     end
   end
 
