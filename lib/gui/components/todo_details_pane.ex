@@ -2335,7 +2335,8 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       selected: picker_date(todo, which),
       placeholder: placeholder,
       # The calendar marks the Settings zone's today, not UTC's (QA B-096).
-      today: &TodoMe.Core.Clock.today/0
+      today: &TodoMe.Core.Clock.today/0,
+      colors: Theme.date_picker_colors()
     }
   end
 

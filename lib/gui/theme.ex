@@ -268,6 +268,41 @@ defmodule TodoMe.GUI.Theme do
     }
   end
 
+  @doc """
+  Colours for `ScenicWidgets.DatePicker` (its `colors:`), from DESIGN.md's
+  "Date picker": a `card` panel with a `line` outline, day numbers `text`
+  (outside the month `text_faint`), weekday letters `text_faint`, hover
+  `card_hover`, today a 1 px `accent` ring, the chosen day an `accent` fill
+  with `text_inverse`. Its button is skinned as the other pane controls
+  (`widget_theme/1`). Read at each build, so it follows the mode in force.
+  """
+  def date_picker_colors do
+    %{
+      bg: color(:card),
+      bg_hover: color(:card_hover),
+      bg_open: color(:card_hover),
+      border: color(:border),
+      border_focus: color(:accent),
+      text: color(:text),
+      text_muted: color(:text_muted),
+      dropdown_bg: color(:card),
+      day_name_text: color(:text_faint),
+      day_bg: color(:card),
+      day_hover: color(:card_hover),
+      day_selected: color(:accent),
+      day_selected_text: color(:text_inverse),
+      day_today: color(:card),
+      day_today_ring: color(:accent),
+      day_other_month: color(:card),
+      day_other_month_text: color(:text_faint),
+      nav_btn: color(:card),
+      nav_btn_hover: color(:card_hover),
+      clear_btn: color(:card_hover),
+      clear_btn_hover: color(:border),
+      clear_btn_text: color(:text)
+    }
+  end
+
   @doc "Field colours for a field sitting on a raised panel."
   def field_colors(:sunken) do
     %{field_colors() | background: color(:chrome)}
