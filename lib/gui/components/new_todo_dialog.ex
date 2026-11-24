@@ -396,7 +396,26 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
     rerender(scene, state)
   end
 
+  # A theme switch rebuilds this dialog from nothing (T-177): the parked
+  # draft goes to the root first and comes back to the new dialog, so a
+  # switch changes colour only (shell spec §4). The fields' undo history
+  # does not come with it. A shown dialog can't be under the menu (the ⋯
+  # press parks it), so only a parked draft is carried.
+  def handle_put(
+        {:theme_carry, %{draft: draft, tag_text: tag_text, parent_query: parent_query}},
+        scene
+      ) do
+    state = %{scene.assigns.state | draft: draft, tag_text: tag_text, parent_query: parent_query}
+    rerender(scene, state)
+  end
+
   def handle_put(_other, scene), do: {:noreply, scene}
+
+  @impl GenServer
+  def handle_call(:theme_carry, _from, scene) do
+    %{draft: draft, tag_text: tag_text, parent_query: parent_query} = scene.assigns.state
+    {:reply, %{draft: draft, tag_text: tag_text, parent_query: parent_query}, scene}
+  end
 
   @impl GenServer
   def handle_cast({:focus, _id}, scene), do: {:noreply, scene}
