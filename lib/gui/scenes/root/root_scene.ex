@@ -252,26 +252,60 @@ defmodule TodoMe.GUI.RootScene do
   defp blur(_scene, _other), do: :ok
 
   defp render_snapshot(scene, new_state) do
-    {scene, old_state} = switch_theme(scene, scene.assigns.state, new_state)
+    {scene, old_state, carried} = switch_theme(scene, scene.assigns.state, new_state)
     graph = Renderizer.render(scene.assigns.graph, scene, old_state, new_state)
 
     scene
     |> assign(state: new_state, graph: graph)
     |> push_graph(graph)
+    |> carry_in(carried)
   end
 
   # A new theme mode (T-53) is put in force, then every layer is stopped and
-  # built again from nothing, so each child draws from the new tokens.
+  # built again from nothing, so each child draws from the new tokens. A
+  # switch changes colour only (shell spec §4, T-177): what a child holds
+  # that the stores don't is asked for first and handed to its successor.
   defp switch_theme(scene, old_state, new_state) do
     mode = Map.get(new_state.view, :theme, :night)
 
     if Map.get(old_state.view, :theme, :night) == mode do
-      {scene, old_state}
+      {scene, old_state, %{}}
     else
+      carried = carry_out(scene)
       TodoMe.GUI.Theme.put_mode(mode)
       cleared = Renderizer.clear(scene.assigns.graph)
-      {scene |> assign(graph: cleared) |> push_graph(cleared), nil}
+      {scene |> assign(graph: cleared) |> push_graph(cleared), nil, carried}
     end
+  end
+
+  # The children whose own state outlives a theme switch. Each answers
+  # `:theme_carry` with a term (or nil) and takes it back as a
+  # `{:theme_carry, term}` put. A child that is slow or gone carries nothing:
+  # the switch must never wait on it for long.
+  @carried [:new_todo_dialog]
+  @carry_timeout 500
+
+  defp carry_out(scene) do
+    for id <- @carried,
+        {:ok, [pid | _]} <- [Scenic.Scene.child(scene, id)],
+        carry = ask_carry(pid),
+        carry != nil,
+        into: %{},
+        do: {id, carry}
+  end
+
+  defp ask_carry(pid) do
+    GenServer.call(pid, :theme_carry, @carry_timeout)
+  catch
+    :exit, _ -> nil
+  end
+
+  defp carry_in(scene, carried) do
+    Enum.each(carried, fn {id, carry} ->
+      Scenic.Scene.put_child(scene, id, {:theme_carry, carry})
+    end)
+
+    scene
   end
 
   @doc false
