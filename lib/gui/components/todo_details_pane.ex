@@ -692,7 +692,8 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
           parent_query: state.parent_query,
           blocker_query: state.blocker_query,
           focus: carried_focus(scene),
-          editor_field: state.editor_field
+          editor_field: state.editor_field,
+          description_caret: FieldText.caret(scene, :description_editor)
         }
       end
 
@@ -2110,11 +2111,31 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
           do: Scenic.Scene.put_child(scene, id, Map.get(carry.draft, key))
 
       if carry.tag_text != "", do: Scenic.Scene.put_child(scene, :tag_editor, carry.tag_text)
-      scene |> rerender(%{state | draft: carry.draft}) |> report_unsaved() |> keep_keyboard(carry)
+
+      scene
+      |> rerender(%{state | draft: carry.draft})
+      |> report_unsaved()
+      |> keep_keyboard(carry)
+      |> keep_description_caret(carry)
     else
       keep_keyboard(scene, carry)
     end
   end
+
+  # The description box comes back with its caret where it was, which
+  # scrolls the box to it (T-177 part 4b, shell spec §7 item 11): the box
+  # was rebuilt at its first line, the caret after the last typed line out
+  # of view. Contrib's text field takes no starting scroll, so this is the
+  # floor the designer allowed: the caret in view. A box scrolled by typing
+  # comes back exactly; one wheeled away from its caret comes back at the
+  # caret (DEVIATIONS.md). Last, after the text put that moved the caret to
+  # the end and the render that follows it.
+  defp keep_description_caret(scene, %{description_caret: {_line, _col} = caret}) do
+    Scenic.Scene.put_child(scene, :description_editor, {:action, {:set_cursor, caret}})
+    scene
+  end
+
+  defp keep_description_caret(scene, _carry), do: scene
 
   # The pane field that had the keyboard when ⋯ was pressed (T-181).
   defp menu_field(scene) do
