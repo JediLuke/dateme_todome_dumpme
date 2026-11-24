@@ -14,6 +14,12 @@ defmodule TodoMe.ThemeSwitchKeepsDescriptionScrollSpex do
   box. Then a typed word lands where the caret was, after `line 35` and
   before the stored text (the put alone would leave it at the text's end),
   and Save stores it there.
+
+  Before that word, the box must also be scrollable as drawn (part 4c): its
+  scrollbar drawn, and the wheel taking it up and back down to `line 35`.
+  Contrib's text field measured its content only on a key, so the rebuilt
+  box, born with the short stored text, drew no bar and its wheel stopped at
+  the stored text's foot until something was typed.
   """
   use SexySpex
 
@@ -88,6 +94,20 @@ defmodule TodoMe.ThemeSwitchKeepsDescriptionScrollSpex do
         assert AppReset.wait_for_view(&(&1.editing? and &1.pane_unsaved?)),
                "the switch threw the edit away"
 
+        assert wait_until(fn -> box().scrollbar? end),
+               "the description box drew no scrollbar after the switch"
+
+        wheel_box(3)
+
+        assert wait_until(fn -> box().scroll_y < context.before.scroll_y end),
+               "the wheel did not move the box up: #{inspect(box())}"
+
+        wheel_box(-30)
+
+        assert wait_until(fn -> box().scroll_y >= context.before.scroll_y end),
+               "the wheel could not take the box back down to line #{@lines}: it was " <>
+                 "#{context.before.scroll_y}, it is #{box().scroll_y}"
+
         Keyboard.type(@tail)
         Process.sleep(400)
         AppReset.press_element!(:save_todo)
@@ -111,8 +131,9 @@ defmodule TodoMe.ThemeSwitchKeepsDescriptionScrollSpex do
     end
   end
 
-  # The description box as drawn: its fill, and its scroll (the translate
-  # straight after its scissor, `{0, -offset_y}`).
+  # The description box as drawn: its fill, its scroll (the translate
+  # straight after its scissor, `{0, -offset_y}`), and whether it draws its
+  # scrollbar (contrib's track and thumb, 10 px wide rounded rectangles).
   defp box do
     {:ok, vp} = Scenic.ViewPort.info(:main_viewport)
 
@@ -128,11 +149,31 @@ defmodule TodoMe.ThemeSwitchKeepsDescriptionScrollSpex do
             _other -> nil
           end)
 
-        %{fill: fill, scroll_y: scroll_y}
+        scrollbar? =
+          Enum.count(script, &match?({:draw_rrect, {10, _h, _r, _flag}}, &1)) >= 2
+
+        %{fill: fill, scroll_y: scroll_y, scrollbar?: scrollbar?}
 
       [] ->
-        %{fill: nil, scroll_y: nil}
+        %{fill: nil, scroll_y: nil, scrollbar?: false}
     end
+  end
+
+  # Real wheel notches over the box's middle (Scenic's wheel is positive-up).
+  # The pointer goes there first, as a hand's would.
+  defp wheel_box(notches) do
+    {:ok, %{position: %{x: x, y: y}}} =
+      ScenicMcp.Tools.hover_element(%{"element_id" => "description_editor"})
+
+    Process.sleep(80)
+    step = if notches < 0, do: -1, else: 1
+
+    for _ <- 1..abs(notches) do
+      Probes.send_scroll(0, step, x, y)
+      Process.sleep(60)
+    end
+
+    Process.sleep(400)
   end
 
   defp wait_until(fun, timeout_ms \\ 4_000) do
