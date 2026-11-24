@@ -282,7 +282,7 @@ defmodule TodoMe.GUI.RootScene do
   # `:theme_carry` with a term (or nil) and takes it back as a
   # `{:theme_carry, term}` put. A child that is slow or gone carries nothing:
   # the switch must never wait on it for long.
-  @carried [:new_todo_dialog]
+  @carried [:new_todo_dialog, :details_pane]
   @carry_timeout 500
 
   defp carry_out(scene) do
@@ -297,7 +297,10 @@ defmodule TodoMe.GUI.RootScene do
   defp ask_carry(pid) do
     GenServer.call(pid, :theme_carry, @carry_timeout)
   catch
-    :exit, _ -> nil
+    # Said, so a lost draft shows in the log rather than going silently.
+    :exit, reason ->
+      Logger.warning("theme switch: a child carried nothing over: #{inspect(reason)}")
+      nil
   end
 
   defp carry_in(scene, carried) do
