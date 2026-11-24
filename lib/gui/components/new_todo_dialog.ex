@@ -1536,7 +1536,8 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
         selected: draft.due_date,
         placeholder: "Due date",
         # The calendar marks the Settings zone's today, not UTC's (QA B-096).
-        today: &TodoMe.Core.Clock.today/0
+        today: &TodoMe.Core.Clock.today/0,
+        colors: Theme.date_picker_colors()
       },
       id: :dialog_due_date,
       translate: {x + 360, bounds.y + controls_y(frame)}

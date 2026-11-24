@@ -85,6 +85,35 @@ defmodule TodoMe.GUI.ThemeTest do
     end
   end
 
+  describe "date_picker_colors/0" do
+    test "names every DatePicker colour, from the tokens of the mode in force" do
+      for mode <- [:night, :day] do
+        Theme.put_mode(mode)
+        colors = Theme.date_picker_colors()
+
+        assert Map.keys(colors) |> Enum.sort() ==
+                 ScenicWidgets.DatePicker.default_colors() |> Map.keys() |> Enum.sort()
+
+        assert colors.dropdown_bg == Theme.token(:card, mode)
+        assert colors.border == Theme.token(:line, mode)
+        assert colors.text == Theme.token(:text, mode)
+        assert colors.day_name_text == Theme.token(:text_faint, mode)
+        assert colors.day_selected == Theme.token(:accent, mode)
+        assert colors.day_selected_text == Theme.token(:text_inverse, mode)
+        assert colors.day_today_ring == Theme.token(:accent, mode)
+      end
+    end
+
+    test "by day no colour of the picker is one of its dark defaults" do
+      Theme.put_mode(:day)
+      dark = ScenicWidgets.DatePicker.default_colors() |> Map.values() |> MapSet.new()
+
+      for {key, colour} <- Theme.date_picker_colors() do
+        refute colour in dark, "#{key} by day is the night default #{inspect(colour)}"
+      end
+    end
+  end
+
   describe "contrast, as DESIGN.md measures it" do
     @fills [:chrome, :surface, :card, :card_hover, :selected]
 
