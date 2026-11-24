@@ -103,6 +103,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   # How recent a blur must be to have come from the press that bumped
   # `held_opens` (QA B-274).
   @search_held_window_ms 400
+  # How long after a menu closes its press, or the dialog its row opened,
+  # still counts as that close (T-182, T-183).
+  @menu_settle_ms 500
 
   @impl Scenic.Component
   def validate(%{frame: %Widgex.Frame{}} = data), do: {:ok, data}
@@ -280,6 +283,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       end
 
     state = scene.assigns.state
+    scene = dialog_gives_search_back(scene, old, view)
 
     # A focus flip to or from the search bar shows or hides the suggestion
     # popup — the focus_gained rerender alone races the view snapshot and
@@ -1130,7 +1134,14 @@ defmodule TodoMe.GUI.Components.ToolsBar do
         # panel's area is held (QA B-224).
         # Mark done opens nothing, so the keyboard goes back where it was;
         # a row that opens something gives it to that (shell spec §4, T-181).
-        close = if id == :toggle_complete, do: &shut_main_menu/1, else: &close_main_menu/1
+        # A dialog it opens gives the keyboard back to the field ⋯ took it
+        # from when it closes (shell spec §4, T-183): the search box from
+        # here, a pane field from the pane.
+        close =
+          if id == :toggle_complete,
+            do: &shut_main_menu/1,
+            else: &(&1 |> remember_menu_row() |> close_main_menu(:row))
+
         scene = scene |> close.() |> Dropdown.hold_after_menu_pick(main_area(state))
         menu_action(Atom.to_string(id), state)
         ViewStore.keep_typing()
@@ -1157,7 +1168,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     state = scene.assigns.state
 
     if in_band?(state, coords) do
-      scene = close_main_menu(scene)
+      # Whether it lands on nothing is up to the press re-sent below: the
+      # band's bare background gives the keyboard back (T-182).
+      scene = scene |> assign(band_close_at: now_ms()) |> close_main_menu(:band)
       screen = {cx + state.frame.pin.x, cy + state.frame.pin.y}
       Scenic.ViewPort.Input.send(scene.viewport, {:cursor_button, {:btn_left, 1, mods, screen}})
       {:noreply, scene}
@@ -1306,6 +1319,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
         :tools_background,
         %{assigns: %{state: %{open_dropdown: nil}}} = scene
       ) do
+    scene = give_back_after_band_close(scene)
     ViewStore.keep_typing()
     {:noreply, scene}
   end
@@ -1538,6 +1552,58 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
     close_main_menu(scene, :give_back)
   end
+
+  # A press on the band that closed the menu and landed on its bare
+  # background is a press on nothing (shell spec §4, T-182).
+  defp give_back_after_band_close(scene) do
+    at = scene.assigns[:band_close_at]
+    scene = assign(scene, band_close_at: nil)
+
+    if is_integer(at) and now_ms() - at <= @menu_settle_ms do
+      if gives_search_back?(scene) do
+        send(self(), :refocus_search)
+        Process.send_after(self(), :refocus_search, 80)
+      end
+
+      send_parent_event(scene, {:menu_closed, :give_back})
+    end
+
+    scene
+  end
+
+  # A row that may open a dialog: whether ⋯ took the keyboard from the
+  # search box, for the dialog's close (T-183).
+  defp remember_menu_row(scene),
+    do: assign(scene, menu_row: {scene.assigns[:main_from_search?] == true, now_ms()})
+
+  # The dialog a menu row opened has closed: the search box it took the
+  # keyboard from has it back, as the menu would have given it (shell spec
+  # §4, T-183). The closing press reaches the field too, so again later.
+  defp dialog_gives_search_back(scene, old, view) do
+    cond do
+      old.dialog == nil and view.dialog != nil ->
+        from_search? =
+          case scene.assigns[:menu_row] do
+            {true, at} -> now_ms() - at <= @menu_settle_ms
+            _other -> false
+          end
+
+        assign(scene, menu_row: nil, dialog_from_search?: from_search?)
+
+      old.dialog != nil and view.dialog == nil ->
+        if scene.assigns[:dialog_from_search?] == true and not view.editing? do
+          send(self(), :refocus_search)
+          Process.send_after(self(), :refocus_search, 80)
+        end
+
+        assign(scene, dialog_from_search?: false)
+
+      true ->
+        scene
+    end
+  end
+
+  defp now_ms, do: System.monotonic_time(:millisecond)
 
   defp gives_search_back?(scene) do
     view = scene.assigns.state.view

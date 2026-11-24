@@ -245,9 +245,12 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     # Which of the pane's fields the dialog took the keyboard from: the
     # store hands it back as `:list` (`ViewStore`'s `:close_dialog`), and
     # `:open_held` gives it to that field, not the first with text (T-93).
+    # A dialog a ⋯ row opened reads `:list`, since the ⋯ press blurred the
+    # field: the one ⋯ took the keyboard from goes back, empty or not
+    # (shell spec §4, T-183).
     state =
       if opened_dialog? and Map.get(old, :dialog) == nil,
-        do: %{state | return_field: if(old.focus in @pane_fields, do: old.focus)},
+        do: %{state | return_field: dialog_return_field(scene, old.focus)},
         else: state
 
     closed_list? = opened_dialog? and state.open_dropdown != nil
@@ -611,6 +614,15 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         Process.send_after(self(), :open_held, @keep_typing_ms)
         {:noreply, assign(scene, state: %{scene.assigns.state | return_field: field})}
     end
+  end
+
+  # A row that may open a dialog, or a press on the band that may land on
+  # nothing: the field stays remembered a moment, for the dialog's close or
+  # the press's give-back (T-182, T-183).
+  def handle_put({:menu_closed, how}, scene) when how in [:row, :band] do
+    Process.send_after(self(), :pointer_settled, 150)
+
+    {:noreply, assign(scene, menu_closed_at: System.monotonic_time(:millisecond))}
   end
 
   def handle_put({:menu_closed, _how}, scene) do
@@ -2115,6 +2127,17 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       _other -> nil
     end
   end
+
+  defp dialog_return_field(_scene, focus) when focus in @pane_fields, do: focus
+
+  defp dialog_return_field(scene, :list) do
+    at = scene.assigns[:menu_closed_at]
+
+    if is_integer(at) and System.monotonic_time(:millisecond) - at <= @menu_blur_ms,
+      do: scene.assigns[:menu_field]
+  end
+
+  defp dialog_return_field(_scene, _focus), do: nil
 
   defp field_lost(scene, focus),
     do: assign(scene, field_lost: {focus, System.monotonic_time(:millisecond)})
