@@ -10,6 +10,10 @@ defmodule TodoMe.MainMenuDayNightSpex do
 
   The reset puts night back through the store (U-160), so a Day left in the
   shared settings file by a spex that crashed never reddens the next one.
+
+  A double-click on a segment switches once: the switch rebuilds every
+  layer, the tools bar's B-224 hold died with it, and the second press
+  opened the TODO row under the closed menu (review of 3c-1, 092001).
   """
   use SexySpex
 
@@ -70,6 +74,43 @@ defmodule TodoMe.MainMenuDayNightSpex do
         assert AppReset.wait_for_view(&(&1.theme == :night)), "the press on Night did not switch"
         assert File.read!(@settings_file) =~ ~r/"theme":\s*"night"/, "Night was not saved"
         assert wait_for_band(@night), "the band is not night's chrome: #{inspect(band_pixel())}"
+        {:ok, context}
+      end
+    end
+
+    scenario "a double-click on Day switches once and opens nothing under the menu" do
+      given_ "night, the bare list, the one menu open over the rows", context do
+        AppReset.reset!()
+        AppReset.reset_view!()
+        assert AppReset.wait_for_view(&(&1.theme == :night)), "the reset left the app by day"
+        Process.sleep(300)
+        cursor = AppReset.todos().cursor
+        open_menu!()
+        {:ok, Map.put(context, :cursor, cursor)}
+      end
+
+      when_ "Day is double-clicked, two real presses 60 ms apart", context do
+        {x, y} = AppReset.element_point!({:main_menu_theme, :day})
+        Probes.click(x, y)
+        Process.sleep(60)
+        Probes.click(x, y)
+        Process.sleep(700)
+        {:ok, context}
+      end
+
+      then_ "the app is by day, and the second press opened no TODO", context do
+        assert AppReset.wait_for_view(&(&1.theme == :day)), "the double-click did not switch"
+        view = AppReset.view()
+
+        assert view.selected_uuid == nil and view.dialog == nil,
+               "the second press opened something under the closed menu: " <>
+                 inspect(Map.take(view, [:selected_uuid, :dialog, :focus]))
+
+        assert AppReset.todos().cursor == context.cursor,
+               "the second press moved the highlight to the row under the menu"
+
+        AppReset.reset_view!()
+        assert AppReset.wait_for_view(&(&1.theme == :night)), "the reset left the app by day"
         {:ok, context}
       end
     end

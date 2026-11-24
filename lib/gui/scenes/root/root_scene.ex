@@ -21,6 +21,7 @@ defmodule TodoMe.GUI.RootScene do
   alias TodoMe.GUI.Components.TodoListPane
   alias TodoMe.GUI.Keymap
   alias TodoMe.GUI.RootScene.Renderizer
+  alias TodoMe.GUI.Widgets.Dropdown
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
 
   @initial_view %{
@@ -83,6 +84,9 @@ defmodule TodoMe.GUI.RootScene do
     {:noreply, assign(scene, state: %{scene.assigns.state | todos: todos})}
   end
 
+  def handle_info({:end_pick_hold, ref}, scene),
+    do: {:noreply, Dropdown.end_pick_hold(scene, ref)}
+
   def handle_info({{Scenic.PubSub, :registered}, _source}, scene), do: {:noreply, scene}
   def handle_info({{Scenic.PubSub, :unregistered}, _source}, scene), do: {:noreply, scene}
 
@@ -114,6 +118,12 @@ defmodule TodoMe.GUI.RootScene do
 
     {:noreply, scene}
   end
+
+  # Just after Day / Night was picked every press arrives captured: the
+  # double-click's tail on the closed menu goes nowhere, any other press is
+  # sent on (`Dropdown.held_press/2`, the hold `handle_event/3` takes below).
+  def handle_input({:cursor_button, press}, _context, %{assigns: %{pick_hold: {_, _}}} = scene),
+    do: {:noreply, Dropdown.held_press(scene, press)}
 
   # A press on bare chrome opens nothing, but blurred the field being typed
   # in, and nothing else heard it to give the keyboard back (QA B-185).
@@ -170,6 +180,13 @@ defmodule TodoMe.GUI.RootScene do
 
     {:halt, scene}
   end
+
+  # Day / Night was picked (T-53). The switch rebuilds every layer, which
+  # stops the tools bar and the hold it took on the closed menu (QA B-224),
+  # so this scene, which outlives the rebuild, holds the same area (global
+  # coordinates) for the same double-click window.
+  def handle_event({:hold_after_theme_pick, area}, _from, scene),
+    do: {:halt, Dropdown.hold_after_menu_pick(scene, area)}
 
   # A text field whose copy, cut or paste the clipboard refused (no
   # wl-clipboard, xclip or xsel, or a tool that timed out). Every host passes

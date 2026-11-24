@@ -1082,13 +1082,18 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   # Day / Night applies the mode, saves it (T-53, `ViewStore.set_theme/1`)
   # and closes the menu, as a zone pick does; the root scene then redraws
-  # every layer in the new mode.
+  # every layer in the new mode. That rebuild stops this bar, and its hold
+  # with it, so the root holds the closed menu's area too: without it the
+  # second press of a double-click opened the TODO row under the menu
+  # (review of T-53 3c-1).
   def handle_input(
         {:cursor_button, {:btn_left, 1, _mods, _coords}},
         {:main_menu_theme, mode},
         %{assigns: %{state: %{main_menu?: true} = state}} = scene
       ) do
-    scene = scene |> close_main_menu() |> Dropdown.hold_after_menu_pick(main_area(state))
+    area = main_area(state)
+    scene = scene |> close_main_menu() |> Dropdown.hold_after_menu_pick(area)
+    send_parent_event(scene, {:hold_after_theme_pick, global_area(scene, area)})
     ViewStore.set_theme(mode)
     ViewStore.keep_typing()
     {:noreply, scene}
@@ -1464,6 +1469,12 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   defp main_area(state) do
     {right, top} = main_corner(state)
     {right - MainMenu.width(), top, right, top + MainMenu.height(main_model(state))}
+  end
+
+  defp global_area(scene, {left, top, right, bottom}) do
+    {gl, gt} = Scenic.Scene.local_to_global(scene, {left, top})
+    {gr, gb} = Scenic.Scene.local_to_global(scene, {right, bottom})
+    {gl, gt, gr, gb}
   end
 
   defp main_hover(%{main_menu?: true} = state, coords),
