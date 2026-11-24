@@ -137,7 +137,20 @@ defmodule TodoMe.GUI.Components.KanbanPane do
     end
   end
 
+  # A theme switch rebuilds the board from nothing (T-177 part 3): each
+  # column's scroll goes to the root first and comes back here, so a switch
+  # changes colour only (shell spec §4). Clamped, in case a column changed.
+  def handle_put({:theme_carry, {:board_scroll, scroll}}, scene) when is_map(scroll) do
+    state = %{scene.assigns.state | scroll: scroll}
+    {:noreply, rerender(scene, %{state | scroll: clamp_all(state), hover: nil})}
+  end
+
   def handle_put(_other, scene), do: {:noreply, scene}
+
+  @impl GenServer
+  def handle_call(:theme_carry, _from, scene) do
+    {:reply, {:board_scroll, scene.assigns.state.scroll}, scene}
+  end
 
   @impl GenServer
   def handle_cast({:focus, _id}, scene), do: {:noreply, scene}

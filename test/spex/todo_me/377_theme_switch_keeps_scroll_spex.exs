@@ -122,8 +122,14 @@ defmodule TodoMe.ThemeSwitchKeepsScrollSpex do
     assert AppReset.wait_for_view(&(&1.theme == :day)), "the press on Day did not switch"
   end
 
-  # The switch's rebuild can take seconds under load (reviewer 110402): poll.
+  # The view says day before the root has rebuilt the layers, and the old
+  # pane still draws the old rows until then: a read straight away would
+  # pass on the old pane (it did, red check 181816). So wait out the
+  # rebuild first, then poll: it can take seconds under load (reviewer
+  # 110402).
   defp assert_same_rows!(before, what) do
+    Process.sleep(2_500)
+
     after_rows =
       Enum.reduce_while(1..60, [], fn _try, _rows ->
         rows = AppReset.drawn_rows()

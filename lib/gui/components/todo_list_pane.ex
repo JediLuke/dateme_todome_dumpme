@@ -274,7 +274,25 @@ defmodule TodoMe.GUI.Components.TodoListPane do
   end
 
   def handle_put({:ensure_visible, _uuid}, scene), do: {:noreply, ensure_cursor_visible(scene)}
+
+  # A theme switch rebuilds this pane from nothing (T-177 part 3): the
+  # scroll goes to the root first and comes back here, so a switch changes
+  # colour only (shell spec §4). Clamped, in case the list changed under it.
+  def handle_put({:theme_carry, {:list_scroll, offset_y}}, scene) when is_number(offset_y) do
+    state = scene.assigns.state
+    scrolled = %{state.scroll | offset_y: offset_y} |> clamp_scroll()
+
+    if scrolled.offset_y == state.scroll.offset_y,
+      do: {:noreply, scene},
+      else: {:noreply, scroll_to(scene, state, scrolled)}
+  end
+
   def handle_put(_other, scene), do: {:noreply, scene}
+
+  @impl GenServer
+  def handle_call(:theme_carry, _from, scene) do
+    {:reply, {:list_scroll, scene.assigns.state.scroll.offset_y}, scene}
+  end
 
   @impl GenServer
   def handle_cast({:focus, _id}, scene), do: {:noreply, scene}
