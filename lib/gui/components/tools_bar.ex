@@ -186,6 +186,10 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     # shapes carry `input: [:cursor_button]`, so requesting presses too
     # would deliver every click twice.
     :ok = request_input(scene, [:cursor_pos])
+
+    # Built again (a Day / Night switch rebuilds every layer) while the
+    # search box had the keyboard: the new field takes it back (T-181).
+    if view[:focus] == :search, do: Process.send_after(self(), :take_search_back, 120)
     {:ok, scene}
   end
 
@@ -319,6 +323,15 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   def handle_info({:end_pick_hold, ref}, scene),
     do: {:noreply, Dropdown.end_pick_hold(scene, ref)}
+
+  # A new field starts with its caret before the first character: it goes
+  # after the query first, as a put leaves it (T-179's caret, T-181).
+  def handle_info(:take_search_back, scene) do
+    text = scene.assigns.state.bar_text || ""
+    caret = {1, String.length(text) + 1}
+    Scenic.Scene.put_child(scene, :search_field, {:action, {:set_cursor, caret}})
+    handle_info(:refocus_search, scene)
+  end
 
   # Only while the keys are still the bar's or nobody's: a pane field (or a
   # dialog) pressed inside the wait has taken them since, and keeps them
@@ -1031,7 +1044,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
     cond do
       state.view.dialog != nil -> {:noreply, scene}
-      state.main_menu? -> {:noreply, close_main_menu(scene)}
+      # Pressed again it closes with nothing run: the keyboard goes back
+      # to the field it came from, as on Esc (T-181).
+      state.main_menu? -> {:noreply, shut_main_menu(scene)}
       # The second press of a double-click on the dots would shut the menu
       # the first opened (QA B-156).
       true -> {:noreply, scene |> open_main_menu() |> Dropdown.hold_after_open(dots_area(state))}
@@ -1071,7 +1086,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
     scene =
       scene
-      |> close_main_menu()
+      |> shut_main_menu()
       |> Dropdown.hold_after_menu_pick(zone_area)
 
     ViewStore.keep_typing()
@@ -1092,7 +1107,11 @@ defmodule TodoMe.GUI.Components.ToolsBar do
         %{assigns: %{state: %{main_menu?: true} = state}} = scene
       ) do
     area = main_area(state)
-    scene = scene |> close_main_menu() |> Dropdown.hold_after_menu_pick(area)
+    # The rebuild makes a new search field, which takes the keyboard back
+    # if the snapshot it is built from names `:search` (T-181): so the
+    # focus goes back before the mode changes.
+    if gives_search_back?(scene), do: ViewStore.set_focus(:search)
+    scene = scene |> shut_main_menu() |> Dropdown.hold_after_menu_pick(area)
     send_parent_event(scene, {:hold_after_theme_pick, global_area(scene, area)})
     ViewStore.set_theme(mode)
     ViewStore.keep_typing()
@@ -1109,7 +1128,10 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       %{enabled?: true} ->
         # The second press of a double-click lands where the menu was: the
         # panel's area is held (QA B-224).
-        scene = scene |> close_main_menu() |> Dropdown.hold_after_menu_pick(main_area(state))
+        # Mark done opens nothing, so the keyboard goes back where it was;
+        # a row that opens something gives it to that (shell spec §4, T-181).
+        close = if id == :toggle_complete, do: &shut_main_menu/1, else: &close_main_menu/1
+        scene = scene |> close.() |> Dropdown.hold_after_menu_pick(main_area(state))
         menu_action(Atom.to_string(id), state)
         ViewStore.keep_typing()
         {:noreply, scene}
@@ -1499,22 +1521,36 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     |> rerender(%{state | main_menu?: true})
   end
 
-  # Shut with nothing run and no key passed on (Esc, a press outside): the
-  # search box the press on the dots took the keyboard from gets it back,
-  # as for a toolbar list (QA B-415).
+  # Closed without sending the keyboard elsewhere (⋯ again, Esc, a press on
+  # nothing, Day / Night, a zone, Mark done): the field the press on the
+  # dots took the keyboard from gets it back, empty or not (shell spec §4,
+  # T-181). The search box here, as for a toolbar list (QA B-415); a pane
+  # field through the root's `{:menu_closed, :give_back}`.
+  #
+  # The menu takes no pointer capture, so the search field hears a press
+  # that closes it too, and blurs itself after an immediate refocus: the
+  # refocus runs again once that blur has landed.
   defp shut_main_menu(scene) do
-    view = scene.assigns.state.view
+    if gives_search_back?(scene) do
+      send(self(), :refocus_search)
+      Process.send_after(self(), :refocus_search, 80)
+    end
 
-    if scene.assigns[:main_from_search?] == true and Map.get(view, :dialog) == nil and
-         not view.editing?,
-       do: send(self(), :refocus_search)
-
-    close_main_menu(scene)
+    close_main_menu(scene, :give_back)
   end
 
-  defp close_main_menu(scene) do
+  defp gives_search_back?(scene) do
+    view = scene.assigns.state.view
+
+    scene.assigns[:main_from_search?] == true and Map.get(view, :dialog) == nil and
+      not view.editing?
+  end
+
+  # A press on a band control, a key passed on, or a row that opens
+  # something: the keyboard goes where that sends it.
+  defp close_main_menu(scene, how \\ :closed) do
     :ok = release_input(scene)
-    send_parent_event(scene, {:menu_closed})
+    send_parent_event(scene, {:menu_closed, how})
     rerender(scene, shut_zone_list(%{scene.assigns.state | main_menu?: false, main_hover: nil}))
   end
 

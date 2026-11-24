@@ -170,8 +170,15 @@ defmodule TodoMe.GUI.RootScene do
   # nothing refocused it when the menu closed: typing was lost (QA B-099,
   # B-100). A row that opens a dialog moves focus to `:dialog` after this,
   # which blurs the editor again.
-  def handle_event({:menu_closed}, _from, scene) do
-    Scenic.Scene.put_child(scene, :details_pane, :menu_closed)
+  #
+  # `how` is `:give_back` when the one menu closed with nothing sent
+  # elsewhere: the pane's field it took the keyboard from gets it back
+  # (T-181).
+  def handle_event({:menu_closed}, from, scene),
+    do: handle_event({:menu_closed, :closed}, from, scene)
+
+  def handle_event({:menu_closed, how}, _from, scene) do
+    Scenic.Scene.put_child(scene, :details_pane, {:menu_closed, how})
 
     case scene.assigns.state.view do
       %{focus: :details, editing?: true, dialog: nil} -> focus(scene, :details)
