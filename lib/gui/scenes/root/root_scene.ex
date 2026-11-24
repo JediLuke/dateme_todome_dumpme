@@ -40,9 +40,8 @@ defmodule TodoMe.GUI.RootScene do
       todos: Scenic.PubSub.get(Sources.todos()) || TodoStore.initial()
     }
 
-    # The saved theme mode (T-53) is in force before anything is drawn. A
-    # switch while running is saved and takes effect here, at the next
-    # start, until the live redraw lands (T-53 part 3c).
+    # The saved theme mode (T-53) is in force before anything is drawn; a
+    # switch while running redraws everything (`render_snapshot/2`).
     TodoMe.GUI.Theme.put_mode(Map.get(state.view, :theme, :night))
 
     graph = Renderizer.render(Scenic.Graph.build(), scene, nil, state)
@@ -236,11 +235,26 @@ defmodule TodoMe.GUI.RootScene do
   defp blur(_scene, _other), do: :ok
 
   defp render_snapshot(scene, new_state) do
-    graph = Renderizer.render(scene.assigns.graph, scene, scene.assigns.state, new_state)
+    {scene, old_state} = switch_theme(scene, scene.assigns.state, new_state)
+    graph = Renderizer.render(scene.assigns.graph, scene, old_state, new_state)
 
     scene
     |> assign(state: new_state, graph: graph)
     |> push_graph(graph)
+  end
+
+  # A new theme mode (T-53) is put in force, then every layer is stopped and
+  # built again from nothing, so each child draws from the new tokens.
+  defp switch_theme(scene, old_state, new_state) do
+    mode = Map.get(new_state.view, :theme, :night)
+
+    if Map.get(old_state.view, :theme, :night) == mode do
+      {scene, old_state}
+    else
+      TodoMe.GUI.Theme.put_mode(mode)
+      cleared = Renderizer.clear(scene.assigns.graph)
+      {scene |> assign(graph: cleared) |> push_graph(cleared), nil}
+    end
   end
 
   @doc false

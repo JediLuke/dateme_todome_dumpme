@@ -68,6 +68,18 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
   end
 
   @doc """
+  `graph` with every layer taken away, for a switch of theme mode (T-53).
+
+  Pushed before the rebuild, it stops every child, so each starts again,
+  hydrates from the retained snapshots and draws from the new mode's
+  tokens. Rebuilt in one push, a child keeping its name and module would
+  only be sent an update and keep the old colours. A mode switch is a
+  deliberate press in the menu, so the cost the layer set avoids (a child
+  killed while a user works in it) is not paid by surprise.
+  """
+  def clear(graph), do: Enum.reduce(@layer_order, graph, &Graph.delete(&2, &1))
+
+  @doc """
   The identity of the current layer stack.
 
   Two states with the same layer set have the same children in the same order,

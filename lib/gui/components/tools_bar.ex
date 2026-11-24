@@ -1080,6 +1080,23 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
   def handle_input({:cursor_button, _press}, :main_menu_zone_list, scene), do: {:noreply, scene}
 
+  # Day / Night applies the mode, saves it (T-53, `ViewStore.set_theme/1`)
+  # and closes the menu, as a zone pick does; the root scene then redraws
+  # every layer in the new mode.
+  def handle_input(
+        {:cursor_button, {:btn_left, 1, _mods, _coords}},
+        {:main_menu_theme, mode},
+        %{assigns: %{state: %{main_menu?: true} = state}} = scene
+      ) do
+    scene = scene |> close_main_menu() |> Dropdown.hold_after_menu_pick(main_area(state))
+    ViewStore.set_theme(mode)
+    ViewStore.keep_typing()
+    {:noreply, scene}
+  end
+
+  def handle_input({:cursor_button, _press}, {:main_menu_theme, _mode}, scene),
+    do: {:noreply, scene}
+
   def handle_input({:cursor_button, {:btn_left, 1, _mods, _coords}}, {:main_menu_row, id}, scene) do
     state = scene.assigns.state
 

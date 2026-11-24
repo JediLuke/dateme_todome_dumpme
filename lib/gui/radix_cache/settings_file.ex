@@ -3,9 +3,10 @@ defmodule TodoMe.RadixCache.SettingsFile do
   The saved defaults: the settings TodoMe starts with.
 
   A setting saves itself: picking a time zone or a theme mode (night, day;
-  T-53) applies it and writes it here at once (Luke, Q-111 B a; shell spec §2, T-96). There is no "Save Settings
-  as Default" any more; it was Quillex's contract, and a picked zone was lost
-  at restart unless that item was found too. Read on boot, written on every
+  T-53) applies it and writes it here at once (Luke, Q-111 B a; shell spec
+  §2, T-96). There is no "Save Settings as Default" any more; it was
+  Quillex's contract, and a picked zone was lost at restart unless that item
+  was found too. Read on boot, written on every
   change.
 
   Lives at `~/.config/todome/settings.json` (or under `$XDG_CONFIG_HOME`);

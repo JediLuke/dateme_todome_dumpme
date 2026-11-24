@@ -15,7 +15,11 @@ defmodule TodoMe.GUI.Components.MainMenuTest do
     {todos, Map.merge(%{mode: :list, focus: :list, selected_uuid: nil}, view)}
   end
 
-  defp labels(model), do: Enum.map(model.rows, &if(&1 == :divider, do: :divider, else: &1.label))
+  defp labels(model), do: Enum.map(model.rows, &label/1)
+
+  defp label(:divider), do: :divider
+  defp label(%{kind: :theme, mode: mode}), do: {:day_night, mode}
+  defp label(row), do: row.label
   defp live(model), do: for(%{enabled?: true} = row <- model.rows, do: row.id)
 
   test "in the list the heading is the cursor's TODO and every row is live" do
@@ -31,12 +35,14 @@ defmodule TodoMe.GUI.Components.MainMenuTest do
              "Mark done",
              "Delete…",
              :divider,
+             "APPEARANCE",
+             {:day_night, :night},
              "Time zone",
              :divider,
              "Keyboard shortcuts"
            ]
 
-    assert Enum.map(Enum.reject(model.rows, &(&1 == :divider)), & &1.key) ==
+    assert for(%{key: key} <- model.rows, do: key) ==
              ["enter", "e", "space", "x", "System clock", "?"]
 
     assert live(model) == [
@@ -44,6 +50,7 @@ defmodule TodoMe.GUI.Components.MainMenuTest do
              :edit_todo,
              :toggle_complete,
              :delete_todo,
+             :theme,
              :time_zone,
              :help
            ]
@@ -54,7 +61,7 @@ defmodule TodoMe.GUI.Components.MainMenuTest do
     model = MainMenu.model(todos, view)
 
     assert model.heading == "NO TODO HIGHLIGHTED"
-    assert live(model) == [:time_zone, :help]
+    assert live(model) == [:theme, :time_zone, :help]
   end
 
   test "a done TODO's row reads Reopen" do
@@ -76,7 +83,7 @@ defmodule TodoMe.GUI.Components.MainMenuTest do
     {todos, view} = snapshots([water, cobalt], "w", %{mode: :calendar})
     model = MainMenu.model(todos, view)
     assert model.heading == "NO TODO OPEN"
-    assert live(model) == [:time_zone, :help]
+    assert live(model) == [:theme, :time_zone, :help]
   end
 
   describe "time zone (T-97 part 2)" do
@@ -165,6 +172,53 @@ defmodule TodoMe.GUI.Components.MainMenuTest do
 
       assert length(tops) == 9
       assert Enum.min(tops) == 46
+    end
+  end
+
+  describe "Day / Night (T-53 part 3c)" do
+    alias TodoMe.GUI.Theme
+
+    test "the control shows the mode in force, under the heading APPEARANCE" do
+      {todos, view} = snapshots([], nil, %{theme: :day})
+      model = MainMenu.model(todos, view)
+      assert %{kind: :theme, mode: :day} = Enum.find(model.rows, &match?(%{kind: :theme}, &1))
+
+      {todos, view} = snapshots([], nil, %{})
+
+      assert Enum.any?(
+               MainMenu.model(todos, view).rows,
+               &match?(%{kind: :theme, mode: :night}, &1)
+             )
+    end
+
+    test "each segment is a pressable shape; the mode in force is filled `card`" do
+      {todos, view} = snapshots([], nil, %{theme: :night})
+      model = MainMenu.model(todos, view)
+      graph = MainMenu.draw_panel(Scenic.Graph.build(), model, {1668, 46}, nil)
+
+      [night] = Scenic.Graph.get(graph, {:main_menu_theme, :night})
+      [day] = Scenic.Graph.get(graph, {:main_menu_theme, :day})
+      assert night.styles.input == [:cursor_button]
+      assert day.styles.input == [:cursor_button]
+      {r, g, b} = Theme.color(:card)
+      assert night.styles.fill == {:color, {:color_rgba, {r, g, b, 255}}}
+      assert day.styles.fill == {:color, {:color_rgba, {0, 0, 0, 0}}}
+    end
+
+    test "the pointer over a segment names it, and the row lights nothing else" do
+      {todos, view} = snapshots([], nil, %{})
+      model = MainMenu.model(todos, view)
+      graph = MainMenu.draw_panel(Scenic.Graph.build(), model, {1668, 46}, nil)
+
+      for mode <- [:day, :night] do
+        [%{transforms: %{translate: {x, y}}, data: {w, h, _r}}] =
+          Scenic.Graph.get(graph, {:main_menu_theme, mode})
+
+        assert MainMenu.row_at(model, {1668, 46}, {x + w / 2, y + h / 2}) == {:theme, mode}
+      end
+
+      # Right of the control, in its row: nothing.
+      assert MainMenu.row_at(model, {1668, 46}, {1660, 46 + 26 + 4 * 32 + 9 + 26 + 20}) == nil
     end
   end
 

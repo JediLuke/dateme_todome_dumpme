@@ -18,14 +18,20 @@ defmodule TodoMe.GUI.Components.MainMenu do
   alias TodoMe.Core.Clock
   alias TodoMe.GUI.{Commands, Keymap, Theme}
 
-  @typedoc "A row: a command, its label, the key printed at its right."
-  @type row :: %{
-          kind: :command | :zones,
-          id: atom(),
-          label: String.t(),
-          key: String.t(),
-          enabled?: boolean()
-        }
+  @typedoc """
+  A row: a command, its label, the key printed at its right; or the
+  APPEARANCE heading, or the Day / Night control with the mode in force.
+  """
+  @type row ::
+          %{
+            kind: :command | :zones,
+            id: atom(),
+            label: String.t(),
+            key: String.t(),
+            enabled?: boolean()
+          }
+          | %{kind: :heading, label: String.t()}
+          | %{kind: :theme, id: :theme, mode: :night | :day, enabled?: true}
 
   @type model :: %{heading: String.t(), rows: [row() | :divider]}
 
@@ -44,7 +50,8 @@ defmodule TodoMe.GUI.Components.MainMenu do
   in the list and the board ("NO TODO HIGHLIGHTED" without one), the TODO
   open in the details pane in the calendar ("NO TODO OPEN"), as the keys
   enter, e, space and x act there (Q-109 b). "Mark done" reads "Reopen" when
-  that TODO is done. Keyboard shortcuts comes last, after a divider.
+  that TODO is done. Then APPEARANCE with the Day / Night control and Time
+  zone; Keyboard shortcuts comes last, after a divider.
   """
   @spec model(map(), map()) :: model()
   def model(todos, view) do
@@ -66,8 +73,18 @@ defmodule TodoMe.GUI.Components.MainMenu do
 
     %{
       heading: heading(context, named),
-      rows: rows ++ [:divider, zone_row(todos), :divider, help]
+      rows: rows ++ [:divider] ++ appearance(view) ++ [zone_row(todos), :divider, help]
     }
+  end
+
+  # The heading APPEARANCE, then Day / Night (shell spec §2 "The menu"). The
+  # spec moves it into the band at 1200 wide and over (T-99); until that
+  # lands the menu is its only place, so it is drawn at every width.
+  defp appearance(view) do
+    [
+      %{kind: :heading, label: "APPEARANCE"},
+      %{kind: :theme, id: :theme, mode: Map.get(view, :theme, :night), enabled?: true}
+    ]
   end
 
   # Time zone, the zone in force printed where a key would be; a press opens
@@ -113,6 +130,12 @@ defmodule TodoMe.GUI.Components.MainMenu do
   @dot 2
   @zone_width 240
   @zone_gap 4
+  # Day / Night (DESIGN.md "Segmented control"): 36 high on a 3 inset, 14
+  # padding either side of a label; its row leaves 4 above and below.
+  @theme_modes [{"Day", :day}, {"Night", :night}]
+  @segment_pad 14
+  @segment_inset 3
+  @theme_margin 4
 
   @doc "The menu button's side: it is square."
   def button_size, do: @button
@@ -219,10 +242,29 @@ defmodule TodoMe.GUI.Components.MainMenu do
         end
       end)
       |> case do
+        {:hit, %{kind: :theme}} -> theme_segment_at({right - @width, top}, model, px)
         {:hit, %{enabled?: true, id: id}} -> id
         _ -> nil
       end
     end
+  end
+
+  # The Day / Night segment under `px` as `{:theme, mode}`, or nil.
+  defp theme_segment_at({left, _top}, _model, px) do
+    Enum.find_value(theme_segments(left), fn {mode, _label, x, width} ->
+      if px >= x and px < x + width, do: {:theme, mode}
+    end)
+  end
+
+  # Each segment as `{mode, label, x, width}`, for a panel whose left is `left`.
+  defp theme_segments(left) do
+    {segments, _x} =
+      Enum.map_reduce(@theme_modes, left + 12 + @segment_inset, fn {label, mode}, x ->
+        width = round(String.length(label) * Theme.font_size(:label) * 0.6) + @segment_pad * 2
+        {{mode, label, x, width}, x + width}
+      end)
+
+    segments
   end
 
   # ── the zone list ────────────────────────────────────────────────────────
@@ -325,6 +367,8 @@ defmodule TodoMe.GUI.Components.MainMenu do
   end
 
   defp row_height(:divider), do: @divider_h
+  defp row_height(%{kind: :heading}), do: @heading_h
+  defp row_height(%{kind: :theme}), do: Theme.height(:control) + @theme_margin * 2
   defp row_height(_row), do: @row_h
 
   defp draw_row(graph, :divider, left, y, _hover) do
@@ -334,6 +378,56 @@ defmodule TodoMe.GUI.Components.MainMenu do
     Scenic.Primitives.line(graph, {{left + inset, mid}, {left + @width - inset, mid}},
       stroke: {1, Theme.color(:border)}
     )
+  end
+
+  defp draw_row(graph, %{kind: :heading, label: label}, left, y, _hover) do
+    size = Theme.font_size(:small)
+
+    Scenic.Primitives.text(graph, label,
+      font: Theme.font_name(),
+      font_size: size,
+      fill: Theme.color(:text_muted),
+      translate: {left + 12, y + @heading_h / 2 + size * 0.36}
+    )
+  end
+
+  # The track, then one shape per segment carrying its own id and input (a
+  # group is never hit-tested), the mode in force filled `card`; an off
+  # segment under the pointer draws its label `text` (as the view switch).
+  defp draw_row(graph, %{kind: :theme, mode: current}, left, y, hover) do
+    height = Theme.height(:control)
+    top = y + @theme_margin
+    seg_h = height - @segment_inset * 2
+    size = Theme.font_size(:label)
+    segments = theme_segments(left)
+    {_mode, _label, last_x, last_w} = List.last(segments)
+
+    graph =
+      Scenic.Primitives.rrect(
+        graph,
+        {last_x + last_w + @segment_inset - (left + 12), height, Theme.radius()},
+        fill: Theme.color(:surface),
+        translate: {left + 12, top}
+      )
+
+    Enum.reduce(segments, graph, fn {mode, label, x, width}, graph ->
+      on? = mode == current
+
+      graph
+      |> Scenic.Primitives.rrect({width, seg_h, Theme.radius()},
+        id: {:main_menu_theme, mode},
+        fill: if(on?, do: Theme.color(:card), else: :clear),
+        input: [:cursor_button],
+        translate: {x, top + @segment_inset}
+      )
+      |> Scenic.Primitives.text(label,
+        font: Theme.font_name(),
+        font_size: size,
+        fill: Theme.color(if(on? or {:theme, mode} in hover, do: :text, else: :text_muted)),
+        text_align: :center,
+        translate: {x + width / 2, top + height / 2 + size * 0.36}
+      )
+    end)
   end
 
   defp draw_row(graph, row, left, y, hover) do
