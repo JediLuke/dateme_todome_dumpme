@@ -21,6 +21,7 @@ defmodule TodoMe.GUI.RootScene do
   alias TodoMe.GUI.Components.TodoListPane
   alias TodoMe.GUI.Keymap
   alias TodoMe.GUI.RootScene.Renderizer
+  alias TodoMe.GUI.Widgets.Dropdown
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
 
   @initial_view %{
@@ -40,9 +41,8 @@ defmodule TodoMe.GUI.RootScene do
       todos: Scenic.PubSub.get(Sources.todos()) || TodoStore.initial()
     }
 
-    # The saved theme mode (T-53) is in force before anything is drawn. A
-    # switch while running is saved and takes effect here, at the next
-    # start, until the live redraw lands (T-53 part 3c).
+    # The saved theme mode (T-53) is in force before anything is drawn; a
+    # switch while running redraws everything (`render_snapshot/2`).
     TodoMe.GUI.Theme.put_mode(Map.get(state.view, :theme, :night))
 
     graph = Renderizer.render(Scenic.Graph.build(), scene, nil, state)
@@ -84,6 +84,9 @@ defmodule TodoMe.GUI.RootScene do
     {:noreply, assign(scene, state: %{scene.assigns.state | todos: todos})}
   end
 
+  def handle_info({:end_pick_hold, ref}, scene),
+    do: {:noreply, Dropdown.end_pick_hold(scene, ref)}
+
   def handle_info({{Scenic.PubSub, :registered}, _source}, scene), do: {:noreply, scene}
   def handle_info({{Scenic.PubSub, :unregistered}, _source}, scene), do: {:noreply, scene}
 
@@ -115,6 +118,12 @@ defmodule TodoMe.GUI.RootScene do
 
     {:noreply, scene}
   end
+
+  # Just after Day / Night was picked every press arrives captured: the
+  # double-click's tail on the closed menu goes nowhere, any other press is
+  # sent on (`Dropdown.held_press/2`, the hold `handle_event/3` takes below).
+  def handle_input({:cursor_button, press}, _context, %{assigns: %{pick_hold: {_, _}}} = scene),
+    do: {:noreply, Dropdown.held_press(scene, press)}
 
   # A press on bare chrome opens nothing, but blurred the field being typed
   # in, and nothing else heard it to give the keyboard back (QA B-185).
@@ -171,6 +180,13 @@ defmodule TodoMe.GUI.RootScene do
 
     {:halt, scene}
   end
+
+  # Day / Night was picked (T-53). The switch rebuilds every layer, which
+  # stops the tools bar and the hold it took on the closed menu (QA B-224),
+  # so this scene, which outlives the rebuild, holds the same area (global
+  # coordinates) for the same double-click window.
+  def handle_event({:hold_after_theme_pick, area}, _from, scene),
+    do: {:halt, Dropdown.hold_after_menu_pick(scene, area)}
 
   # A text field whose copy, cut or paste the clipboard refused (no
   # wl-clipboard, xclip or xsel, or a tool that timed out). Every host passes
@@ -236,11 +252,26 @@ defmodule TodoMe.GUI.RootScene do
   defp blur(_scene, _other), do: :ok
 
   defp render_snapshot(scene, new_state) do
-    graph = Renderizer.render(scene.assigns.graph, scene, scene.assigns.state, new_state)
+    {scene, old_state} = switch_theme(scene, scene.assigns.state, new_state)
+    graph = Renderizer.render(scene.assigns.graph, scene, old_state, new_state)
 
     scene
     |> assign(state: new_state, graph: graph)
     |> push_graph(graph)
+  end
+
+  # A new theme mode (T-53) is put in force, then every layer is stopped and
+  # built again from nothing, so each child draws from the new tokens.
+  defp switch_theme(scene, old_state, new_state) do
+    mode = Map.get(new_state.view, :theme, :night)
+
+    if Map.get(old_state.view, :theme, :night) == mode do
+      {scene, old_state}
+    else
+      TodoMe.GUI.Theme.put_mode(mode)
+      cleared = Renderizer.clear(scene.assigns.graph)
+      {scene |> assign(graph: cleared) |> push_graph(cleared), nil}
+    end
   end
 
   @doc false

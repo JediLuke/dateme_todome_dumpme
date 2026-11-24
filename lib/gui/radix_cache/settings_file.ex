@@ -3,9 +3,10 @@ defmodule TodoMe.RadixCache.SettingsFile do
   The saved defaults: the settings TodoMe starts with.
 
   A setting saves itself: picking a time zone or a theme mode (night, day;
-  T-53) applies it and writes it here at once (Luke, Q-111 B a; shell spec §2, T-96). There is no "Save Settings
-  as Default" any more; it was Quillex's contract, and a picked zone was lost
-  at restart unless that item was found too. Read on boot, written on every
+  T-53) applies it and writes it here at once (Luke, Q-111 B a; shell spec
+  §2, T-96). There is no "Save Settings as Default" any more; it was
+  Quillex's contract, and a picked zone was lost at restart unless that item
+  was found too. Read on boot, written on every
   change.
 
   Lives at `~/.config/todome/settings.json` (or under `$XDG_CONFIG_HOME`);
@@ -63,9 +64,18 @@ defmodule TodoMe.RadixCache.SettingsFile do
 
     file = path()
 
+    # Written beside it and renamed over it, so a reader never sees half a
+    # file, and two writers never interleave into one.
+    temp = "#{file}.#{System.unique_integer([:positive])}.tmp"
+
     with :ok <- File.mkdir_p(Path.dirname(file)),
-         :ok <- File.write(file, body <> "\n") do
+         :ok <- File.write(temp, body <> "\n"),
+         :ok <- File.rename(temp, file) do
       {:ok, file}
+    else
+      error ->
+        File.rm(temp)
+        error
     end
   end
 
@@ -74,7 +84,12 @@ defmodule TodoMe.RadixCache.SettingsFile do
   the zone must not drop the saved theme, nor the other way round.
   `{:ok, path}` or `{:error, reason}`.
   """
-  def update(changes) when is_map(changes), do: load() |> Map.merge(changes) |> save()
+  def update(changes) when is_map(changes) do
+    # Two stores save (TodoStore the zone, ViewStore the theme), and the
+    # spex reset sets both at once: the load, merge and save run one at a
+    # time, or one store's key is lost to the other's stale load.
+    :global.trans({__MODULE__, self()}, fn -> load() |> Map.merge(changes) |> save() end, [node()])
+  end
 
   defp encode(settings) do
     Map.new(settings, fn

@@ -527,6 +527,10 @@ defmodule TodoMe.TestHelpers.MemexSeeder do
     ViewStore.set_focus(:list)
     ViewStore.clear_status()
     TodoStore.set_time_zone(:system)
+    # Night, which the night-pixel spex read: a Day left in the shared
+    # settings file by a spex, a gate cut off or a look by hand would
+    # otherwise draw every later one by day (U-160).
+    ViewStore.set_theme(:night)
     TodoStore.set_filter(:all)
     TodoStore.set_search("")
     # The list pane's scroll is component-local, and it keeps the cursor's

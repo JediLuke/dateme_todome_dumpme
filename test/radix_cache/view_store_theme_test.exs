@@ -23,7 +23,12 @@ defmodule TodoMe.RadixCache.ViewStoreThemeTest do
     File.mkdir_p!(dir)
     Application.put_env(:todo_me, :settings_path, Path.join(dir, "settings.json"))
 
-    on_exit(fn -> Application.put_env(:todo_me, :settings_path, before) end)
+    on_exit(fn ->
+      if before,
+        do: Application.put_env(:todo_me, :settings_path, before),
+        else: Application.delete_env(:todo_me, :settings_path)
+    end)
+
     :ok
   end
 
