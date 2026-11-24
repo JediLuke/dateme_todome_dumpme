@@ -30,7 +30,7 @@ defmodule TodoMe.MenuGiveBackTableSpex do
   @pay "Pay the electricity bill"
   @water "Water the plants"
 
-  @closes [
+  @close_labels [
     again: "⋯ pressed again",
     esc: "Esc",
     list: "a press on the list area",
@@ -42,12 +42,17 @@ defmodule TodoMe.MenuGiveBackTableSpex do
     help_press: "Keyboard shortcuts then a press outside it"
   ]
 
-  @fields [
-    search: "the search box with wat",
-    empty_subtask: "the empty subtask field after first + Enter",
-    subtask: "the subtask field with abc",
-    blocker: "the blocker field with pa"
-  ]
+  @mark_done_label "Mark done"
+
+  # One spex per field and group, so each stays inside the gate's 180 s.
+  # Mark done only for the search box (see the moduledoc).
+  defp closes(ids, field) do
+    labels = @close_labels ++ [mark_done: @mark_done_label]
+
+    ids
+    |> Enum.filter(&(&1 != :mark_done or field == :search))
+    |> Enum.map(&{&1, Keyword.fetch!(labels, &1)})
+  end
 
   setup_all do
     {:ok, _apps} = Application.ensure_all_started(:todo_me)
@@ -59,32 +64,211 @@ defmodule TodoMe.MenuGiveBackTableSpex do
     :ok
   end
 
-  spex "The ⋯ menu gives the keyboard back however it closes",
-    description: "fields × closes, shell spec §7 item 12 (T-182, T-183)",
+  spex "⋯ gives the search box back: the menu's own closes",
+    description: "shell spec §7 item 12, field search (T-182, T-183)",
     tags: [:menubar, :mouse, :subtask, :search, :keyboard, :dialog] do
-    for {field, field_label} <- @fields,
-        {close, close_label} <- @closes ++ [mark_done: "Mark done"],
-        close != :mark_done or field == :search do
-      scenario "#{field_label}: the menu closes by #{close_label}" do
-        given_ "#{field_label}, with the keyboard", context do
+    for {close, close_label} <- closes([:again, :esc, :list, :band, :day, :mark_done], :search) do
+      scenario "the search box: the menu closes by #{close_label}" do
+        given_ "the search box, with the keyboard", context do
           reset_at_night!()
-          {:ok, Map.merge(context, ready!(field))}
+          {:ok, Map.merge(context, ready!(:search))}
         end
 
         when_ "⋯ closes by #{close_label}, then the next letters", context do
           close_menu!(close)
-          type_next!(field)
+          type_next!(:search)
           {:ok, context}
         end
 
         then_ "the letters landed in that field and no dialog opened", context do
-          check!(field, context)
+          check!(:search, context)
           reset_at_night!()
           {:ok, context}
         end
       end
     end
+  end
 
+  spex "⋯ gives the search box back: a dialog a row opened",
+    description: "shell spec §7 item 12, field search (T-182, T-183)",
+    tags: [:menubar, :mouse, :subtask, :search, :keyboard, :dialog] do
+    for {close, close_label} <- closes([:keep, :delete_esc, :help_esc, :help_press], :search) do
+      scenario "the search box: the menu closes by #{close_label}" do
+        given_ "the search box, with the keyboard", context do
+          reset_at_night!()
+          {:ok, Map.merge(context, ready!(:search))}
+        end
+
+        when_ "⋯ closes by #{close_label}, then the next letters", context do
+          close_menu!(close)
+          type_next!(:search)
+          {:ok, context}
+        end
+
+        then_ "the letters landed in that field and no dialog opened", context do
+          check!(:search, context)
+          reset_at_night!()
+          {:ok, context}
+        end
+      end
+    end
+  end
+
+  spex "⋯ gives the empty subtask field back: the menu's own closes",
+    description: "shell spec §7 item 12, field empty_subtask (T-182, T-183)",
+    tags: [:menubar, :mouse, :subtask, :search, :keyboard, :dialog] do
+    for {close, close_label} <-
+          closes([:again, :esc, :list, :band, :day, :mark_done], :empty_subtask) do
+      scenario "the empty subtask field: the menu closes by #{close_label}" do
+        given_ "the empty subtask field, with the keyboard", context do
+          reset_at_night!()
+          {:ok, Map.merge(context, ready!(:empty_subtask))}
+        end
+
+        when_ "⋯ closes by #{close_label}, then the next letters", context do
+          close_menu!(close)
+          type_next!(:empty_subtask)
+          {:ok, context}
+        end
+
+        then_ "the letters landed in that field and no dialog opened", context do
+          check!(:empty_subtask, context)
+          reset_at_night!()
+          {:ok, context}
+        end
+      end
+    end
+  end
+
+  spex "⋯ gives the empty subtask field back: a dialog a row opened",
+    description: "shell spec §7 item 12, field empty_subtask (T-182, T-183)",
+    tags: [:menubar, :mouse, :subtask, :search, :keyboard, :dialog] do
+    for {close, close_label} <-
+          closes([:keep, :delete_esc, :help_esc, :help_press], :empty_subtask) do
+      scenario "the empty subtask field: the menu closes by #{close_label}" do
+        given_ "the empty subtask field, with the keyboard", context do
+          reset_at_night!()
+          {:ok, Map.merge(context, ready!(:empty_subtask))}
+        end
+
+        when_ "⋯ closes by #{close_label}, then the next letters", context do
+          close_menu!(close)
+          type_next!(:empty_subtask)
+          {:ok, context}
+        end
+
+        then_ "the letters landed in that field and no dialog opened", context do
+          check!(:empty_subtask, context)
+          reset_at_night!()
+          {:ok, context}
+        end
+      end
+    end
+  end
+
+  spex "⋯ gives the subtask field with text back: the menu's own closes",
+    description: "shell spec §7 item 12, field subtask (T-182, T-183)",
+    tags: [:menubar, :mouse, :subtask, :search, :keyboard, :dialog] do
+    for {close, close_label} <- closes([:again, :esc, :list, :band, :day, :mark_done], :subtask) do
+      scenario "the subtask field with text: the menu closes by #{close_label}" do
+        given_ "the subtask field with text, with the keyboard", context do
+          reset_at_night!()
+          {:ok, Map.merge(context, ready!(:subtask))}
+        end
+
+        when_ "⋯ closes by #{close_label}, then the next letters", context do
+          close_menu!(close)
+          type_next!(:subtask)
+          {:ok, context}
+        end
+
+        then_ "the letters landed in that field and no dialog opened", context do
+          check!(:subtask, context)
+          reset_at_night!()
+          {:ok, context}
+        end
+      end
+    end
+  end
+
+  spex "⋯ gives the subtask field with text back: a dialog a row opened",
+    description: "shell spec §7 item 12, field subtask (T-182, T-183)",
+    tags: [:menubar, :mouse, :subtask, :search, :keyboard, :dialog] do
+    for {close, close_label} <- closes([:keep, :delete_esc, :help_esc, :help_press], :subtask) do
+      scenario "the subtask field with text: the menu closes by #{close_label}" do
+        given_ "the subtask field with text, with the keyboard", context do
+          reset_at_night!()
+          {:ok, Map.merge(context, ready!(:subtask))}
+        end
+
+        when_ "⋯ closes by #{close_label}, then the next letters", context do
+          close_menu!(close)
+          type_next!(:subtask)
+          {:ok, context}
+        end
+
+        then_ "the letters landed in that field and no dialog opened", context do
+          check!(:subtask, context)
+          reset_at_night!()
+          {:ok, context}
+        end
+      end
+    end
+  end
+
+  spex "⋯ gives the blocker field back: the menu's own closes",
+    description: "shell spec §7 item 12, field blocker (T-182, T-183)",
+    tags: [:menubar, :mouse, :subtask, :search, :keyboard, :dialog] do
+    for {close, close_label} <- closes([:again, :esc, :list, :band, :day, :mark_done], :blocker) do
+      scenario "the blocker field: the menu closes by #{close_label}" do
+        given_ "the blocker field, with the keyboard", context do
+          reset_at_night!()
+          {:ok, Map.merge(context, ready!(:blocker))}
+        end
+
+        when_ "⋯ closes by #{close_label}, then the next letters", context do
+          close_menu!(close)
+          type_next!(:blocker)
+          {:ok, context}
+        end
+
+        then_ "the letters landed in that field and no dialog opened", context do
+          check!(:blocker, context)
+          reset_at_night!()
+          {:ok, context}
+        end
+      end
+    end
+  end
+
+  spex "⋯ gives the blocker field back: a dialog a row opened",
+    description: "shell spec §7 item 12, field blocker (T-182, T-183)",
+    tags: [:menubar, :mouse, :subtask, :search, :keyboard, :dialog] do
+    for {close, close_label} <- closes([:keep, :delete_esc, :help_esc, :help_press], :blocker) do
+      scenario "the blocker field: the menu closes by #{close_label}" do
+        given_ "the blocker field, with the keyboard", context do
+          reset_at_night!()
+          {:ok, Map.merge(context, ready!(:blocker))}
+        end
+
+        when_ "⋯ closes by #{close_label}, then the next letters", context do
+          close_menu!(close)
+          type_next!(:blocker)
+          {:ok, context}
+        end
+
+        then_ "the letters landed in that field and no dialog opened", context do
+          check!(:blocker, context)
+          reset_at_night!()
+          {:ok, context}
+        end
+      end
+    end
+  end
+
+  spex "⋯ gives the search box back after Delete… → Delete",
+    description: "shell spec §4: the search box survives a delete (T-183)",
+    tags: [:menubar, :mouse, :search, :keyboard, :dialog] do
     scenario "the search box gets the keyboard back after ⋯ → Delete… → Delete" do
       given_ "the search box with wat, a TODO open", context do
         reset_at_night!()
