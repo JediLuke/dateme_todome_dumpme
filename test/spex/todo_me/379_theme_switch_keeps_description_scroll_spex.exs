@@ -11,7 +11,9 @@ defmodule TodoMe.ThemeSwitchKeepsDescriptionScrollSpex do
   the description, lines typed past its foot, ⋯, Day. The box's scroll is
   read from what it draws (its script: the scissor, then the scroll's
   translate), after its fill has turned to day, so it can't pass on the old
-  box. Then a typed word lands after the last line, and Save stores it there.
+  box. Then a typed word lands where the caret was, after `line 35` and
+  before the stored text (the put alone would leave it at the text's end),
+  and Save stores it there.
   """
   use SexySpex
 
@@ -46,8 +48,10 @@ defmodule TodoMe.ThemeSwitchKeepsDescriptionScrollSpex do
         AppReset.press_element!(:edit_todo)
         assert AppReset.wait_for_view(& &1.editing?), "Edit did not open the editor"
         Process.sleep(500)
+        # The press puts the caret before the stored text, so the lines go
+        # in above it and the caret stays after `line 35`, not at the end:
+        # where the typed word lands after the switch says the caret came back.
         AppReset.focus_field!(:description_editor)
-        Keyboard.chord(:key_end, [:ctrl])
 
         for n <- 1..@lines do
           Keyboard.chord(:key_enter)
@@ -91,9 +95,9 @@ defmodule TodoMe.ThemeSwitchKeepsDescriptionScrollSpex do
         assert AppReset.wait_for_todos(
                  fn snap ->
                    length(snap.all) == context.count and
-                     String.ends_with?(
+                     String.contains?(
                        Enum.find(snap.all, &(&1.uuid == context.uuid)).data || "",
-                       "line 35" <> @tail
+                       "line 35" <> @tail <> "no priority"
                      )
                  end,
                  5_000
