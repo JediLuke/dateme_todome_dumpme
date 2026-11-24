@@ -52,7 +52,7 @@ defmodule TodoMe.MainMenuDayNightSpex do
 
       then_ "the app is by day, saved, the menu shut, and the band drawn by day", context do
         assert AppReset.wait_for_view(&(&1.theme == :day)), "the press on Day did not switch"
-        assert File.read!(@settings_file) =~ ~s("theme":"day"), "Day was not saved"
+        assert File.read!(@settings_file) =~ ~r/"theme":\s*"day"/, "Day was not saved"
         assert AppReset.wait_for_no_text?("Keyboard shortcuts"), "the pick left the menu open"
         assert wait_for_band(@day), "the band is not day's chrome: #{inspect(band_pixel())}"
         {:ok, context}
@@ -68,7 +68,7 @@ defmodule TodoMe.MainMenuDayNightSpex do
 
       then_ "the app is at night again, saved, and drawn at night", context do
         assert AppReset.wait_for_view(&(&1.theme == :night)), "the press on Night did not switch"
-        assert File.read!(@settings_file) =~ ~s("theme":"night"), "Night was not saved"
+        assert File.read!(@settings_file) =~ ~r/"theme":\s*"night"/, "Night was not saved"
         assert wait_for_band(@night), "the band is not night's chrome: #{inspect(band_pixel())}"
         {:ok, context}
       end
@@ -89,7 +89,7 @@ defmodule TodoMe.MainMenuDayNightSpex do
 
       then_ "the app is at night, saved, and drawn at night", context do
         assert AppReset.wait_for_view(&(&1.theme == :night)), "the reset left the app by day"
-        assert File.read!(@settings_file) =~ ~s("theme":"night"), "the reset saved no night"
+        assert File.read!(@settings_file) =~ ~r/"theme":\s*"night"/, "the reset saved no night"
         assert wait_for_band(@night), "the band is not night's chrome: #{inspect(band_pixel())}"
         {:ok, context}
       end
