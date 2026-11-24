@@ -588,6 +588,19 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     {:noreply, scene}
   end
 
+  # A theme switch rebuilds this pane from nothing (T-177 part 2): the text
+  # typed into its fields goes to the root first and comes back here, so a
+  # switch changes colour only (shell spec §4). Only under the TODO it was
+  # typed under, and the editor's only while the editor is still open. Each
+  # field gets its text by a put, which echoes `{:text_changed, …}` back, so
+  # the state and `pane_unsaved?` follow by the same handlers as typing. The
+  # fields' undo history does not come with it.
+  def handle_put({:theme_carry, %{uuid: uuid} = carry}, scene) do
+    if scene.assigns.state.view[:selected_uuid] == uuid,
+      do: {:noreply, put_carry(scene, carry)},
+      else: {:noreply, scene}
+  end
+
   def handle_put(_other, scene), do: {:noreply, scene}
 
   # A layout change (a view switch) also reaches this pane as Scenic's update
@@ -596,6 +609,26 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # and Save then saved nothing (QA B-153).
   @impl Scenic.Scene
   def handle_update(%{frame: frame}, _opts, scene), do: handle_put({:update_frame, frame}, scene)
+
+  @impl GenServer
+  def handle_call(:theme_carry, _from, scene) do
+    state = scene.assigns.state
+
+    carry =
+      if is_binary(state.view[:selected_uuid]) do
+        %{
+          uuid: state.view.selected_uuid,
+          editing?: state.view.editing?,
+          draft: state.draft,
+          tag_text: state.tag_text,
+          subtask_text: state.subtask_text,
+          parent_query: state.parent_query,
+          blocker_query: state.blocker_query
+        }
+      end
+
+    {:reply, carry, scene}
+  end
 
   @impl GenServer
   def handle_cast({:focus, _id}, scene), do: {:noreply, scene}
@@ -1986,6 +2019,32 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       Map.put(scene.assigns.state.draft || %{title: "", description: "", tags: []}, key, value)
 
     report_unsaved(assign(scene, state: %{scene.assigns.state | draft: draft}))
+  end
+
+  # The text a theme switch carried over (T-177 part 2), put back into the
+  # fields it was typed in. The editor's title and description are put only
+  # where they differ from the stored TODO the new fields were seeded with.
+  defp put_carry(scene, carry) do
+    for {id, text} <- [
+          subtask_field: carry.subtask_text,
+          parent_pick_field: carry.parent_query,
+          blocker_pick_field: carry.blocker_query
+        ],
+        text != "",
+        do: Scenic.Scene.put_child(scene, id, text)
+
+    state = scene.assigns.state
+
+    if carry.editing? and state.view.editing? and is_map(carry.draft) and is_map(state.draft) do
+      for {id, key} <- [title_editor: :title, description_editor: :description],
+          Map.get(carry.draft, key) != Map.get(state.draft, key),
+          do: Scenic.Scene.put_child(scene, id, Map.get(carry.draft, key))
+
+      if carry.tag_text != "", do: Scenic.Scene.put_child(scene, :tag_editor, carry.tag_text)
+      scene |> rerender(%{state | draft: carry.draft}) |> report_unsaved()
+    else
+      scene
+    end
   end
 
   # Tells the store when the pane starts or stops holding unsaved text, so
