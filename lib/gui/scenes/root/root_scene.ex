@@ -278,7 +278,7 @@ defmodule TodoMe.GUI.RootScene do
     if Map.get(old_state.view, :theme, :night) == mode do
       {scene, old_state, %{}}
     else
-      carried = carry_out(scene, old_state)
+      carried = carry_out(scene)
       TodoMe.GUI.Theme.put_mode(mode)
       cleared = Renderizer.clear(scene.assigns.graph)
       {scene |> assign(graph: cleared) |> push_graph(cleared), nil, carried}
@@ -288,16 +288,15 @@ defmodule TodoMe.GUI.RootScene do
   # The children whose own state outlives a theme switch. Each answers
   # `:theme_carry` with a term (or nil) and takes it back as a
   # `{:theme_carry, term}` put. A child that is slow or gone carries nothing:
-  # the switch must never wait on it for long. `:main_pane` is asked only
-  # while it is the list or the board (their scroll): the calendar has no
-  # `:theme_carry` clause, and an unknown call stops a scene.
-  @carried [:new_todo_dialog, :details_pane]
+  # the switch must never wait on it for long. `:main_pane` is whichever of
+  # the list (its scroll), the board (each column's scroll) or the calendar
+  # (its month and picked day) is showing; each answers. A child added here
+  # needs a `:theme_carry` clause first: an unknown call stops a scene.
+  @carried [:new_todo_dialog, :details_pane, :main_pane]
   @carry_timeout 500
 
-  defp carry_out(scene, old_state) do
-    main_pane = if Map.get(old_state.view, :mode) in [:list, :kanban], do: [:main_pane], else: []
-
-    for id <- @carried ++ main_pane,
+  defp carry_out(scene) do
+    for id <- @carried,
         {:ok, [pid | _]} <- [Scenic.Scene.child(scene, id)],
         carry = ask_carry(pid),
         carry != nil,

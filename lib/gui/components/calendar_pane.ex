@@ -115,7 +115,36 @@ defmodule TodoMe.GUI.Components.CalendarPane do
   def handle_put({:update_frame, frame}, scene),
     do: {:noreply, rerender(scene, %{scene.assigns.state | frame: frame})}
 
+  # A theme switch rebuilds the calendar from nothing (T-177 part 4): the
+  # month shown, the day picked and the day panel's first row go to the root
+  # first and come back here, so a switch changes colour only (shell spec
+  # §4). A carry from another today is dropped: a new today recentres the
+  # month, as a zone change does above.
+  def handle_put({:theme_carry, {:calendar, %{today: today} = carry}}, scene) do
+    state = scene.assigns.state
+
+    if today == state.today do
+      %{grid: grid, selected_day: selected_day, entry_offset: entry_offset} = carry
+
+      {:noreply,
+       rerender(scene, %{
+         state
+         | grid: grid,
+           selected_day: selected_day,
+           entry_offset: entry_offset
+       })}
+    else
+      {:noreply, scene}
+    end
+  end
+
   def handle_put(_other, scene), do: {:noreply, scene}
+
+  @impl GenServer
+  def handle_call(:theme_carry, _from, scene) do
+    carry = Map.take(scene.assigns.state, [:today, :grid, :selected_day, :entry_offset])
+    {:reply, {:calendar, carry}, scene}
+  end
 
   @impl GenServer
   def handle_cast(_message, scene), do: {:noreply, scene}
