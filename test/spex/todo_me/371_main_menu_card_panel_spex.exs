@@ -88,6 +88,9 @@ defmodule TodoMe.MainMenuCardPanelSpex do
     assert AppReset.wait_for_view(&(&1.theme == :night)), "the reset left the app by day"
 
     if mode == :day do
+      # Let any rebuild the reset started finish first: a switch on top of
+      # one still starting kills its list pane (QA 111601's lead on T-53).
+      Process.sleep(1_000)
       ViewStore.set_theme(:day)
       assert AppReset.wait_for_view(&(&1.theme == :day)), "the app did not switch to day"
       Process.sleep(1_500)
