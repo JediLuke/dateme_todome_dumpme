@@ -123,6 +123,19 @@ defmodule TodoMe.RadixCache.TodoStore do
 
   def refresh, do: GenServer.cast(__MODULE__, :refresh)
 
+  @doc """
+  The memex at `directory` has loaded (memelex's `:wiki_loaded`). Another
+  memex than the one read before means a switch in the host (Merlinex's Open
+  or New Memex): the old memex's TODOs, cursor, open TODO and errors go before
+  the new one is read, so none of them is shown or written in the wrong memex
+  (Merlinex M-131). The same memex again (an import) is a plain reload.
+  """
+  def memex_loaded(directory) when is_binary(directory),
+    do: GenServer.cast(__MODULE__, {:memex_loaded, directory})
+
+  @doc "The memex was closed (memelex's `:memex_closed`): nothing is shown until another loads."
+  def memex_closed, do: GenServer.cast(__MODULE__, :memex_closed)
+
   # ── settings ──────────────────────────────────────────────────────────────
 
   @doc """
@@ -336,7 +349,10 @@ defmodule TodoMe.RadixCache.TodoStore do
        pinned: nil,
        board?: false,
        error_at: nil,
-       written_out: nil
+       written_out: nil,
+       # The directory of the memex `all` was read from, once a
+       # `memex_loaded/1` has named one (M-131).
+       memex: nil
      }}
   end
 
@@ -349,9 +365,7 @@ defmodule TodoMe.RadixCache.TodoStore do
       Memex.Boot.ready?() ->
         # Once per boot, before the first read: older subtasks get the
         # `subtask_of` link TodoMe now reads (QA B-076; it only adds).
-        with {:error, message} <- Memex.TODOs.migrate_subtask_links(),
-             do: Logger.error("TodoStore: subtask link migration failed: #{message}")
-
+        migrate_subtask_links()
         {:noreply, do_refresh(state)}
 
       state.boot_tries >= 120 ->
@@ -384,6 +398,24 @@ defmodule TodoMe.RadixCache.TodoStore do
   def handle_cast(:refresh, state) do
     drop_queued_refreshes()
     {:noreply, do_refresh(state)}
+  end
+
+  def handle_cast({:memex_loaded, directory}, %{memex: directory} = state) do
+    drop_queued_refreshes()
+    {:noreply, do_refresh(state)}
+  end
+
+  # A switch: the subtask link migration runs on the new memex as boot runs
+  # it on the first (it only adds), then the forgotten store reads it.
+  def handle_cast({:memex_loaded, directory}, state) do
+    drop_queued_refreshes()
+    migrate_subtask_links()
+    {:noreply, state |> forget_memex() |> Map.put(:memex, directory) |> do_refresh()}
+  end
+
+  def handle_cast(:memex_closed, state) do
+    drop_queued_refreshes()
+    {:noreply, state |> forget_memex() |> Map.put(:memex, nil)}
   end
 
   def handle_cast({:set_filter, filter}, state) do
@@ -711,6 +743,19 @@ defmodule TodoMe.RadixCache.TodoStore do
   end
 
   defp do_refresh(state), do: do_refresh(state, state.snap)
+
+  defp migrate_subtask_links do
+    with {:error, message} <- Memex.TODOs.migrate_subtask_links(),
+         do: Logger.error("TodoStore: subtask link migration failed: #{message}")
+  end
+
+  # Everything the snapshot holds from one memex goes; the user's filter and
+  # sort stay, and the revision keeps counting so the publish is never dropped.
+  defp forget_memex(state) do
+    kept = Map.take(state.snap, [:filter, :sort, :revision])
+    snap = Map.merge(initial(), kept)
+    recompute(%{state | pinned: nil, written_out: nil, error_at: nil}, snap)
+  end
 
   # A read can fail the same way a write can — a malformed TidBit in a real
   # memex makes some Memelex filters raise. Surface it and keep the previous

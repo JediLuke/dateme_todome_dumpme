@@ -1,0 +1,75 @@
+defmodule TodoMe.RadixCache.TodoStoreMemexSwitchTest do
+  @moduledoc """
+  The store follows a memex switch made by its host (Merlinex's Open, New and
+  Close Memex: `Memelex.deactivate/0`, then `Memelex.load_env/1`), so it never
+  shows, opens or writes the old memex's TODOs (Merlinex M-131). Both memexes
+  are throwaway directories under the system tmp dir.
+  """
+  use TodoMe.TestHelpers.MemexCase, async: false
+
+  setup %{memex_directory: first} do
+    second =
+      Path.join(System.tmp_dir!(), "todome_switch_#{System.unique_integer([:positive])}")
+
+    File.mkdir_p!(second)
+
+    on_exit(fn -> File.rm_rf(second) end)
+
+    clear_todos!()
+    TodoStore.pin(nil)
+    TodoStore.set_filter(:all)
+    TodoStore.sync()
+    %{first: first, second: second}
+  end
+
+  # As Merlinex's `switch_memex/4`: close the open memex, if any, then load.
+  defp switch_to(name, directory) do
+    if Memelex.current_environment() != nil, do: :ok = Memelex.deactivate()
+    :ok = Memelex.load_env(Memelex.new_environment(%{name: name, memex_directory: directory}))
+    # The wiki opens after `load_env/1` returns; a user waits for it too.
+    wait_until(&TodoMe.Memex.Boot.ready?/0, 10_000)
+    TodoStore.sync()
+  end
+
+  defp titles(snapshot), do: snapshot.all |> Enum.map(& &1.title) |> Enum.sort()
+
+  test "a switch shows the new memex's TODOs only, and drops the open one", ctx do
+    create_todo!(%{title: "in the first memex"})
+    [first_todo] = TodoStore.sync().all
+    TodoStore.pin(first_todo.uuid)
+    assert TodoStore.sync().cursor == first_todo.uuid
+
+    switch_to("TodoMeSwitchB", ctx.second)
+    wait_until(fn -> titles(TodoStore.sync()) == [] end, 10_000)
+    snapshot = TodoStore.sync()
+    assert snapshot.cursor == nil
+
+    create_todo!(%{title: "in the second memex"})
+    wait_until(fn -> titles(TodoStore.sync()) == ["in the second memex"] end, 10_000)
+
+    # Back to the first: its TODO is there again, the second's is not.
+    switch_to("TodoMeCase", ctx.first)
+    wait_until(fn -> titles(TodoStore.sync()) == ["in the first memex"] end, 10_000)
+  end
+
+  test "closing the memex empties the store; reopening reads it again", ctx do
+    create_todo!(%{title: "kept on disk"})
+    wait_until(fn -> titles(TodoStore.sync()) == ["kept on disk"] end, 10_000)
+
+    :ok = Memelex.deactivate()
+    wait_until(fn -> titles(TodoStore.sync()) == [] end, 10_000)
+
+    switch_to("TodoMeCase", ctx.first)
+    wait_until(fn -> titles(TodoStore.sync()) == ["kept on disk"] end, 10_000)
+  end
+
+  test "the filter the user chose survives a switch", ctx do
+    TodoStore.set_filter(:all)
+    switch_to("TodoMeSwitchB", ctx.second)
+    wait_until(fn -> TodoStore.sync().all == [] end, 10_000)
+    assert TodoStore.sync().filter == :all
+
+    switch_to("TodoMeCase", ctx.first)
+    await_store_ready!()
+  end
+end
