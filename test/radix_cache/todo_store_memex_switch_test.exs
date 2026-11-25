@@ -7,6 +7,15 @@ defmodule TodoMe.RadixCache.TodoStoreMemexSwitchTest do
   """
   use TodoMe.TestHelpers.MemexCase, async: false
 
+  # The next module's boot loads its own memex only when none is open
+  # (`Boot.start!/0`), and this module's directory is deleted after it: the
+  # memex this module loaded itself is closed first (registered after the
+  # case's, so it runs before the case stops TodoMe).
+  setup_all do
+    on_exit(fn -> if Memelex.current_environment() != nil, do: :ok = Memelex.deactivate() end)
+    :ok
+  end
+
   setup %{memex_directory: first} do
     second =
       Path.join(System.tmp_dir!(), "todome_switch_#{System.unique_integer([:positive])}")

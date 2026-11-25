@@ -37,6 +37,18 @@ defmodule TodoMe.Memex.Boot do
     :ok
   end
 
+  @doc """
+  The directory of the memex open now, or nil when none is (closed, or between
+  a host's close and its next load). The store reads this when told the memex
+  changed, so it follows what is open, whatever order the events came in.
+  """
+  def open_directory do
+    case Memelex.current_environment() do
+      %{memex_directory: directory} -> directory
+      nil -> nil
+    end
+  end
+
   def ready? do
     if Memelex.My.Wiki.available?() do
       case Ecto.Adapters.SQL.query(

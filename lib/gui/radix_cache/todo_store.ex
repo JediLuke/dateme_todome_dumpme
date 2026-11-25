@@ -124,17 +124,14 @@ defmodule TodoMe.RadixCache.TodoStore do
   def refresh, do: GenServer.cast(__MODULE__, :refresh)
 
   @doc """
-  The memex at `directory` has loaded (memelex's `:wiki_loaded`). Another
-  memex than the one read before means a switch in the host (Merlinex's Open
-  or New Memex): the old memex's TODOs, cursor, open TODO and errors go before
-  the new one is read, so none of them is shown or written in the wrong memex
-  (Merlinex M-131). The same memex again (an import) is a plain reload.
+  The memex was loaded or closed (memelex's `:wiki_loaded`, `:memex_closed`).
+  The store looks at what is open now: another memex than the one read
+  before means a switch in the host (Merlinex's Open or New Memex), so the old
+  memex's TODOs, cursor, open TODO and errors go before the new one is read,
+  and none is shown or written in the wrong memex; no memex open empties the
+  store; the same memex again (an import) is a plain reload (Merlinex M-131).
   """
-  def memex_loaded(directory) when is_binary(directory),
-    do: GenServer.cast(__MODULE__, {:memex_loaded, directory})
-
-  @doc "The memex was closed (memelex's `:memex_closed`): nothing is shown until another loads."
-  def memex_closed, do: GenServer.cast(__MODULE__, :memex_closed)
+  def memex_changed, do: GenServer.cast(__MODULE__, :memex_changed)
 
   # ── settings ──────────────────────────────────────────────────────────────
 
@@ -351,7 +348,7 @@ defmodule TodoMe.RadixCache.TodoStore do
        error_at: nil,
        written_out: nil,
        # The directory of the memex `all` was read from, once a
-       # `memex_loaded/1` has named one (M-131).
+       # `memex_changed/0` has found one open and ready (M-131).
        memex: nil
      }}
   end
@@ -400,22 +397,12 @@ defmodule TodoMe.RadixCache.TodoStore do
     {:noreply, do_refresh(state)}
   end
 
-  def handle_cast({:memex_loaded, directory}, %{memex: directory} = state) do
+  def handle_cast(:memex_changed, state) do
     drop_queued_refreshes()
-    {:noreply, do_refresh(state)}
-  end
-
-  # A switch: the subtask link migration runs on the new memex as boot runs
-  # it on the first (it only adds), then the forgotten store reads it.
-  def handle_cast({:memex_loaded, directory}, state) do
-    drop_queued_refreshes()
-    migrate_subtask_links()
-    {:noreply, state |> forget_memex() |> Map.put(:memex, directory) |> do_refresh()}
-  end
-
-  def handle_cast(:memex_closed, state) do
-    drop_queued_refreshes()
-    {:noreply, state |> forget_memex() |> Map.put(:memex, nil)}
+    # A memex named but not yet readable (a load under way) counts as none:
+    # its `:wiki_loaded` comes next and switches to it.
+    open = if Memex.Boot.ready?(), do: Memex.Boot.open_directory()
+    {:noreply, follow_memex(state, open)}
   end
 
   def handle_cast({:set_filter, filter}, state) do
@@ -743,6 +730,16 @@ defmodule TodoMe.RadixCache.TodoStore do
   end
 
   defp do_refresh(state), do: do_refresh(state, state.snap)
+
+  defp follow_memex(state, nil), do: %{forget_memex(state) | memex: nil}
+  defp follow_memex(%{memex: directory} = state, directory), do: do_refresh(state)
+
+  # A switch: the subtask link migration runs on the new memex as boot runs
+  # it on the first (it only adds), then the forgotten store reads it.
+  defp follow_memex(state, directory) do
+    migrate_subtask_links()
+    do_refresh(%{forget_memex(state) | memex: directory})
+  end
 
   defp migrate_subtask_links do
     with {:error, message} <- Memex.TODOs.migrate_subtask_links(),
