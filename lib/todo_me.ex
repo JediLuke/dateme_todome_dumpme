@@ -15,6 +15,9 @@ defmodule TodoMe do
     of them, and `sync/0` is how tests observe a burst of casts.
   * `GUI.Components.{TodoListPane, KanbanPane, TodoDetailsPane}` — a host
     that owns its own viewport composes these into its own scene.
+  * `GUI.Components.Workspace` — or takes the whole of TodoMe as one
+    component: the standalone root scene drawn in the host's frame, bars,
+    dialogs and keymap included (Merlinex's Todos view).
 
   Nothing else is exported. In particular `Memex.TODOs` is not: storage is
   reached through store actions, so a host cannot open a second write path
@@ -35,7 +38,8 @@ defmodule TodoMe do
       RadixCache.ViewStore,
       GUI.Components.TodoListPane,
       GUI.Components.TodoDetailsPane,
-      GUI.Components.KanbanPane
+      GUI.Components.KanbanPane,
+      GUI.Components.Workspace
     ]
 
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}

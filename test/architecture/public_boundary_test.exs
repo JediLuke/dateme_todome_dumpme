@@ -12,7 +12,10 @@ defmodule TodoMe.PublicBoundaryTest do
     "Elixir.RadixCache.ViewStore",
     "Elixir.GUI.Components.TodoListPane",
     "Elixir.GUI.Components.TodoDetailsPane",
-    "Elixir.GUI.Components.KanbanPane"
+    "Elixir.GUI.Components.KanbanPane",
+    # The whole app as one component for a host (Merlinex's Todos view). It
+    # runs RootScene's code but is not RootScene: the window stays private.
+    "Elixir.GUI.Components.Workspace"
   ]
 
   test "the public boundary exports exactly the approved modules" do

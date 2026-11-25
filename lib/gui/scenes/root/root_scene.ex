@@ -33,10 +33,20 @@ defmodule TodoMe.GUI.RootScene do
     status_message: nil
   }
 
+  # Standalone, this is the viewport's root and fills it. Hosted (through
+  # `TodoMe.GUI.Components.Workspace`), the host passes the frame to fill and
+  # owns the window: no reshape events, and no registered name, since the host
+  # may draw a new workspace before the old one has stopped.
   @impl Scenic.Scene
-  def init(%Scenic.Scene{} = scene, _args, _opts) do
+  def init(%Scenic.Scene{} = scene, args, _opts) do
+    hosted? = match?(%{frame: %Widgex.Frame{}}, args)
+
     state = %{
-      frame: Widgex.Frame.new(scene.viewport),
+      frame: if(hosted?, do: args.frame, else: Widgex.Frame.new(scene.viewport)),
+      hosted?: hosted?,
+      # A host takes the keyboard away while something of its own needs it
+      # (a dialog over the workspace): `keys?: false` in the data it passes.
+      keys?: not hosted? or Map.get(args, :keys?, true),
       view: Scenic.PubSub.get(Sources.view()) || @initial_view,
       todos: Scenic.PubSub.get(Sources.todos()) || TodoStore.initial()
     }
@@ -49,7 +59,7 @@ defmodule TodoMe.GUI.RootScene do
     scene = scene |> assign(state: state, graph: graph) |> push_graph(graph)
     TodoStore.cursor_view(state.view.mode)
 
-    Process.register(self(), __MODULE__)
+    unless hosted?, do: Process.register(self(), __MODULE__)
 
     # Subscribe only after the first push. The retained snapshots then arrive
     # as ordinary updates rather than racing init, and nothing published in
@@ -61,8 +71,13 @@ defmodule TodoMe.GUI.RootScene do
 
     # :viewport for reshape, :key for the keymap. Positional input belongs to
     # the components that own the primitives — requesting :cursor_button here
-    # as well would deliver every click twice.
-    request_input(scene, [:viewport, :key])
+    # as well would deliver every click twice. A hosted workspace is resized
+    # by its host (`handle_update/3`), not by the viewport.
+    cond do
+      not hosted? -> request_input(scene, [:viewport, :key])
+      state.keys? -> request_input(scene, [:key])
+      true -> :ok
+    end
 
     {:ok, scene}
   end
@@ -103,11 +118,36 @@ defmodule TodoMe.GUI.RootScene do
 
   # ── input ─────────────────────────────────────────────────────────────────
 
+  # A host re-adding the workspace with a new frame (its window resized, or
+  # its layout moved): the same redraw as a standalone reshape.
+  @impl Scenic.Scene
+  def handle_update(%{frame: %Widgex.Frame{} = frame} = data, _opts, scene) do
+    keys? = Map.get(data, :keys?, true)
+    scene = hand_keys(scene, scene.assigns.state.keys?, keys?)
+    {:noreply, render_snapshot(scene, %{scene.assigns.state | frame: frame, keys?: keys?})}
+  end
+
+  defp hand_keys(scene, same, same), do: scene
+
+  defp hand_keys(scene, _was, true) do
+    :ok = request_input(scene, [:key])
+    scene
+  end
+
+  defp hand_keys(scene, _was, false) do
+    :ok = unrequest_input(scene, [:key])
+    scene
+  end
+
   @impl Scenic.Scene
   def handle_input({:viewport, {:reshape, {width, height}}}, _context, scene) do
     frame = Widgex.Frame.new(%{pin: {0, 0}, size: {width, height}})
     {:noreply, render_snapshot(scene, %{scene.assigns.state | frame: frame})}
   end
+
+  # A key already on its way when the host took the keyboard away.
+  def handle_input({:key, _key_input}, _context, %{assigns: %{state: %{keys?: false}}} = scene),
+    do: {:noreply, scene}
 
   def handle_input({:key, key_input}, _context, scene) do
     state = scene.assigns.state
