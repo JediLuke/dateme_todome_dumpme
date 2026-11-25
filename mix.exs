@@ -62,7 +62,7 @@ defmodule TodoMe.MixProject do
         :scenic_widget_contrib,
         "scenic-widget-contrib",
         "https://github.com/JediLuke/scenic-widget-contrib.git",
-        "b501010e986f8b84ee36862403a5cc5eb4c920b2",
+        "f548e9714b9382e29a6ac3d735032dde7208a253",
         override: true
       ),
 
@@ -103,7 +103,7 @@ defmodule TodoMe.MixProject do
   # TODOME_LOCAL_DEPS=1 to use constellation checkouts under TODOME_DEPS_BASE.
   @deps_base System.get_env(
                "TODOME_DEPS_BASE",
-               "/home/jedi/Telamon/telamon-home-backup/workbench/flx"
+               "/home/jedi/workbench/flx"
              )
 
   defp memelex_path, do: Path.join(@deps_base, "memelex")

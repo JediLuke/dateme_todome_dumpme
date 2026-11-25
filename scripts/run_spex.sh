@@ -19,7 +19,7 @@ fi
 # mix.exs defaults to pinned revisions, so with sibling checkouts present but
 # the flag unset you would be testing published code rather than the tree you
 # are looking at — the same warning quillex prints, for the same reason.
-DEPS_BASE="${TODOME_DEPS_BASE:-/home/jedi/Telamon/telamon-home-backup/workbench/flx}"
+DEPS_BASE="${TODOME_DEPS_BASE:-/home/jedi/workbench/flx}"
 if [ "${TODOME_LOCAL_DEPS:-}" != 1 ] && [ "${TODOME_LOCAL_DEPS:-}" != true ] &&
   [ -d "$DEPS_BASE/scenic-widget-contrib" ] && [ -d "$DEPS_BASE/scenic" ]; then
   echo "note: sibling forks are checked out under $DEPS_BASE, but TODOME_LOCAL_DEPS"
