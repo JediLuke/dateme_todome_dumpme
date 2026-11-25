@@ -193,6 +193,20 @@ defmodule TodoMe.GUI.RootScene do
     Scenic.Scene.put_child(scene, id, message)
   end
 
+  # ── a host's view switch ──────────────────────────────────────────────────
+
+  # A host that takes the workspace off screen stops it, and with it what the
+  # panes hold that the stores don't: the details editor's unsaved draft came
+  # back as the stored TODO while the store still said unsaved (Merlinex
+  # M-144). The host asks for the theme switch's carry first and hands it to
+  # the workspace it adds again (Workspace's contract).
+  @impl GenServer
+  def handle_call(:carry_out, _from, scene), do: {:reply, carry_out(scene), scene}
+
+  @impl Scenic.Scene
+  def handle_put({:carry_in, carried}, scene) when is_map(carried),
+    do: {:noreply, carry_in(scene, carried)}
+
   # ── events ────────────────────────────────────────────────────────────────
 
   @impl Scenic.Scene

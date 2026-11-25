@@ -25,6 +25,12 @@ defmodule TodoMe.GUI.Components.Workspace do
       passes `keys?: false` in the data while something of its own needs the
       keyboard (a dialog over the workspace); `keys?: true`, or no key, gives
       it back.
+    * A host that takes the workspace off screen and adds it again later (a
+      view switch) asks the running one for what its panes hold that the
+      stores don't, with `GenServer.call(pid, :carry_out)` (an editor's
+      unsaved draft, a list's scroll: the same carry a theme switch makes),
+      and hands the term to the new one as a `{:carry_in, carried}` put, so
+      the switch loses no typing.
     * Only one workspace at a time: the stores hold one view (mode, open TODO,
       dialog), so two would show the same thing and fight over focus.
   """
@@ -52,4 +58,10 @@ defmodule TodoMe.GUI.Components.Workspace do
 
   @impl GenServer
   defdelegate handle_info(message, scene), to: RootScene
+
+  @impl GenServer
+  defdelegate handle_call(request, from, scene), to: RootScene
+
+  @impl Scenic.Scene
+  defdelegate handle_put(message, scene), to: RootScene
 end
