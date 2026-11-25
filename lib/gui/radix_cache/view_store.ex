@@ -18,6 +18,7 @@ defmodule TodoMe.RadixCache.ViewStore do
 
   use GenServer
 
+  alias TodoMe.Memex
   alias TodoMe.RadixCache.{SettingsFile, Sources}
 
   @status_clear_after_ms 4_000
@@ -106,6 +107,15 @@ defmodule TodoMe.RadixCache.ViewStore do
     do: GenServer.cast(__MODULE__, {:open_details, uuid})
 
   def close_details, do: GenServer.cast(__MODULE__, :close_details)
+
+  @doc """
+  A memex was loaded or closed (the host's Open / New / Close Memex, or an
+  import). When the open memex is no longer the one this store last saw, the
+  open TODO belonged to the old one, so its pane closes, unsaved text with
+  it: nothing in it can be saved to a memex that is not open (Merlinex
+  M-136). An import into the same memex keeps the pane.
+  """
+  def memex_changed, do: GenServer.cast(__MODULE__, :memex_changed)
 
   def set_editing(value) when is_boolean(value),
     do: GenServer.cast(__MODULE__, {:set_editing, value})
@@ -228,7 +238,7 @@ defmodule TodoMe.RadixCache.ViewStore do
 
     Scenic.PubSub.register(Sources.view())
     Scenic.PubSub.publish(Sources.view(), view)
-    {:ok, %{view: view, status_ref: nil}}
+    {:ok, %{view: view, status_ref: nil, memex: Memex.Boot.open_directory()}}
   end
 
   @impl GenServer
@@ -273,6 +283,13 @@ defmodule TodoMe.RadixCache.ViewStore do
     view = %{state.view | selected_uuid: uuid, editing?: false}
     view = if uuid != state.view.selected_uuid, do: %{view | pane_unsaved?: false}, else: view
     {:noreply, publish(state, view)}
+  end
+
+  def handle_cast(:memex_changed, %{memex: seen} = state) do
+    case Memex.Boot.open_directory() do
+      ^seen -> {:noreply, state}
+      open -> handle_cast(:close_details, %{state | memex: open})
+    end
   end
 
   def handle_cast(:close_details, state) do

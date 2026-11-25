@@ -26,6 +26,7 @@ defmodule TodoMe.RadixCache.TodoStoreMemexSwitchTest do
 
     clear_todos!()
     TodoStore.pin(nil)
+    ViewStore.close_details()
     TodoStore.set_filter(:all)
     TodoStore.sync()
     %{first: first, second: second}
@@ -80,5 +81,48 @@ defmodule TodoMe.RadixCache.TodoStoreMemexSwitchTest do
 
     switch_to("TodoMeCase", ctx.first)
     await_store_ready!()
+  end
+
+  # The details pane of a TODO from the memex that was open (Merlinex M-136).
+  defp open_pane!(title) do
+    create_todo!(%{title: title})
+    wait_until(fn -> titles(TodoStore.sync()) == [title] end, 10_000)
+    [todo] = TodoStore.sync().all
+    ViewStore.open_details(todo.uuid)
+    ViewStore.set_pane_unsaved(todo.uuid, true)
+    assert %{selected_uuid: uuid, pane_unsaved?: true} = ViewStore.sync()
+    assert uuid == todo.uuid
+    todo
+  end
+
+  test "a switch closes the open TODO's pane, and switching back leaves it closed", ctx do
+    open_pane!("open when the memex changed")
+
+    switch_to("TodoMeSwitchB", ctx.second)
+    wait_until(fn -> ViewStore.sync().selected_uuid == nil end, 10_000)
+    assert %{editing?: false, pane_unsaved?: false} = ViewStore.sync()
+
+    switch_to("TodoMeCase", ctx.first)
+    wait_until(fn -> titles(TodoStore.sync()) == ["open when the memex changed"] end, 10_000)
+    assert ViewStore.sync().selected_uuid == nil
+  end
+
+  test "closing the memex closes the open TODO's pane", ctx do
+    open_pane!("open when the memex closed")
+
+    :ok = Memelex.deactivate()
+    wait_until(fn -> ViewStore.sync().selected_uuid == nil end, 10_000)
+    assert ViewStore.sync().pane_unsaved? == false
+
+    switch_to("TodoMeCase", ctx.first)
+    await_store_ready!()
+  end
+
+  test "a reload of the same memex (an import) keeps the open TODO's pane" do
+    todo = open_pane!("open during an import")
+
+    ViewStore.memex_changed()
+    assert %{selected_uuid: uuid, pane_unsaved?: true} = ViewStore.sync()
+    assert uuid == todo.uuid
   end
 end

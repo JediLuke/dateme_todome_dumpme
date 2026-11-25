@@ -29,12 +29,17 @@ defmodule TodoMe.Memex.EventListener do
 
   # A memex loaded or closed in the host (Merlinex's Open / New / Close
   # Memex) or here: the store follows it (Merlinex M-131). The events of one
-  # switch can arrive in either order, so the store is only told to look.
+  # switch can arrive in either order, so the stores are only told to look.
+  # The view store closes the open TODO's pane when the memex is another
+  # (M-136).
   defp do_process({event, _}) when event in [:wiki_loaded, :memex_closed] do
-    case Process.whereis(TodoMe.RadixCache.TodoStore) do
-      pid when is_pid(pid) -> TodoMe.RadixCache.TodoStore.memex_changed()
-      nil -> :ignore
-    end
+    if Process.whereis(TodoMe.RadixCache.TodoStore),
+      do: TodoMe.RadixCache.TodoStore.memex_changed()
+
+    if Process.whereis(TodoMe.RadixCache.ViewStore),
+      do: TodoMe.RadixCache.ViewStore.memex_changed()
+
+    :ok
   end
 
   defp do_process(other) do
