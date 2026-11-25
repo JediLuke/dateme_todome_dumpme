@@ -24,6 +24,7 @@ defmodule TodoMe.GUI do
       Widgets.TodoCard,
       Components.TodoListPane,
       Components.TodoDetailsPane,
-      Components.KanbanPane
+      Components.KanbanPane,
+      Components.Workspace
     ]
 end
