@@ -400,22 +400,63 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
   # draft goes to the root first and comes back to the new dialog, so a
   # switch changes colour only (shell spec §4). The fields' undo history
   # does not come with it. A shown dialog can't be under the menu (the ⋯
-  # press parks it), so only a parked draft is carried.
+  # press parks it), so only a parked draft is carried there. A host that
+  # takes the workspace off screen with the dialog *shown* (Merlinex's view
+  # switch, M-145) adds a dialog that opens at once with empty fields: the
+  # fields seeded from `field_seed` while the draft came back out of sight,
+  # no field had the keyboard, and Create wrote text the screen did not
+  # show. A shown dialog therefore puts the draft in its fields, as opening
+  # does, and gives the keyboard back to the field that had it.
   def handle_put(
-        {:theme_carry, %{draft: draft, tag_text: tag_text, parent_query: parent_query}},
+        {:theme_carry,
+         %{draft: draft, tag_text: tag_text, parent_query: parent_query} = carry},
         scene
       ) do
     state = %{scene.assigns.state | draft: draft, tag_text: tag_text, parent_query: parent_query}
-    rerender(scene, state)
+
+    if state.open? do
+      field = carried_field(carry)
+      {:noreply, updated} = rerender(scene, %{state | focused_field: field})
+      FieldText.put(updated, :title_field, draft.title)
+      FieldText.put(updated, :description_field, draft.description)
+      FieldText.put(updated, :tag_field, tag_text)
+      FieldText.put(updated, :parent_field, parent_query)
+      Scenic.Scene.put_child(updated, field, :focus)
+      {:noreply, updated}
+    else
+      rerender(scene, state)
+    end
   end
 
   def handle_put(_other, scene), do: {:noreply, scene}
 
   @impl GenServer
   def handle_call(:theme_carry, _from, scene) do
-    %{draft: draft, tag_text: tag_text, parent_query: parent_query} = scene.assigns.state
-    {:reply, %{draft: draft, tag_text: tag_text, parent_query: parent_query}, scene}
+    %{
+      draft: draft,
+      tag_text: tag_text,
+      parent_query: parent_query,
+      focused_field: focused,
+      blurred_field: blurred
+    } = scene.assigns.state
+
+    {:reply,
+     %{
+       draft: draft,
+       tag_text: tag_text,
+       parent_query: parent_query,
+       focused_field: focused,
+       blurred_field: blurred
+     }, scene}
   end
+
+  # The text field that had the keyboard when the dialog was carried, or the
+  # one the host's press blurred on the way out (the View menu click that
+  # starts a view switch lands outside the dialog); the title, as on
+  # opening, when neither (a list was focused).
+  defp carried_field(%{focused_field: field}) when field in @text_fields, do: field
+  defp carried_field(%{blurred_field: field}) when field in @text_fields, do: field
+  defp carried_field(_carry), do: :title_field
 
   @impl GenServer
   def handle_cast({:focus, _id}, scene), do: {:noreply, scene}
