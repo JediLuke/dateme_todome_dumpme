@@ -103,6 +103,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # The pane's own fields, as the view store's focus names them: the ones a
   # dialog's close hands back from `:list` (`:open_held`).
   @pane_fields [:subtask, :parent_pick, :blocker_pick]
+  @pane_field_ids [:subtask_field, :parent_pick_field, :blocker_pick_field]
   # How long after a field's blur a menu opening counts as the press
   # that blurred it (T-181).
   @menu_blur_ms 500
@@ -579,6 +580,15 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       if host_keys?,
         do: request_input(scene, [:key]),
         else: unrequest_input(scene, [:key])
+    end
+
+    # The fields read the keyboard themselves: while the host's overlay is
+    # up they take no key, character or press (the shared field's
+    # `overlay_open`), and the one that was focused keeps its focus for
+    # when it goes, so Ctrl+S still saves after an Escape closed it.
+    if host_keys? != state.host_keys? do
+      for field <- @editor_fields ++ @pane_field_ids,
+          do: Scenic.Scene.put_child(scene, field, {:set_overlay_open, not host_keys?})
     end
 
     {:noreply, assign(scene, state: %{state | host_keys?: host_keys?})}
