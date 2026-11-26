@@ -687,6 +687,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
           uuid: state.view.selected_uuid,
           editing?: state.view.editing?,
           draft: state.draft,
+          base: state.field_seed,
           tag_text: state.tag_text,
           subtask_text: state.subtask_text,
           parent_query: state.parent_query,
@@ -2094,6 +2095,11 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # The text a theme switch carried over (T-177 part 2), put back into the
   # fields it was typed in. The editor's title and description are put only
   # where they differ from the stored TODO the new fields were seeded with.
+  # The draft is rebased on that stored TODO first: a field the user had not
+  # touched takes what is stored now, so Save keeps a write made elsewhere
+  # while the pane was gone, as it does for one made while the editor is up
+  # (QA B-127). Merlinex stops this pane on a view switch, and the same TODO
+  # can be saved from its Story River meanwhile (Merlinex M-146, F-099).
   defp put_carry(scene, carry) do
     for {id, text} <- [
           subtask_field: carry.subtask_text,
@@ -2106,6 +2112,8 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     state = scene.assigns.state
 
     if carry.editing? and state.view.editing? and is_map(carry.draft) and is_map(state.draft) do
+      carry = %{carry | draft: rebased_draft(carry, state.draft)}
+
       for {id, key} <- [title_editor: :title, description_editor: :description],
           Map.get(carry.draft, key) != Map.get(state.draft, key),
           do: Scenic.Scene.put_child(scene, id, Map.get(carry.draft, key))
@@ -2120,6 +2128,24 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     else
       keep_keyboard(scene, carry)
     end
+  end
+
+  # The carried draft's own edits (what differs from the base its editor
+  # opened on) laid over `stored`, the draft of the TODO as stored now.
+  # Labels merge as Save merges them.
+  defp rebased_draft(%{draft: draft, base: %{} = base}, stored) do
+    pick = fn key ->
+      if Map.fetch!(draft, key) != Map.fetch!(base, key),
+        do: Map.fetch!(draft, key),
+        else: Map.fetch!(stored, key)
+    end
+
+    tags =
+      if draft.tags != base.tags,
+        do: Tags.merge_edit(stored.tags, base.tags, draft.tags),
+        else: stored.tags
+
+    %{draft | title: pick.(:title), description: pick.(:description), tags: tags}
   end
 
   # The description box comes back with its caret where it was, which
