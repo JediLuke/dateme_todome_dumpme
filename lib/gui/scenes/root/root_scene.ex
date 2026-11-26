@@ -129,13 +129,17 @@ defmodule TodoMe.GUI.RootScene do
 
   defp hand_keys(scene, same, same), do: scene
 
+  # The details pane asks for keys itself while editing, so it is told too:
+  # a layer-set render would not reach it (Merlinex M-142, F-095).
   defp hand_keys(scene, _was, true) do
     :ok = request_input(scene, [:key])
+    Scenic.Scene.put_child(scene, :details_pane, {:host_keys, true})
     scene
   end
 
   defp hand_keys(scene, _was, false) do
     :ok = unrequest_input(scene, [:key])
+    Scenic.Scene.put_child(scene, :details_pane, {:host_keys, false})
     scene
   end
 

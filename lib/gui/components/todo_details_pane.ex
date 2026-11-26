@@ -570,7 +570,20 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # A reframe that only moves the component is handled by the parent's
   # translate; rebuilding here would recreate every child widget (and kill any
   # focus one holds) for nothing. Only a size change needs new geometry.
+  # The workspace's root passes on its host's `keys?` (Merlinex M-142).
   @impl Scenic.Scene
+  def handle_put({:host_keys, host_keys?}, scene) do
+    state = scene.assigns.state
+
+    if host_keys? != state.host_keys? and wants_keys?(state.view) do
+      if host_keys?,
+        do: request_input(scene, [:key]),
+        else: unrequest_input(scene, [:key])
+    end
+
+    {:noreply, assign(scene, state: %{state | host_keys?: host_keys?})}
+  end
+
   def handle_put({:update_frame, frame}, scene) do
     state = %{scene.assigns.state | frame: frame}
 
@@ -687,16 +700,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # and Save then saved nothing (QA B-153).
   @impl Scenic.Scene
   def handle_update(%{frame: frame} = data, _opts, scene) do
-    state = scene.assigns.state
-    host_keys? = Map.get(data, :keys?, true)
-
-    if host_keys? != state.host_keys? and wants_keys?(state.view) do
-      if host_keys?,
-        do: request_input(scene, [:key]),
-        else: unrequest_input(scene, [:key])
-    end
-
-    scene = assign(scene, state: %{state | host_keys?: host_keys?})
+    {:noreply, scene} = handle_put({:host_keys, Map.get(data, :keys?, true)}, scene)
     handle_put({:update_frame, frame}, scene)
   end
 
