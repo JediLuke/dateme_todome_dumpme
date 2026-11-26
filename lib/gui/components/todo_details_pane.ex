@@ -118,16 +118,27 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   @editor_tags_h 160
 
   @impl Scenic.Component
-  def validate(%{frame: %Widgex.Frame{}} = data), do: {:ok, data}
+  def validate(%{frame: %Widgex.Frame{}, keys?: keys?} = data) when is_boolean(keys?),
+    do: {:ok, data}
+
+  def validate(%{frame: %Widgex.Frame{}} = data) when not is_map_key(data, :keys?),
+    do: {:ok, data}
+
   def validate(other), do: {:error, "TodoDetailsPane needs a :frame, got #{inspect(other)}"}
 
   @impl Scenic.Scene
-  def init(scene, %{frame: frame}, _opts) do
+  def init(scene, %{frame: frame} = data, _opts) do
     todos = Scenic.PubSub.get(Sources.todos()) || TodoStore.initial()
     view = Scenic.PubSub.get(Sources.view()) || %{selected_uuid: nil, editing?: false}
 
     state = %{
       frame: frame,
+      # A host (Merlinex) takes the keyboard away while something of its own
+      # needs it, a dialog over the workspace: `keys?: false` from the
+      # workspace's root. The pane asks for keys itself while editing, so it
+      # must give them up too, or one Escape meant for the host's dialog also
+      # cancelled the edit and dropped the draft (Merlinex M-142, F-095).
+      host_keys?: Map.get(data, :keys?, true),
       todos: todos,
       view: view,
       draft: nil,
@@ -192,7 +203,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       |> size_pickers()
       |> size_editor_fields()
 
-    if wants_keys?(view), do: request_input(scene, [:key])
+    if state.host_keys? and wants_keys?(view), do: request_input(scene, [:key])
     Scenic.PubSub.subscribe(Sources.todos())
     Scenic.PubSub.subscribe(Sources.view())
     {:ok, scene}
@@ -277,7 +288,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
 
     # The editor's Tab ring, and Ctrl+Z in any of the pane's fields, need
     # the keyboard only while one of them has it (QA B-160, B-228).
-    if wants_keys?(view) != wants_keys?(old) do
+    if state.host_keys? and wants_keys?(view) != wants_keys?(old) do
       if wants_keys?(view),
         do: request_input(scene, [:key]),
         else: unrequest_input(scene, [:key])
@@ -675,7 +686,19 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # went back to the stored TODO while the fields still showed the typing,
   # and Save then saved nothing (QA B-153).
   @impl Scenic.Scene
-  def handle_update(%{frame: frame}, _opts, scene), do: handle_put({:update_frame, frame}, scene)
+  def handle_update(%{frame: frame} = data, _opts, scene) do
+    state = scene.assigns.state
+    host_keys? = Map.get(data, :keys?, true)
+
+    if host_keys? != state.host_keys? and wants_keys?(state.view) do
+      if host_keys?,
+        do: request_input(scene, [:key]),
+        else: unrequest_input(scene, [:key])
+    end
+
+    scene = assign(scene, state: %{state | host_keys?: host_keys?})
+    handle_put({:update_frame, frame}, scene)
+  end
 
   @impl GenServer
   def handle_call(:theme_carry, _from, scene) do
@@ -957,6 +980,10 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # While a list is open the keyboard is captured with the pointer, so Esc
   # closes the list and does nothing else; it used to reach the root as
   # Back and close the details pane under a list that stayed open (B-012).
+  # A key already on its way when the host took the keyboard away.
+  def handle_input({:key, _key_input}, _context, %{assigns: %{state: %{host_keys?: false}}} = scene),
+    do: {:noreply, scene}
+
   # Any other key closes the list and goes back to the viewport to route as
   # usual, so Tab still switches the view. The release and the re-send are
   # casts from this one process, so they land in that order. A bare modifier

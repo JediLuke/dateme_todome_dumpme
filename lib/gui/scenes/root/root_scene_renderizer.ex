@@ -205,8 +205,8 @@ defmodule TodoMe.GUI.RootScene.Renderizer do
     )
   end
 
-  defp details_pane(graph, _state, frame) do
-    NamedComponent.add(graph, TodoDetailsPane, %{frame: frame},
+  defp details_pane(graph, state, frame) do
+    NamedComponent.add(graph, TodoDetailsPane, %{frame: frame, keys?: state.keys?},
       id: :details_pane,
       translate: frame.pin.point
     )
