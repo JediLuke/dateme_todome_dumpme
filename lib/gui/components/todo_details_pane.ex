@@ -2727,23 +2727,27 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # A picker shows a picked day at once, and its graph data is the stored
   # date, which a refused write leaves as it was: Scenic then sends the
   # picker nothing, and its button kept the day the memex refused. Each
-  # fresh refusal hands both pickers what is stored (QA B-438).
+  # fresh refusal hands both pickers what is stored (QA B-438). A TODO
+  # refused because it was deleted elsewhere has left the list by then, and
+  # the pickers get what the graph now holds, no date: kept, the refused day
+  # showed in the Due picker of every TODO opened next, whose graph data was
+  # the same `nil` (Merlinex M-355, F-274).
   defp reset_pickers_on_refusal(scene, old_todos, %{todos: todos} = state) do
     refused? =
       is_binary(todos.last_error) and
         todos.last_error_at != Map.get(old_todos || %{}, :last_error_at)
 
-    case refused? && current_todo(state) do
-      %Memelex.TidBit{} = todo ->
-        Enum.reduce([:due_date, :planned_date], scene, fn id, acc ->
-          case Scenic.Scene.update_child(acc, id, picker_data(id, todo)) do
-            %Scenic.Scene{} = updated -> updated
-            _no_children -> acc
-          end
-        end)
+    if refused? do
+      todo = current_todo(state)
 
-      _no_refusal ->
-        scene
+      Enum.reduce([:due_date, :planned_date], scene, fn id, acc ->
+        case Scenic.Scene.update_child(acc, id, picker_data(id, todo)) do
+          %Scenic.Scene{} = updated -> updated
+          _no_children -> acc
+        end
+      end)
+    else
+      scene
     end
   end
 
