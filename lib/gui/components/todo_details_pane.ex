@@ -316,6 +316,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       if changed_todo?, do: take_field(scene, :subtask_field)
       if changed_todo?, do: take_field(scene, :parent_pick_field)
       if changed_todo?, do: take_field(scene, :blocker_pick_field)
+      if changed_todo?, do: let_go_if_closed(scene, view)
 
       state = %{
         state
@@ -337,6 +338,11 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
             state
             | subtask_offset: 0,
               subtask_reveal: nil,
+              # A field a dialog took the keyboard from belonged to the
+              # TODO now gone: a Delete's close handed it back to the box
+              # of a TODO deleted, its pane closed, and `n`, a title and
+              # Enter went nowhere (QA F-275, Merlinex M-356).
+              return_field: nil,
               history_offset: 0,
               subtask_text: "",
               parent_query: "",
@@ -488,7 +494,13 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
 
       # Without a subtask draft, a "make subtask of…" query is the text
       # here: its box stayed up while its keys ran list commands (QA B-231).
-      %{view: %{editing?: false, focus: :list}, subtask_text: text, open_dropdown: nil} ->
+      # Only with a TODO open: the fields belong to it (QA F-275).
+      %{
+        view: %{editing?: false, focus: :list, selected_uuid: uuid},
+        subtask_text: text,
+        open_dropdown: nil
+      }
+      when is_binary(uuid) ->
         # Only to a field that is drawn: in a window too short for it the
         # text stays where it is, parked, and the list keeps the keyboard,
         # or Keep editing typed into a field nobody could see (QA F-023,
@@ -1334,6 +1346,16 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # empty field walked back into the taken text, and Save, which takes a
   # half-typed tag, stored the fragment (T-89, QA F-022). The pane's own
   # Ctrl+Z clauses send `{:action, :undo}` to the same history.
+  # The open TODO gone (a Delete here, or one made elsewhere) while one of
+  # its own fields has the keyboard: the field lets go, and the list takes
+  # the keys, as after a Delete made without touching the field (QA F-275).
+  defp let_go_if_closed(scene, %{selected_uuid: nil, focus: focus}) when focus in @pane_fields do
+    Scenic.Scene.put_child(scene, Keyword.fetch!(@pane_field_ids, focus), :blur)
+    ViewStore.release_focus(focus)
+  end
+
+  defp let_go_if_closed(_scene, _view), do: :ok
+
   defp take_field(scene, id) do
     clear_field(scene, id)
     Scenic.Scene.put_child(scene, id, {:action, :clear_history})
