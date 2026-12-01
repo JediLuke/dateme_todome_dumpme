@@ -1696,6 +1696,13 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         # wrote over that text unseen. The stored tidbit, read now, has it
         # (Merlinex M-333, F-255).
         case TodoStore.stored(uuid) do
+          # Another program deleted it (a soft delete, no event): the list
+          # still shows it and the editor is up, but Save wrote the draft
+          # into the deleted row unseen (Merlinex M-338, F-258). Treat it as
+          # gone, as below.
+          {:ok, %Memelex.TidBit{deleted?: true}} ->
+            deleted_elsewhere(scene, draft)
+
           {:ok, todo} ->
             case new_clashes(draft, todo, state) do
               clashes when clashes == %{} -> write(scene, todo, draft, route)
@@ -1711,13 +1718,17 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       # draft drawn: Save did nothing and said nothing. Say so, and leave the
       # editor up so the draft can still be copied out (QA B-400).
       {nil, %{} = draft} when is_binary(state.view.selected_uuid) ->
-        title = (state.field_seed || draft).title
-        ViewStore.show_status("\"#{title || "Untitled"}\" was deleted elsewhere", :warning)
-        scene
+        deleted_elsewhere(scene, draft)
 
       _nothing_open ->
         scene
     end
+  end
+
+  defp deleted_elsewhere(scene, draft) do
+    title = (scene.assigns.state.field_seed || draft).title
+    ViewStore.show_status("\"#{title || "Untitled"}\" was deleted elsewhere", :warning)
+    scene
   end
 
   # A field the user changed since the edit began that another client (the
