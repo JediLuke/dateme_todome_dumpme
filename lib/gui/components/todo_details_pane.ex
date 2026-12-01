@@ -147,6 +147,14 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       # re-inits a TextField in place, dropping its focus (QA B-069), and the
       # tag band rerenders on every tag keystroke.
       field_seed: nil,
+      # The title and description as they were when this edit began. Unlike
+      # `field_seed` it survives a view switch (the carry): Save compares it
+      # with what is stored now, to find a field both the user and another
+      # client changed (Merlinex M-331, F-253).
+      edit_base: nil,
+      # The stored title / description a Save already warned about; the next
+      # Save over the same stored text overwrites it (M-331).
+      overwrite_warned: %{},
       # The editor fields' sizes: `editor_born` is in their params, fixed
       # for the edit session; `editor_sent` is what `size_editor_fields/1`
       # last gave them in place (QA B-203, B-340).
@@ -729,7 +737,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
           uuid: state.view.selected_uuid,
           editing?: state.view.editing?,
           draft: state.draft,
-          base: state.field_seed,
+          base: state.edit_base,
           tag_text: state.tag_text,
           subtask_text: state.subtask_text,
           parent_query: state.parent_query,
@@ -1683,22 +1691,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
 
     case {current_todo(state), state.draft} do
       {%Memelex.TidBit{} = todo, %{} = draft} ->
-        ref = make_ref()
-
-        TodoStore.update_todo(
-          todo.uuid,
-          edits(draft, state.field_seed || draft, todo, state),
-          ref
-        )
-
-        # The store refuses a blank title and the status bar says why. Keep
-        # the editor open, so the draft (description and all) isn't thrown
-        # away with it (QA B-031). Any other Save closes it once it has
-        # landed: a busy memex refuses it too (QA B-436).
-        if not Validate.blank?(draft.title) do
-          assign(scene, state: %{state | pending_save: {ref, route, draft}})
-        else
-          refused(scene, route)
+        case new_clashes(draft, todo, state) do
+          clashes when clashes == %{} -> write(scene, todo, draft, route)
+          clashes -> warn_overwrite(scene, clashes)
         end
 
       # Another client deleted the TODO under the editor, which keeps the
@@ -1714,6 +1709,65 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     end
   end
 
+  # A field the user changed since the edit began that another client (the
+  # Story River, an agent) also changed meanwhile, to something else: Save
+  # would write over that newer text unseen (Merlinex M-331, F-253, Q-011).
+  # `%{field => stored text}`, without those a Save already warned about
+  # while the stored text is still the same.
+  defp new_clashes(draft, todo, state) do
+    stored = %{title: todo.title || "", description: todo.data || ""}
+
+    for key <- [:title, :description],
+        Map.fetch!(draft, key) != Map.fetch!(state.edit_base, key),
+        Map.fetch!(stored, key) != Map.fetch!(state.edit_base, key),
+        Map.fetch!(draft, key) != Map.fetch!(stored, key),
+        Map.get(state.overwrite_warned, key) != Map.fetch!(stored, key),
+        into: %{},
+        do: {key, Map.fetch!(stored, key)}
+  end
+
+  # Nothing is written and the editor stays up with the draft, so the user
+  # can merge by hand; Save again overwrites (the river's "Changed outside
+  # Merlinex! Overwrite the stored version?" asks the same, M-84).
+  defp warn_overwrite(scene, clashes) do
+    state = scene.assigns.state
+
+    fields =
+      case Map.keys(clashes) |> Enum.sort(:desc) do
+        [:title, :description] -> "Title and description were"
+        [:title] -> "Title was"
+        [:description] -> "Description was"
+      end
+
+    ViewStore.show_status(
+      "#{fields} changed elsewhere since you began editing. Save again to overwrite.",
+      :warning
+    )
+
+    assign(scene, state: %{state | overwrite_warned: Map.merge(state.overwrite_warned, clashes)})
+  end
+
+  defp write(scene, todo, draft, route) do
+    state = scene.assigns.state
+    ref = make_ref()
+
+    TodoStore.update_todo(
+      todo.uuid,
+      edits(draft, state.field_seed || draft, todo, state),
+      ref
+    )
+
+    # The store refuses a blank title and the status bar says why. Keep
+    # the editor open, so the draft (description and all) isn't thrown
+    # away with it (QA B-031). Any other Save closes it once it has
+    # landed: a busy memex refuses it too (QA B-436).
+    if not Validate.blank?(draft.title) do
+      assign(scene, state: %{state | pending_save: {ref, route, draft}})
+    else
+      refused(scene, route)
+    end
+  end
+
   # The store's answer to this pane's pending Save. A landed one closes the
   # editor, unless the draft has moved on since; a refused one keeps it
   # open with the draft, and the status bar says why (QA B-436).
@@ -1721,7 +1775,17 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     case state.todos do
       %{last_write: {^ref, :ok}} ->
         if state.draft == draft, do: ViewStore.set_editing(false)
-        {scene, %{state | pending_save: nil}}
+        # What is stored now is this Save's text: a draft typed on since
+        # clashes only with a later write from elsewhere (M-331).
+        base = Map.take(draft, [:title, :description])
+
+        {scene,
+         %{
+           state
+           | pending_save: nil,
+             edit_base: Map.merge(state.edit_base, base),
+             overwrite_warned: %{}
+         }}
 
       %{last_write: {^ref, :error}} ->
         scene = refused(assign(scene, state: %{state | pending_save: nil}), route)
@@ -2167,7 +2231,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       if carry.tag_text != "", do: Scenic.Scene.put_child(scene, :tag_editor, carry.tag_text)
 
       scene
-      |> rerender(%{state | draft: carry.draft})
+      |> rerender(%{state | draft: carry.draft, edit_base: carry.base})
       |> report_unsaved()
       |> keep_keyboard(carry)
       |> keep_description_caret(carry)
@@ -2347,7 +2411,15 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   defp sync_draft(state) do
     case current_todo(state) do
       nil ->
-        %{state | draft: nil, field_seed: nil, editor_born: nil, editor_sent: nil}
+        %{
+          state
+          | draft: nil,
+            field_seed: nil,
+            edit_base: nil,
+            overwrite_warned: %{},
+            editor_born: nil,
+            editor_sent: nil
+        }
 
       todo ->
         draft = %{
@@ -2357,7 +2429,15 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         }
 
         sizes = editor_sizes(state.frame)
-        %{state | draft: draft, field_seed: draft, editor_born: sizes, editor_sent: sizes}
+        %{
+          state
+          | draft: draft,
+            field_seed: draft,
+            edit_base: draft,
+            overwrite_warned: %{},
+            editor_born: sizes,
+            editor_sent: sizes
+        }
     end
   end
 
