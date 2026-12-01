@@ -1690,10 +1690,21 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     state = scene.assigns.state
 
     case {current_todo(state), state.draft} do
-      {%Memelex.TidBit{} = todo, %{} = draft} ->
-        case new_clashes(draft, todo, state) do
-          clashes when clashes == %{} -> write(scene, todo, draft, route)
-          clashes -> warn_overwrite(scene, clashes)
+      {%Memelex.TidBit{uuid: uuid}, %{} = draft} ->
+        # The store's copy misses a write from another program (standalone
+        # TodoMe beside Merlinex, a script): no event reaches it, and Save
+        # wrote over that text unseen. The stored tidbit, read now, has it
+        # (Merlinex M-333, F-255).
+        case TodoStore.stored(uuid) do
+          {:ok, todo} ->
+            case new_clashes(draft, todo, state) do
+              clashes when clashes == %{} -> write(scene, todo, draft, route)
+              clashes -> warn_overwrite(scene, clashes)
+            end
+
+          {:error, message} ->
+            ViewStore.show_status(message, :warning)
+            scene
         end
 
       # Another client deleted the TODO under the editor, which keeps the

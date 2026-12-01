@@ -271,6 +271,14 @@ defmodule TodoMe.RadixCache.TodoStore do
   def update_todo(uuid, attrs) when is_binary(uuid) and is_map(attrs),
     do: GenServer.cast(__MODULE__, {:update_todo, uuid, attrs})
 
+  @doc """
+  The TODO as stored now, read from the memex in the caller's process. The
+  snapshot misses a write another program made (no event reaches this
+  store), so an editor checks its Save against this (Merlinex M-333).
+  """
+  @spec stored(binary()) :: {:ok, %Memelex.TidBit{}} | {:error, String.t()}
+  def stored(uuid) when is_binary(uuid), do: Memex.TODOs.get(uuid)
+
   @doc "As `update_todo/2`, answering in the snapshot's `last_write`."
   def update_todo(uuid, attrs, ref) when is_binary(uuid) and is_map(attrs) and is_reference(ref),
     do: GenServer.cast(__MODULE__, {:update_todo, uuid, attrs, ref})
