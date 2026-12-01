@@ -625,14 +625,14 @@ defmodule TodoMe.RadixCache.TodoStore do
     do: {:noreply, write(unpin(state, [uuid]), fn -> Memex.TODOs.delete(uuid) end)}
 
   def handle_cast({:complete_all, uuid}, state) do
-    open = Enum.map(Core.Subtasks.open_descendants(state.snap.all, uuid), & &1.uuid)
+    open = still_live(Enum.map(Core.Subtasks.open_descendants(state.snap.all, uuid), & &1.uuid))
 
     {:noreply,
      write(state, fn -> each_write(open ++ [uuid], &Memex.TODOs.set_status(&1, "done")) end)}
   end
 
   def handle_cast({:delete_all, uuid}, state) do
-    below = Enum.map(Core.Subtasks.descendants(state.snap.all, uuid), & &1.uuid)
+    below = still_live(Enum.map(Core.Subtasks.descendants(state.snap.all, uuid), & &1.uuid))
     state = unpin(state, below ++ [uuid])
     {:noreply, write(state, fn -> each_write(below ++ [uuid], &Memex.TODOs.delete/1) end)}
   end
@@ -652,7 +652,7 @@ defmodule TodoMe.RadixCache.TodoStore do
         _none_or_gone -> nil
       end
 
-    children = Enum.map(Core.Subtasks.children(all, uuid), & &1.uuid)
+    children = still_live(Enum.map(Core.Subtasks.children(all, uuid), & &1.uuid))
 
     {:noreply,
      write(unpin(state, [uuid]), fn ->
@@ -683,6 +683,17 @@ defmodule TodoMe.RadixCache.TodoStore do
   # TODO, which is for another client's delete (QA B-422).
   defp unpin(%{pinned: pinned} = state, uuids) do
     if pinned in uuids, do: %{state | pinned: nil}, else: state
+  end
+
+  # The descendants a subtree gesture writes, less those another program
+  # deleted: a soft delete fires no event, so the list still holds them, and
+  # each write refuses one (M-341). The gesture stopped there, half done,
+  # its own TODO never completed or deleted, and the status line named the
+  # subtask (Merlinex M-354, F-273). A deleted one is already gone: skip it.
+  # The TODO the gesture is on is not filtered: its own write still refuses.
+  defp still_live(uuids) do
+    gone = Memex.TODOs.gone(uuids)
+    Enum.reject(uuids, &MapSet.member?(gone, &1))
   end
 
   # Writes in order and stops at the first failure. An empty list is a no-op.

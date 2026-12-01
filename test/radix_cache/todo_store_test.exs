@@ -862,6 +862,50 @@ defmodule TodoMe.RadixCache.TodoStoreTest do
       assert List.last(logs(a1)) =~ ~r/^Parent: "tree a" \(.*\) → top level$/
     end
 
+    # A descendant another program deleted is still in the list (a soft
+    # delete fires no event), and each write refuses it (M-341): the gesture
+    # stopped there, half done, the TODO itself never completed or deleted
+    # (Merlinex M-354, F-273). The deleted one is already gone: skipped.
+    test "complete_all skips a descendant deleted elsewhere and completes the rest" do
+      ids = tree!()
+      Memelex.My.Wiki.delete(stored(ids["tree a1"]))
+      TodoStore.complete_all(ids["tree parent"])
+      wait_until(fn -> status_named("tree parent") == "done" end)
+
+      assert status_named("tree a") == "done"
+      a1 = stored(ids["tree a1"])
+      assert a1.deleted?
+      refute Enum.any?(logs(a1), &String.starts_with?(&1, "Status")), "no write into the deleted one"
+      assert TodoStore.sync().last_error == nil
+    end
+
+    test "delete_all skips a descendant deleted elsewhere and deletes the rest" do
+      ids = tree!()
+      Memelex.My.Wiki.delete(stored(ids["tree a1"]))
+      TodoStore.delete_all(ids["tree parent"])
+      wait_until(fn -> uuid_of("tree parent") == nil end)
+
+      for title <- ["tree parent", "tree a", "tree a1", "tree b"], do: assert(stored(ids[title]).deleted?, title)
+      refute Enum.any?(logs(stored(ids["tree a1"])), &(&1 == "Deleted")), "no write into the deleted one"
+      assert Enum.map(TodoStore.sync().all, & &1.title) == ["bystander"]
+    end
+
+    test "delete_keeping_children skips a child deleted elsewhere, moves the rest up and deletes the TODO" do
+      ids = tree!()
+      Memelex.My.Wiki.delete(stored(ids["tree b"]))
+      TodoStore.delete_keeping_children(ids["tree parent"])
+      wait_until(fn -> uuid_of("tree parent") == nil end)
+
+      assert stored(ids["tree parent"]).deleted?
+      a = stored(ids["tree a"])
+      refute a.deleted?
+      assert TodoMe.Core.Subtasks.parent_uuid(a) == nil
+      b = stored(ids["tree b"])
+      assert b.deleted?
+      assert TodoMe.Core.Subtasks.parent_uuid(b) == ids["tree parent"], "no write into the deleted one"
+      assert Enum.sort(Enum.map(TodoStore.sync().all, & &1.title)) == ["bystander", "tree a", "tree a1"]
+    end
+
     # Another memex client deleted the parent and left the link: the move
     # names the deleted parent by its title, not a bare uuid (QA B-379).
     test "set_parent away from a deleted parent names it in the history" do
