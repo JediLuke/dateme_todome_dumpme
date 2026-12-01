@@ -378,6 +378,96 @@ defmodule TodoMe.RadixCache.TodoStoreTest do
     end
   end
 
+  # Merlinex M-341, F-261: another program soft-deletes a TODO (no event), the
+  # list still shows it, and each Todos-view gesture wrote into the deleted
+  # row without a word. Each writer now refuses it in the details editor's
+  # words (M-338), writes nothing, and the refresh drops the row.
+  describe "a TODO deleted elsewhere" do
+    defp deleted_elsewhere!(title) do
+      todo = create_todo!(%{title: title})
+      {:ok, _} = Memelex.My.Wiki.delete(stored(todo.uuid))
+      deleted = stored(todo.uuid)
+      assert deleted.deleted?
+      # The list has not heard: memelex announces no delete (QA B-041).
+      assert Enum.any?(TodoStore.sync().all, &(&1.uuid == todo.uuid))
+      deleted
+    end
+
+    defp assert_refused(before, title) do
+      snapshot = TodoStore.sync()
+      assert snapshot.last_error == ~s("#{title}" was deleted elsewhere)
+      refute Enum.any?(snapshot.all, &(&1.uuid == before.uuid))
+
+      after_ = stored(before.uuid)
+      assert after_.deleted?
+
+      assert {after_.status, after_.meta, after_.links, after_.modified} ==
+               {before.status, before.meta, before.links, before.modified}
+    end
+
+    test "the checkbox, Status and Complete write nothing into it" do
+      for {gesture, n} <- [
+            {&TodoStore.toggle_complete/1, 1},
+            {&TodoStore.set_status(&1, "blocked"), 2},
+            {&TodoStore.mark_complete/1, 3}
+          ] do
+        title = "gone status #{n}"
+        before = deleted_elsewhere!(title)
+        gesture.(before.uuid)
+        assert_refused(before, title)
+      end
+    end
+
+    test "Priority, Due and Planned write nothing into it" do
+      for {gesture, n} <- [
+            {&TodoStore.set_priority(&1, 2), 1},
+            {&TodoStore.set_due_date(&1, ~D[2026-12-11]), 2},
+            {&TodoStore.set_planned_date(&1, ~D[2026-12-12]), 3}
+          ] do
+        title = "gone field #{n}"
+        before = deleted_elsewhere!(title)
+        gesture.(before.uuid)
+        assert_refused(before, title)
+      end
+    end
+
+    test "blocked-by, make-subtask-of and the details Save write nothing into it" do
+      other = create_todo!(%{title: "still here"})
+
+      for {gesture, n} <- [
+            {&TodoStore.add_blocker(&1, other.uuid), 1},
+            {&TodoStore.set_parent(&1, other.uuid), 2},
+            {&TodoStore.update_todo(&1, %{title: "renamed"}), 3}
+          ] do
+        title = "gone link #{n}"
+        before = deleted_elsewhere!(title)
+        gesture.(before.uuid)
+        assert_refused(before, title)
+      end
+
+      # The live TODO named in the links got no backlink either.
+      assert stored(other.uuid).links in [nil, []]
+    end
+
+    test "the subtask box makes no live child under it" do
+      before = deleted_elsewhere!("gone parent")
+      TodoStore.add_subtask(before.uuid, "orphan kid")
+      assert_refused(before, "gone parent")
+      refute Enum.any?(TodoStore.sync().all, &(&1.title == "orphan kid"))
+    end
+
+    test "a live TODO is still written (control)" do
+      todo = create_todo!(%{title: "live one"})
+      TodoStore.set_priority(todo.uuid, 2)
+
+      wait_until(fn ->
+        stored(todo.uuid).meta |> List.wrap() |> List.first() |> then(&(&1["priority"] == 2))
+      end)
+
+      assert TodoStore.sync().last_error == nil
+    end
+  end
+
   # QA B-132: every memex save casts a refresh, and each was a full reload,
   # so a burst of 1000 writes queued 1000 reloads and froze the store for
   # minutes.

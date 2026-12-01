@@ -87,6 +87,29 @@ defmodule TodoMe.Memex.TODOs do
     end
   end
 
+  # A TODO read for a write. Another program (Luke's standalone TodoMe, the
+  # Story River, any memex client) can soft-delete it with no event, so the
+  # list still shows it; every Todos-view gesture then wrote into the deleted
+  # row without a word and the TODO vanished (Merlinex M-341, F-261). The
+  # details editor's Save already refuses in the same words (M-338).
+  defp live(uuid) do
+    case get(uuid) do
+      {:ok, %Memelex.TidBit{deleted?: true, title: title}} ->
+        {:error, ~s("#{title || "Untitled"}" was deleted elsewhere)}
+
+      found_or_error ->
+        found_or_error
+    end
+  end
+
+  # A new subtask's parent, deleted elsewhere: the child would be a live
+  # TODO linked under a deleted one, listed at the top level (F-261).
+  defp live_parent(%{parent_uuid: parent}) when is_binary(parent) do
+    with {:ok, _parent} <- live(parent), do: :ok
+  end
+
+  defp live_parent(_top_level), do: :ok
+
   @doc """
   Creates a TODO from a form map in one write.
 
@@ -95,6 +118,10 @@ defmodule TodoMe.Memex.TODOs do
   land in the same row — one storage write and one `:tidbit_saved` event.
   """
   def create(%{title: title} = form) when is_binary(title) do
+    with :ok <- live_parent(form), do: create_checked(form, title)
+  end
+
+  defp create_checked(form, title) do
     safely(fn ->
       params =
         %{title: TodoMe.Core.Validate.title(title), data: Map.get(form, :description) || ""}
@@ -156,7 +183,7 @@ defmodule TodoMe.Memex.TODOs do
   end
 
   def set_status(uuid, status) when is_binary(uuid) and (is_nil(status) or status in @statuses) do
-    with {:ok, tidbit} <- get(uuid) do
+    with {:ok, tidbit} <- live(uuid) do
       safely(fn -> write_status(tidbit, status) end)
       |> also_log([status_log(tidbit.status, status)])
     end
@@ -164,7 +191,7 @@ defmodule TodoMe.Memex.TODOs do
 
   def set_priority(uuid, priority)
       when is_binary(uuid) and (is_nil(priority) or (is_integer(priority) and priority >= 1)) do
-    with {:ok, tidbit} <- get(uuid) do
+    with {:ok, tidbit} <- live(uuid) do
       safely(fn -> write_priority(tidbit, priority) end)
       |> also_log([priority_log(tidbit, priority)])
     end
@@ -180,7 +207,7 @@ defmodule TodoMe.Memex.TODOs do
   end
 
   defp set_date(uuid, key, date) do
-    with {:ok, before} <- get(uuid) do
+    with {:ok, before} <- live(uuid) do
       stale = stale_date_tag(before, key, date)
       # Untag before tagging: each write is applied to the struct it is given.
       uuid
@@ -229,7 +256,7 @@ defmodule TodoMe.Memex.TODOs do
   defp drop_date_tag(result, _day), do: result
 
   def set_description(uuid, text) when is_binary(uuid) and is_binary(text) do
-    with {:ok, tidbit} <- get(uuid) do
+    with {:ok, tidbit} <- live(uuid) do
       safely(fn -> {:ok, Memelex.My.TODOs.set_description(tidbit, text)} end)
       |> also_log([description_log(tidbit, text)])
       |> also_sync_links()
@@ -245,7 +272,7 @@ defmodule TodoMe.Memex.TODOs do
   """
   def update_details(uuid, attrs) when is_binary(uuid) and is_map(attrs) do
     with :ok <- validate_details(attrs),
-         {:ok, tidbit} <- get(uuid) do
+         {:ok, tidbit} <- live(uuid) do
       safely(fn ->
         tidbit
         |> apply_title(Map.get(attrs, :title, :unchanged))
@@ -290,7 +317,7 @@ defmodule TodoMe.Memex.TODOs do
   """
   def set_parent(uuid, parent_uuid)
       when is_binary(uuid) and (is_nil(parent_uuid) or is_binary(parent_uuid)) do
-    with {:ok, tidbit} <- get(uuid),
+    with {:ok, tidbit} <- live(uuid),
          {:ok, all} <- fetch_all(),
          :ok <- refuse_cycle(all, uuid, parent_uuid) do
       old = TodoMe.Core.Subtasks.parent_uuid(tidbit)
@@ -320,7 +347,7 @@ defmodule TodoMe.Memex.TODOs do
   close a loop.
   """
   def add_blocker(uuid, blocker_uuid) when is_binary(uuid) and is_binary(blocker_uuid) do
-    with {:ok, tidbit} <- get(uuid),
+    with {:ok, tidbit} <- live(uuid),
          {:ok, all} <- fetch_all(),
          :ok <- refuse_loop(all, tidbit, blocker_uuid) do
       if blocker_uuid in TodoMe.Core.Blockers.blocker_uuids(tidbit) do
@@ -345,7 +372,7 @@ defmodule TodoMe.Memex.TODOs do
   it. No such link writes nothing.
   """
   def remove_blocker(uuid, blocker_uuid) when is_binary(uuid) and is_binary(blocker_uuid) do
-    with {:ok, tidbit} <- get(uuid),
+    with {:ok, tidbit} <- live(uuid),
          {:ok, all} <- fetch_all() do
       case Enum.split_with(tidbit.links || [], &blocked_by?(&1, blocker_uuid)) do
         {[], _kept} ->
