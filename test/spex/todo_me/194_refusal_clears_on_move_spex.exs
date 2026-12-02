@@ -156,6 +156,10 @@ defmodule TodoMe.RefusalClearsOnMoveSpex do
 
       when_ "Esc cancels the edit", context do
         Keyboard.chord(:key_esc)
+        # The blanked title is a changed draft: Esc asks first (M-432).
+        assert AppReset.wait_for_view(&(&1.dialog == :confirm_discard_edit))
+        Process.sleep(400)
+        AppReset.click_element_at!(:confirm_discard_discard)
         assert AppReset.wait_for_view(&(not &1.editing?))
         {:ok, context}
       end
@@ -177,6 +181,10 @@ defmodule TodoMe.RefusalClearsOnMoveSpex do
 
       when_ "Cancel is pressed", context do
         AppReset.click_element_at!(:cancel_edit)
+        # The blanked title is a changed draft: Cancel asks first (M-432).
+        assert AppReset.wait_for_view(&(&1.dialog == :confirm_discard_edit))
+        Process.sleep(400)
+        AppReset.click_element_at!(:confirm_discard_discard)
         assert AppReset.wait_for_view(&(not &1.editing?))
         {:ok, context}
       end
