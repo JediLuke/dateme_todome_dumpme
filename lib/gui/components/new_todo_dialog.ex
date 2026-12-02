@@ -193,7 +193,10 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
       link_lit: nil,
       draft_epoch: Map.get(view, :new_todo_draft_epoch, 0),
       # What this dialog last told the store about `new_todo_unsaved?`.
-      reported_unsaved?: false
+      reported_unsaved?: false,
+      # False while a host's own dialog is up over the workspace (Merlinex's
+      # Open Memex over this one): its keys are not this dialog's (M-384).
+      host_keys?: true
     }
 
     graph = render(state)
@@ -426,6 +429,23 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
     else
       rerender(scene, state)
     end
+  end
+
+  # The workspace's root passes on its host's `keys?`, as it does to the
+  # details pane (Merlinex M-142): while the host's dialog is up over this
+  # one, an Escape meant for it closed both at once (Merlinex M-384, F-301).
+  # The fields read the keyboard themselves, so they are shielded too (the
+  # shared field's `overlay_open`), and the focused one keeps its focus for
+  # when the host's dialog goes.
+  def handle_put({:host_keys, host_keys?}, scene) do
+    state = scene.assigns.state
+
+    if host_keys? != state.host_keys? do
+      for field <- [:title_field, :description_field, :tag_field, :parent_field],
+          do: Scenic.Scene.put_child(scene, field, {:set_overlay_open, not host_keys?})
+    end
+
+    {:noreply, assign(scene, state: %{state | host_keys?: host_keys?})}
   end
 
   def handle_put(_other, scene), do: {:noreply, scene}
@@ -751,6 +771,10 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
       index -> {:noreply, pick(scene, state, open, index)}
     end
   end
+
+  # A key already on its way when the host's dialog took the keyboard.
+  def handle_input({:key, _key_input}, _context, %{assigns: %{state: %{host_keys?: false}}} = scene),
+    do: {:noreply, scene}
 
   # Esc closes the list and does nothing else; it used to reach the root as
   # Back and close the dialog, draft and all (B-012). Any other key closes
