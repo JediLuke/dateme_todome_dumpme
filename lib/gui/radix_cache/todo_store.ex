@@ -824,7 +824,7 @@ defmodule TodoMe.RadixCache.TodoStore do
     snap = %{snap | today: Core.Clock.today()}
     matches = query(snap, state.seed)
     waiting = Core.Blockers.waiting_counts(snap.all)
-    board = Core.Kanban.columns(snap.all, snap.sort, waiting)
+    board = Core.Kanban.columns(board_todos(snap, matches), snap.sort, waiting)
     snap = if snap.search != "", do: snap, else: %{snap | search_open: MapSet.new()}
     rows = tree_rows(snap, matches)
     visible = drawn(rows, snap.all)
@@ -847,6 +847,14 @@ defmodule TodoMe.RadixCache.TodoStore do
         moved_from: moved_from(state.written_out)
     })
   end
+
+  # The board follows the search bar the way the list does (Merlinex M-397,
+  # TodoMe T-143, Q-108 A = a): a query draws only its matches, so each
+  # column's count is true. Without a query the board still draws every
+  # TODO: following the Filter box too (whose default, Top priority, holds
+  # no closed TODO) is T-143's other half.
+  defp board_todos(%{search: ""} = snap, _matches), do: snap.all
+  defp board_todos(_snap, matches), do: matches
 
   # While searching, a match's parents open down to it, and a caret pressed
   # open in this search shows all its subtasks (Q-036).

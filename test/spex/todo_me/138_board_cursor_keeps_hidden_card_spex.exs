@@ -1,6 +1,6 @@
 defmodule TodoMe.BoardCursorKeepsHiddenCardSpex do
   @moduledoc """
-  The board's cursor stays on a card the list's search hides.
+  The board's cursor stays on a card the list's filter hides.
 
   From QA B-238 (shift 20261015-190001): the board draws every TODO, but
   the store re-resolved the cursor against the list's filtered rows after
@@ -12,6 +12,11 @@ defmodule TodoMe.BoardCursorKeepsHiddenCardSpex do
   Back on the list with the cursor still on that hidden card, no row was
   highlighted, yet Enter opened the hidden TODO; leaving the board now
   brings the cursor back to a list row.
+
+  Since Merlinex M-397 (TodoMe T-143) a search narrows the board as well,
+  so the card a search hides is gone from the board too; the Filter box
+  still narrows only the list, and is what hides the card here ("Top
+  priority", one: only "Water the plants").
 
   Real `l`, `>`, `<`, Tab and Enter keystrokes; the cursor, status and open
   TODO are read from the stores.
@@ -38,13 +43,13 @@ defmodule TodoMe.BoardCursorKeepsHiddenCardSpex do
   end
 
   spex "The board's cursor keeps a card the list hides",
-    description: "a write on a searched-away card leaves the highlight on it",
+    description: "a write on a filtered-away card leaves the highlight on it",
     tags: [:kanban, :keyboard] do
-    scenario "> on a card outside the search" do
-      given_ "the board, with a search that leaves only \"Water the plants\" in the list",
+    scenario "> on a card outside the filter" do
+      given_ "the board, with a filter that leaves only \"Water the plants\" in the list",
              context do
         AppReset.reset!()
-        TodoStore.set_search("water")
+        TodoStore.set_filter({:top_priority, 1})
         assert AppReset.wait_for_todos(&(length(&1.visible) == 1))
         ViewStore.show_kanban()
         assert AppReset.wait_for_view(&(&1.mode == :kanban))

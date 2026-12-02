@@ -49,6 +49,34 @@ defmodule TodoMe.RadixCache.TodoStoreTest do
       assert TodoStore.sync().visible |> Enum.map(& &1.title) == ["needle in the haystack"]
     end
 
+    test "the board draws only the search's matches, and all again once it is cleared" do
+      # Merlinex M-397 (F-313), TodoMe T-143: the board follows the bar.
+      create_todo!(%{title: "Alpha task"})
+      create_todo!(%{title: "Beta task", status: "done"})
+
+      titles = fn snapshot ->
+        Map.new(snapshot.board, fn {key, _title, todos} -> {key, Enum.map(todos, & &1.title)} end)
+      end
+
+      TodoStore.set_search("Alpha")
+      snapshot = TodoStore.sync()
+      assert snapshot.match_count == 1
+
+      assert titles.(snapshot) == %{
+               untriaged: ["Alpha task"],
+               in_progress: [],
+               blocked: [],
+               done: [],
+               cancelled: []
+             }
+
+      TodoStore.set_search("x")
+      assert TodoStore.sync() |> titles.() |> Map.values() |> Enum.all?(&(&1 == []))
+
+      TodoStore.set_search("")
+      assert %{untriaged: ["Alpha task"], done: ["Beta task"]} = titles.(TodoStore.sync())
+    end
+
     test "clearing the search restores the filter" do
       create_todo!(%{title: "alpha", priority: 1})
       create_todo!(%{title: "beta"})

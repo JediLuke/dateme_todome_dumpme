@@ -639,7 +639,7 @@ defmodule TodoMe.GUI.Components.KanbanPane do
           fill: Theme.color(:text),
           translate: {Theme.space(:sm), header_h - 9}
         )
-        |> empty_column(items, frame, header_h)
+        |> empty_column(items, empty_label(todos), frame, header_h)
       end,
       translate: frame.pin.point,
       scissor: frame.size.box
@@ -695,8 +695,13 @@ defmodule TodoMe.GUI.Components.KanbanPane do
 
   # An empty column says so rather than being a blank rectangle that could
   # equally mean "still loading".
-  defp empty_column(graph, [], frame, header_h) do
-    Scenic.Primitives.text(graph, "empty",
+  # While a search narrows the board (M-397, T-143), an empty column has
+  # TODOs the search left out: it says "none match", not "empty".
+  defp empty_label(%{search: ""}), do: "empty"
+  defp empty_label(_todos), do: "none match"
+
+  defp empty_column(graph, [], label, frame, header_h) do
+    Scenic.Primitives.text(graph, label,
       font: Theme.font_name(),
       font_size: Theme.font_size(:small),
       fill: Theme.color(:text_muted),
@@ -705,7 +710,7 @@ defmodule TodoMe.GUI.Components.KanbanPane do
     )
   end
 
-  defp empty_column(graph, _items, _frame, _header_h), do: graph
+  defp empty_column(graph, _items, _label, _frame, _header_h), do: graph
 
   defp status_for(:untriaged), do: nil
   defp status_for(key), do: Atom.to_string(key)
