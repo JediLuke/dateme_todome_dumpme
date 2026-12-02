@@ -33,6 +33,14 @@ defmodule TodoMe.GUI.TodoListPaneTest do
     end
   end
 
+  describe "the tools bar's + New TODO" do
+    # Merlinex M-398 (F-314): with no memex open the button is drawn muted.
+    test "is primary with a memex open and disabled with none" do
+      assert TodoMe.GUI.Components.ToolsBar.new_todo_variant(%{memex?: true}) == :primary
+      assert TodoMe.GUI.Components.ToolsBar.new_todo_variant(%{memex?: false}) == :disabled
+    end
+  end
+
   describe "page_rows/1" do
     test "is the rows drawn whole: seven at 800x500, fifteen at 1680x1005" do
       # Under the band and above the status bar (78 px of chrome since the

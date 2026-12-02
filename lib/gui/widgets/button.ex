@@ -46,7 +46,8 @@ defmodule TodoMe.GUI.Widgets.Button do
 
   Required: `:id`, `:label`, `:at` (`{x, y}`), `:width`.
   Optional: `:height` (defaults to `Theme.height(:control)`), `:variant`
-  (`:default` | `:primary` | `:danger`), `:font_size` (defaults to the
+  (`:default` | `:primary` | `:danger` | `:disabled`, the last drawn muted
+  for a button whose press can only say why it does nothing), `:font_size` (defaults to the
   label size; the X close glyph draws larger) and `:label_id` (an id for
   the label, for a host that moves the button in place).
   """
@@ -79,11 +80,13 @@ defmodule TodoMe.GUI.Widgets.Button do
 
   defp fill(:primary), do: Theme.color(:accent)
   defp fill(:danger), do: Theme.color(:error)
+  defp fill(:disabled), do: Theme.color(:surface)
   defp fill(_default), do: Theme.color(:surface_raised)
 
   # The filled variants carry dark text for the same reason the chips do: at
   # these weights, light-on-accent is the pair that fails to read.
   defp text_color(:primary), do: Theme.color(:text_inverse)
   defp text_color(:danger), do: Theme.color(:text_inverse)
+  defp text_color(:disabled), do: Theme.color(:text_faint)
   defp text_color(_default), do: Theme.color(:text)
 end

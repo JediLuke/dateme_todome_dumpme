@@ -235,6 +235,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     offered = suggestions(%{state | todos: old})
 
     if shown_filter(old) == shown_filter(todos) and old.sort == todos.sort and
+         old.memex? == todos.memex? and
          offered == suggestions(state) and not main_stale?(state, old, state.view) do
       {:noreply, scene}
     else
@@ -667,13 +668,15 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     |> draw_view_switch(state.view.mode, state.seg_hover, at, y, height)
     # The band's primary button (shell spec §2 item 5). Its 140 width and
     # 32 height stay until the type scale lands (T-53, shell spec §7 item 9).
+    # Muted with no memex open (a hosted TodoMe after Close Memex): its press
+    # only says "No memex is open" (Merlinex M-398 F-314).
     |> Button.draw(
       id: :new_todo,
       label: "+ New TODO",
       at: {new_x, y},
       width: @button_width + 20,
       height: height,
-      variant: :primary,
+      variant: new_todo_variant(state.todos),
       font_size: Theme.font_size(:body),
       label_id: :new_todo_label
     )
@@ -682,6 +685,10 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     |> draw_main_menu(state, at)
     |> Dropdown.draw_overlay(open_dropdown_opts(state))
   end
+
+  @doc false
+  def new_todo_variant(%{memex?: true}), do: :primary
+  def new_todo_variant(%{memex?: false}), do: :disabled
 
   # The three dots at the band's right edge and, open, the one menu under
   # them, right edges aligned (T-97, shell spec §2).
