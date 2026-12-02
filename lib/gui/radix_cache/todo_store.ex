@@ -482,10 +482,13 @@ defmodule TodoMe.RadixCache.TodoStore do
   # Leaving the board, a cursor on a card the list hides comes back to a list
   # row: left there, no row was highlighted and Enter opened a TODO the list
   # didn't show (QA B-238). The open TODO's pin still wins (Q-027).
+  # Coming onto the board during a search, a cursor on a TODO the search
+  # hides from it moves to a card it draws (Merlinex M-397).
   def handle_cast({:cursor_view, mode}, state) do
     left_board? = state.board? and mode != :kanban
+    searching_board? = not state.board? and mode == :kanban and state.snap.search != ""
     state = %{state | board?: mode == :kanban}
-    {:noreply, if(left_board?, do: recompute(state, state.snap), else: state)}
+    {:noreply, if(left_board? or searching_board?, do: recompute(state, state.snap), else: state)}
   end
 
   def handle_cast({:set_cursor, uuid}, state),
@@ -831,9 +834,10 @@ defmodule TodoMe.RadixCache.TodoStore do
 
     held? =
       Keyword.get(opts, :hold_cursor, false) and
-        (is_nil(snap.cursor) or Enum.any?(visible, &(&1.uuid == snap.cursor)))
+        (is_nil(snap.cursor) or Enum.any?(visible, &(&1.uuid == snap.cursor))) and
+        not board_hides?(state, board, snap.cursor)
 
-    cursor = if held?, do: snap.cursor, else: cursor(state, snap, visible, matches)
+    cursor = if held?, do: snap.cursor, else: cursor(state, snap, visible, matches, board)
     state = %{state | written_out: written_out(state, snap, visible, cursor)}
 
     publish(state, %{
@@ -855,6 +859,16 @@ defmodule TodoMe.RadixCache.TodoStore do
   # no closed TODO) is T-143's other half.
   defp board_todos(%{search: ""} = snap, _matches), do: snap.all
   defp board_todos(_snap, matches), do: matches
+
+  # The board draws only the search's matches, so a cursor on a TODO the
+  # search hides would let space, x or > act on a card nobody can see
+  # (Merlinex M-397 review; B-238's class).
+  defp board_cards(board), do: Enum.flat_map(board, fn {_key, _title, todos} -> todos end)
+
+  defp board_hides?(%{board?: true}, board, uuid) when is_binary(uuid),
+    do: not Enum.any?(board_cards(board), &(&1.uuid == uuid))
+
+  defp board_hides?(_state, _board, _uuid), do: false
 
   # While searching, a match's parents open down to it, and a caret pressed
   # open in this search shows all its subtasks (Q-036).
@@ -910,20 +924,26 @@ defmodule TodoMe.RadixCache.TodoStore do
   # once another client has deleted it: the pane then says it is gone, and a
   # highlight on the row that slid into its place let space complete a TODO
   # the pane never showed (QA B-422). The store's own deletes unpin first.
-  # On the board, which draws every TODO, a cursor stays on its card while
-  # the TODO exists (QA B-238). Otherwise resolve against the list the cursor
+  # On the board a cursor stays on its card while the board draws it (QA
+  # B-238); one the search hides moves to the board's first card, or to none
+  # when nothing matches (Merlinex M-397). Otherwise resolve against the list the cursor
   # was last valid in, so completing the TODO under the cursor leaves it on
   # whatever takes that row rather than throwing it back to the top.
-  defp cursor(state, snap, visible, matches) do
+  defp cursor(state, snap, visible, matches, board) do
     open? = is_binary(state.pinned) and snap.cursor == state.pinned
-    exists? = fn uuid -> Enum.any?(snap.all, &(&1.uuid == uuid)) end
 
     cond do
       open? ->
         state.pinned
 
-      state.board? and is_binary(snap.cursor) and exists?.(snap.cursor) ->
+      state.board? and is_binary(snap.cursor) and not board_hides?(state, board, snap.cursor) ->
         snap.cursor
+
+      state.board? and snap.search != "" ->
+        case board_cards(board) do
+          [first | _] -> first.uuid
+          [] -> nil
+        end
 
       demoted?(state.snap, snap, matches) ->
         Core.Cursor.resolve(snap.cursor, landing(visible, matches), state.snap.visible)

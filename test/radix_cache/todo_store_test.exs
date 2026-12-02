@@ -77,6 +77,36 @@ defmodule TodoMe.RadixCache.TodoStoreTest do
       assert %{untriaged: ["Alpha task"], done: ["Beta task"]} = titles.(TodoStore.sync())
     end
 
+    test "on the board, a search that hides the cursor's card moves the cursor to a card it draws" do
+      # Merlinex M-397 review: left on the hidden card, space completed it.
+      create_todo!(%{title: "Alpha task"})
+      create_todo!(%{title: "Beta task"})
+      uuid = fn title -> Enum.find(TodoStore.sync().all, &(&1.title == title)).uuid end
+
+      on_exit(fn -> TodoStore.cursor_view(:list) end)
+      TodoStore.cursor_view(:kanban)
+      TodoStore.set_cursor(uuid.("Beta task"))
+      assert TodoStore.sync().cursor == uuid.("Beta task")
+
+      TodoStore.set_search("Alpha")
+      assert TodoStore.sync().cursor == uuid.("Alpha task")
+
+      TodoStore.set_search("nothing matches this")
+      assert TodoStore.sync().cursor == nil
+
+      # A search made in the list, then the board.
+      TodoStore.cursor_view(:list)
+      TodoStore.set_search("Beta")
+      TodoStore.cursor_view(:kanban)
+      assert TodoStore.sync().cursor == uuid.("Beta task")
+
+      # Without a query the board draws every TODO, and a cursor set on any
+      # card stays there (QA B-238).
+      TodoStore.set_search("")
+      TodoStore.set_cursor(uuid.("Beta task"))
+      assert TodoStore.sync().cursor == uuid.("Beta task")
+    end
+
     test "clearing the search restores the filter" do
       create_todo!(%{title: "alpha", priority: 1})
       create_todo!(%{title: "beta"})
