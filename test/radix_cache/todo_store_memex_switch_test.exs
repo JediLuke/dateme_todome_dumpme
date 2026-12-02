@@ -125,4 +125,55 @@ defmodule TodoMe.RadixCache.TodoStoreMemexSwitchTest do
     assert %{selected_uuid: uuid, pane_unsaved?: true} = ViewStore.sync()
     assert uuid == todo.uuid
   end
+
+  # The New TODO dialog with typed text, shown (Merlinex M-383, F-300).
+  defp open_new_todo_draft! do
+    ViewStore.open_dialog(:new_todo)
+    ViewStore.set_new_todo_unsaved(true)
+    assert %{dialog: :new_todo, new_todo_unsaved?: true} = ViewStore.sync()
+    ViewStore.sync().new_todo_draft_epoch
+  end
+
+  test "a switch closes the New TODO dialog and throws its draft away", ctx do
+    epoch = open_new_todo_draft!()
+
+    switch_to("TodoMeSwitchB", ctx.second)
+    wait_until(fn -> ViewStore.sync().dialog == nil end, 10_000)
+    assert %{focus: :list, new_todo_unsaved?: false} = ViewStore.sync()
+    assert ViewStore.sync().new_todo_draft_epoch > epoch
+
+    switch_to("TodoMeCase", ctx.first)
+    await_store_ready!()
+  end
+
+  test "closing the memex closes the New TODO dialog, and New TODO stays shut until one opens",
+       ctx do
+    epoch = open_new_todo_draft!()
+
+    :ok = Memelex.deactivate()
+    wait_until(fn -> ViewStore.sync().dialog == nil end, 10_000)
+    assert %{new_todo_unsaved?: false} = ViewStore.sync()
+    assert ViewStore.sync().new_todo_draft_epoch > epoch
+
+    # n, the + New TODO button, a calendar day and a subtask all ask here.
+    ViewStore.open_dialog(:new_todo)
+    ViewStore.open_new_todo(%{due_date: ~D[2026-12-02]})
+    assert %{dialog: nil, status_message: %{text: text}} = ViewStore.sync()
+    assert text =~ "No memex is open"
+
+    switch_to("TodoMeCase", ctx.first)
+    await_store_ready!()
+    ViewStore.open_dialog(:new_todo)
+    assert ViewStore.sync().dialog == :new_todo
+    ViewStore.close_dialog()
+  end
+
+  test "a reload of the same memex (an import) keeps the New TODO dialog" do
+    epoch = open_new_todo_draft!()
+
+    ViewStore.memex_changed()
+    assert %{dialog: :new_todo, new_todo_unsaved?: true} = ViewStore.sync()
+    assert ViewStore.sync().new_todo_draft_epoch == epoch
+    ViewStore.close_dialog()
+  end
 end

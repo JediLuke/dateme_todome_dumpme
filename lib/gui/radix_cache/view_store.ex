@@ -72,6 +72,7 @@ defmodule TodoMe.RadixCache.ViewStore do
   }
 
   @dialogs [:new_todo, :help, :confirm_delete, :confirm_quit]
+  @no_memex "No memex is open: open one to make a TODO"
   @focuses [:list, :search, :details, :dialog, :subtask, :parent_pick, :blocker_pick]
 
   def start_link(_opts), do: GenServer.start_link(__MODULE__, :ok, name: __MODULE__)
@@ -285,10 +286,17 @@ defmodule TodoMe.RadixCache.ViewStore do
     {:noreply, publish(state, view)}
   end
 
+  # The New TODO dialog goes with the pane, its draft too: on a closed memex
+  # its Create failed with a raw Ecto error and lost the text, and on another
+  # memex it filed the text there (Merlinex M-383, F-300).
   def handle_cast(:memex_changed, %{memex: seen} = state) do
     case Memex.Boot.open_directory() do
-      ^seen -> {:noreply, state}
-      open -> handle_cast(:close_details, %{state | memex: open})
+      ^seen ->
+        {:noreply, state}
+
+      open ->
+        {:noreply, state} = handle_cast(:close_details, %{state | memex: open})
+        {:noreply, publish(state, without_new_todo(state.view))}
     end
   end
 
@@ -347,7 +355,7 @@ defmodule TodoMe.RadixCache.ViewStore do
         new_todo_defaults: %{}
     }
 
-    {:noreply, publish(state, view)}
+    if dialog == :new_todo, do: new_todo(state, view), else: {:noreply, publish(state, view)}
   end
 
   def handle_cast({:confirm, dialog, uuid}, state) do
@@ -364,7 +372,7 @@ defmodule TodoMe.RadixCache.ViewStore do
 
   def handle_cast({:open_new_todo, defaults}, state) do
     view = %{state.view | dialog: :new_todo, focus: :dialog, new_todo_defaults: defaults}
-    {:noreply, publish(state, view)}
+    new_todo(state, view)
   end
 
   def handle_cast(:discard_new_todo_draft, state) do
@@ -448,6 +456,23 @@ defmodule TodoMe.RadixCache.ViewStore do
       do: handle_cast({:show_status, text, severity}, state)
 
   def handle_cast({:amend_status, _expected, _text}, state), do: {:noreply, state}
+
+  # With no memex open (the host closed it) a TODO has nowhere to go: New
+  # TODO says so instead of opening a dialog whose Create failed with a raw
+  # Ecto error and lost the text (Merlinex M-393, F-309).
+  defp new_todo(state, view) do
+    case Memex.Boot.open_directory() do
+      nil -> {:noreply, put_status(state, @no_memex, :warning)}
+      _open -> {:noreply, publish(state, view)}
+    end
+  end
+
+  # The New TODO dialog closes and its draft, shown or parked, is thrown away.
+  defp without_new_todo(%{dialog: :new_todo} = view),
+    do: without_new_todo(%{view | dialog: nil, focus: :list, new_todo_defaults: %{}})
+
+  defp without_new_todo(view),
+    do: %{view | new_todo_draft_epoch: view.new_todo_draft_epoch + 1, new_todo_unsaved?: false}
 
   @impl GenServer
   def handle_info({:clear_status, ref}, %{status_ref: ref} = state) do
