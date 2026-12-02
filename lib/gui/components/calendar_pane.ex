@@ -8,9 +8,11 @@ defmodule TodoMe.GUI.Components.CalendarPane do
   date spellings, and the drawing all belong to calendex — this file never
   computes a week.
 
-  Entries come from `Calendex.entries(todos.all)` — `all`, not `visible`, for
-  the same reason the board uses it: a calendar filtered by the list's query
-  would show a month with holes in it. Because calendex reads *both* date
+  Entries come from `Calendex.entries/1` of `calendar_todos/1`: `all`, not
+  `visible`, for the same reason the board uses it: a calendar filtered by the
+  list's Filter box would show a month with holes in it. A search narrows it,
+  as it narrows the board (Merlinex M-397 part 2, T-143): the month then marks
+  only the days of the TODOs the search matches. Because calendex reads *both* date
   spellings (meta and ISO tags), a TODO dated by any client in the
   constellation lands on this calendar without TodoMe knowing how it was
   spelled.
@@ -219,7 +221,11 @@ defmodule TodoMe.GUI.Components.CalendarPane do
   end
 
   defp day_entries(state) do
-    state.todos.all |> Calendex.entries() |> Entry.by_date() |> Map.get(state.selected_day, [])
+    state.todos
+    |> calendar_todos()
+    |> Calendex.entries()
+    |> Entry.by_date()
+    |> Map.get(state.selected_day, [])
   end
 
   # How many rows the panel shows: all of them when they fit above the
@@ -234,6 +240,19 @@ defmodule TodoMe.GUI.Components.CalendarPane do
       else: max(div(room - @pager_h, @entry_row_h), 1)
   end
 
+  @doc """
+  The TODOs the month marks: every one without a search, and only the
+  search's matches while there is one (Merlinex M-397 part 2), the same set
+  the board draws. The store files every match into exactly one board column
+  (`TodoStore.board_todos/2`), so the board's cards are the matches; the
+  pane cannot run the query itself (a `random:` sample takes the store's
+  seed). The Filter box narrows neither (Q-031 A).
+  """
+  def calendar_todos(%{search: "", all: all}), do: all
+
+  def calendar_todos(%{board: board}),
+    do: Enum.flat_map(board, fn {_key, _title, todos} -> todos end)
+
   defp modal?(view), do: is_map(view) and Map.get(view, :dialog) != nil
 
   # The first row shown, kept so the window is always full.
@@ -243,7 +262,7 @@ defmodule TodoMe.GUI.Components.CalendarPane do
 
   defp render(state) do
     layout = layout(state.frame)
-    marks = state.todos.all |> Calendex.entries() |> Entry.by_date()
+    marks = state.todos |> calendar_todos() |> Calendex.entries() |> Entry.by_date()
 
     Graph.build()
     |> Scenic.Primitives.rect(state.frame.size.box, fill: Theme.color(:surface))
