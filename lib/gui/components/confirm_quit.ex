@@ -41,6 +41,10 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
     graph = render(state)
     scene = scene |> assign(state: state, graph: graph) |> push_graph(graph)
     Scenic.PubSub.subscribe(Sources.view())
+    # Added with the question already up (Merlinex shows its Todos view and
+    # asks in one go, M-381): take the keys now, since no publish will say
+    # it opened, or Enter and Tab reach nobody.
+    if open?, do: request_input(scene, [:key])
     {:ok, scene}
   end
 
