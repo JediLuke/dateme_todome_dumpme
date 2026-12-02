@@ -131,11 +131,13 @@ defmodule TodoMe.GUI.RootScene do
 
   # The details pane asks for keys itself while editing, so it is told too:
   # a layer-set render would not reach it (Merlinex M-142, F-095). So does
-  # the New TODO dialog while open (Merlinex M-384, F-301).
+  # the New TODO dialog while open (Merlinex M-384, F-301), and the tools
+  # bar, whose search box the host's menu press blurred (Merlinex M-404).
   defp hand_keys(scene, _was, true) do
     :ok = request_input(scene, [:key])
     Scenic.Scene.put_child(scene, :details_pane, {:host_keys, true})
     Scenic.Scene.put_child(scene, :new_todo_dialog, {:host_keys, true})
+    Scenic.Scene.put_child(scene, :tools_bar, {:host_keys, true})
     scene
   end
 
@@ -143,6 +145,7 @@ defmodule TodoMe.GUI.RootScene do
     :ok = unrequest_input(scene, [:key])
     Scenic.Scene.put_child(scene, :details_pane, {:host_keys, false})
     Scenic.Scene.put_child(scene, :new_todo_dialog, {:host_keys, false})
+    Scenic.Scene.put_child(scene, :tools_bar, {:host_keys, false})
     scene
   end
 

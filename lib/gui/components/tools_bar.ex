@@ -492,6 +492,27 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     {:noreply, scene}
   end
 
+  # A host's menu (or the dialog one of its items opened) takes the keyboard
+  # away, and the press on its header blurred the search box, a moment before
+  # or after. When the keys come back the box takes them, query and caret
+  # kept, as the details pane and New TODO take theirs (Merlinex M-404,
+  # F-320): left on `:list`, the next letters ran the list's commands, and
+  # `x` + Enter deleted a TODO.
+  def handle_put({:host_keys, false}, scene) do
+    from_search? = scene.assigns.state.view.focus == :search or search_just_blurred?(scene)
+    {:noreply, assign(scene, host_from_search?: from_search?)}
+  end
+
+  # The press that closed the menu reaches the field too: again once it has.
+  def handle_put({:host_keys, true}, scene) do
+    if scene.assigns[:host_from_search?] == true do
+      send(self(), :refocus_search)
+      Process.send_after(self(), :refocus_search, 80)
+    end
+
+    {:noreply, assign(scene, host_from_search?: false)}
+  end
+
   def handle_put(_other, scene), do: {:noreply, scene}
 
   # A dropdown casts this to its parent when it opens, so the parent can stop
