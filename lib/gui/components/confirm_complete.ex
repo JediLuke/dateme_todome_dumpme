@@ -154,17 +154,18 @@ defmodule TodoMe.GUI.Components.ConfirmComplete do
       when key in [:key_enter, :key_kpenter],
       do: press(scene, focused)
 
-  # Tab and Shift+Tab move the ring, as in ConfirmDelete. Only the press.
+  # Tab, Shift+Tab, Left and Right move the ring, as in ConfirmDelete
+  # (`Button.ring_move/4`). Only the press.
   def handle_input(
-        {:key, {:key_tab, 1, mods}},
+        {:key, {key, 1, mods}},
         _context,
         %{assigns: %{state: %{open?: true} = state}} = scene
-      ) do
-    step = if :shift in List.wrap(mods), do: -1, else: 1
-    ids = button_ids(state)
-    at = Enum.find_index(ids, &(&1 == state.focused)) || 0
-    n = length(ids)
-    rerender(scene, %{state | focused: Enum.at(ids, rem(at + step + n, n))})
+      )
+      when key in [:key_tab, :key_left, :key_right] do
+    case Button.ring_move(button_ids(state), state.focused, key, mods) do
+      nil -> {:noreply, scene}
+      focused -> rerender(scene, %{state | focused: focused})
+    end
   end
 
   def handle_input({:cursor_button, {:btn_left, 1, _mods, coords}}, :confirm_complete_no, scene) do

@@ -161,15 +161,17 @@ defmodule TodoMe.GUI.Components.ConfirmDelete do
       do: press(scene, focused)
 
   # Only the press: a held Tab would spin the ring past the button it meant.
+  # Tab, Shift+Tab, Left and Right (`Button.ring_move/4`).
   def handle_input(
-        {:key, {:key_tab, 1, mods}},
+        {:key, {key, 1, mods}},
         _context,
         %{assigns: %{state: %{open?: true} = state}} = scene
-      ) do
-    ids = button_ids(state.below)
-    step = if :shift in List.wrap(mods), do: -1, else: 1
-    at = Enum.find_index(ids, &(&1 == state.focused)) || 0
-    rerender(scene, %{state | focused: Enum.at(ids, rem(at + step + length(ids), length(ids)))})
+      )
+      when key in [:key_tab, :key_left, :key_right] do
+    case Button.ring_move(button_ids(state.below), state.focused, key, mods) do
+      nil -> {:noreply, scene}
+      focused -> rerender(scene, %{state | focused: focused})
+    end
   end
 
   def handle_input({:cursor_button, {:btn_left, 1, _mods, coords}}, :confirm_delete_no, scene) do

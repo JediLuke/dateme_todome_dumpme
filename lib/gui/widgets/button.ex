@@ -42,6 +42,39 @@ defmodule TodoMe.GUI.Widgets.Button do
   alias TodoMe.GUI.Theme
 
   @doc """
+  Where a key moves a dialog's button ring over `ids` from `focused`, or
+  `nil` when the key is no ring move.
+
+  Tab and Right go on, Shift+Tab and Left go back, wrapping, as the ring on
+  Merlinex's river prompts (M-339, M-368; Merlinex M-434 / QA F-347: the
+  two apps' questions answered different keys in one window). A Left or
+  Right with Alt or Ctrl is a chord (Alt+Left is "back"), not a ring move.
+  """
+  def ring_move(ids, focused, key, mods) do
+    case ring_step(key, List.wrap(mods)) do
+      nil ->
+        nil
+
+      step ->
+        n = length(ids)
+        at = Enum.find_index(ids, &(&1 == focused)) || 0
+        Enum.at(ids, rem(at + step + n, n))
+    end
+  end
+
+  defp ring_step(:key_tab, mods), do: if(:shift in mods, do: -1, else: 1)
+
+  defp ring_step(arrow, mods) when arrow in [:key_left, :key_right] do
+    cond do
+      :alt in mods or :ctrl in mods -> nil
+      arrow == :key_left -> -1
+      true -> 1
+    end
+  end
+
+  defp ring_step(_other, _mods), do: nil
+
+  @doc """
   Adds a button to `graph`.
 
   Required: `:id`, `:label`, `:at` (`{x, y}`), `:width`.

@@ -127,13 +127,19 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
       when key in [:key_enter, :key_kpenter],
       do: press(scene, focused)
 
+  # Tab, Shift+Tab, Left and Right move the ring, as on Merlinex's river
+  # prompts and ConfirmDelete (`Button.ring_move/4`; Merlinex M-434, QA
+  # F-347: Right + Enter answered Keep editing here). Only the press.
   def handle_input(
-        {:key, {:key_tab, 1, _mods}},
+        {:key, {key, 1, mods}},
         _context,
         %{assigns: %{state: %{open?: true} = state}} = scene
-      ) do
-    [other] = @buttons[state.kind] -- [state.focused]
-    rerender(scene, %{state | focused: other})
+      )
+      when key in [:key_tab, :key_left, :key_right] do
+    case Button.ring_move(@buttons[state.kind], state.focused, key, mods) do
+      nil -> {:noreply, scene}
+      focused -> rerender(scene, %{state | focused: focused})
+    end
   end
 
   # A press on the scrim is not an answer: the question stays until it is
@@ -193,7 +199,7 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
     with uuid when is_binary(uuid) <- Map.get(view, :selected_uuid),
          %{all: all} <- Scenic.PubSub.get(Sources.todos()),
          %{} = todo <- Enum.find(all, &(&1.uuid == uuid)) do
-      ~s(#{what} "#{todo.title || "Untitled"}" isn't saved.)
+      {:quoted, ~s(#{what} "), todo.title || "Untitled", ~s(" isn't saved.)}
     else
       _no_todo -> "#{what} the open TODO isn't saved."
     end
@@ -209,7 +215,7 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
     |> Enum.take(2)
     |> Enum.with_index()
     |> Enum.reduce(graph, fn {text, i}, graph ->
-      Scenic.Primitives.text(graph, shorten(text, width),
+      Scenic.Primitives.text(graph, fit_line(text, width),
         font: Theme.font_name(),
         font_size: Theme.font_size(:label),
         fill: Theme.color(:text_muted),
@@ -301,14 +307,37 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
     end)
   end
 
-  # A long title is cut to the panel with a "…" before the closing quote's
-  # sentence would run off it.
+  @doc false
+  # A line naming a TODO is `{:quoted, before, title, after}`: a long title
+  # is cut with a "…" inside its quotes, so the sentence's end (` isn't
+  # saved.`, what is wrong) stays whole (Merlinex M-434, QA F-347: a 31
+  # character title read `…isn't sav…`). Any other line is cut at its end.
+  def fit_line({:quoted, before, title, rest}, width) do
+    before <> shorten(title, width - measure(before <> rest)) <> rest
+  end
+
+  def fit_line(text, width) when is_binary(text), do: shorten(text, width)
+
+  defp measure(text) do
+    size = Theme.font_size(:label)
+    %{metrics: metrics} = Theme.font(size)
+    FontMetrics.width(text, size, metrics)
+  end
+
+  # As ConfirmDelete's `title_of/2`: whole when it fits (`shorten/5` keeps
+  # room for its "…" even then, QA B-384), and no gap before the "…" (QA
+  # B-255).
   defp shorten(text, width) do
     size = Theme.font_size(:label)
     %{metrics: metrics} = Theme.font(size)
 
-    if FontMetrics.width(text, size, metrics) <= width,
-      do: text,
-      else: FontMetrics.shorten(text, width, size, metrics, terminator: "…")
+    case measure(text) <= width do
+      true ->
+        text
+
+      false ->
+        FontMetrics.shorten(text, width, size, metrics, terminator: "…")
+        |> String.replace(~r/\s+…$/u, "…")
+    end
   end
 end
