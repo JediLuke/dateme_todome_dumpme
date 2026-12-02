@@ -660,6 +660,19 @@ defmodule TodoMe.GUI.KeymapTest do
       assert Keymap.translate({:key_esc, 2, []}, dialog) == []
     end
 
+    # Merlinex hosts this list and searches with Ctrl+F everywhere else; a
+    # Ctrl+F that ran nothing left the query to the list's keys (M-394).
+    test "Ctrl+F searches as / does, but not while a field takes text" do
+      assert Keymap.translate(press(:key_f, [:ctrl]), ctx()) == [{ViewStore, :set_focus, [:search]}]
+
+      assert Keymap.translate(press(:key_f, [:ctrl]), ctx(%{mode: :kanban})) ==
+               [{ViewStore, :set_focus, [:search]}]
+
+      assert Keymap.translate(press(:key_f, [:ctrl]), ctx(%{dialog: :confirm_delete})) == []
+      assert Keymap.translate(press(:key_f, [:ctrl]), ctx(%{editing?: true})) == []
+      assert Keymap.translate(press(:key_f), ctx()) == []
+    end
+
     test "modifiers are compared as a set, not a list order" do
       assert Keymap.find_command(:key_comma, [:shift], ctx(%{mode: :kanban})).id == :status_left
       assert Keymap.find_command(:key_slash, [], ctx()).id == :search
@@ -683,7 +696,7 @@ defmodule TodoMe.GUI.KeymapTest do
 
     test "unknown keys produce no actions" do
       assert Keymap.translate(press(:key_q), ctx()) == []
-      assert Keymap.translate(press(:key_f, [:ctrl]), ctx()) == []
+      assert Keymap.translate(press(:key_g, [:ctrl]), ctx()) == []
     end
   end
 

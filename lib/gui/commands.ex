@@ -194,9 +194,12 @@ defmodule TodoMe.GUI.Commands do
     %{
       id: :search,
       label: "Search",
-      shortcut: "/",
+      shortcut: "/ / ctrl+f",
       description: "Search titles and descriptions.",
-      keys: [{:key_slash, []}],
+      # Ctrl+F is the search key in Merlinex, which hosts this list: there
+      # it ran nothing, so the query typed after it ran the list's keys
+      # (`x` + Enter deleted a TODO, a space completed one; Merlinex M-394).
+      keys: [{:key_slash, []}, {:key_f, [:ctrl]}],
       scope: [:list, :kanban, :calendar]
     },
     %{
