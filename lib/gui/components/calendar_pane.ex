@@ -286,18 +286,30 @@ defmodule TodoMe.GUI.Components.CalendarPane do
       cell_height: layout.cell_height,
       id_prefix: :cal,
       font: Theme.font_name(),
-      colors: %{
-        text: Theme.color(:text),
-        text_muted: Theme.color(:text_muted),
-        surface: Theme.color(:surface),
-        cell: Theme.color(:surface_raised),
-        cell_out: Theme.color(:panel),
-        today: Theme.status_color("done"),
-        mark: Theme.color(:warning),
-        border: Theme.color(:border)
-      }
+      colors: month_colors()
     )
     |> day_panel(state, marks, layout)
+  end
+
+  @doc """
+  The colours `MonthPane` draws the month in, from the mode in force. Today's
+  cell is filled with `:selected`, a tint both modes keep readable: the day
+  number (`:text`), the TODO count (`:text_muted`) and the mark's dot
+  (`:warning`) all sit on it, and `Theme.text_pairs/0` and `mark_pairs/0`
+  hold each of those to its floor on `:selected`. (It was done's green, which
+  the count's grey could hardly be read on: Merlinex M-419, F-334.)
+  """
+  def month_colors do
+    %{
+      text: Theme.color(:text),
+      text_muted: Theme.color(:text_muted),
+      surface: Theme.color(:surface),
+      cell: Theme.color(:surface_raised),
+      cell_out: Theme.color(:panel),
+      today: Theme.color(:selected),
+      mark: Theme.color(:warning),
+      border: Theme.color(:border)
+    }
   end
 
   # The geometry, in one place: the spex (`24_calendar_spex`) mirrors this
