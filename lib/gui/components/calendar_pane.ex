@@ -247,11 +247,22 @@ defmodule TodoMe.GUI.Components.CalendarPane do
   (`TodoStore.board_todos/2`), so the board's cards are the matches; the
   pane cannot run the query itself (a `random:` sample takes the store's
   seed). The Filter box narrows neither (Q-031 A).
+
+  The board says which TODOs match; `all` says their order. A search narrows
+  the month, it does not re-sort it: taken as the board lists them (by
+  column, each newest first), a day's TODOs flipped order whenever the query
+  started or stopped matching them all (Merlinex M-418, F-333).
   """
   def calendar_todos(%{search: "", all: all}), do: all
 
-  def calendar_todos(%{board: board}),
-    do: Enum.flat_map(board, fn {_key, _title, todos} -> todos end)
+  def calendar_todos(%{all: all, board: board}) do
+    matches =
+      board
+      |> Enum.flat_map(fn {_key, _title, todos} -> todos end)
+      |> MapSet.new(& &1.uuid)
+
+    Enum.filter(all, &MapSet.member?(matches, &1.uuid))
+  end
 
   defp modal?(view), do: is_map(view) and Map.get(view, :dialog) != nil
 
