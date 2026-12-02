@@ -947,7 +947,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   end
 
   def handle_input({:cursor_button, {:btn_left, 1, _mods, coords}}, :cancel_edit, scene) do
-    cancel_edit()
+    cancel_or_ask(scene.assigns.state)
     {:noreply, Dropdown.hold_after_pick(scene, coords)}
   end
 
@@ -1060,7 +1060,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         {:noreply, rerender(scene, %{state | tag_query: nil, tag_scroll: 0, tag_highlight: nil})}
 
       true ->
-        cancel_edit()
+        cancel_or_ask(state)
         {:noreply, scene}
     end
   end
@@ -1262,6 +1262,13 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
 
   # A refused Save's "Title can't be blank" was about the edit thrown away
   # here, so it goes with it (QA B-293).
+  # A changed draft is not thrown away by one key: Esc and Cancel ask
+  # first, Keep editing focused (Merlinex M-432, Q-028). An unchanged one
+  # closes at once, as before.
+  defp cancel_or_ask(state) do
+    if edited?(state), do: ViewStore.ask_discard_edit(), else: cancel_edit()
+  end
+
   defp cancel_edit do
     ViewStore.set_editing(false)
     TodoStore.dismiss_error()

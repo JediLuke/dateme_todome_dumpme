@@ -300,4 +300,40 @@ defmodule TodoMe.RadixCache.ViewStoreTest do
       refute TodoMe.GUI.CloseGuard.unsaved?(ViewStore.sync())
     end
   end
+  describe "Esc on a changed edit asks first (Merlinex M-432, Q-028)" do
+    test "ask_discard_edit asks over the editor; Keep editing gives it back the keyboard" do
+      ViewStore.open_details("todo-1")
+      ViewStore.set_editing(true)
+      ViewStore.ask_discard_edit()
+      assert %{dialog: :confirm_discard_edit, focus: :dialog, editing?: true} = ViewStore.sync()
+
+      ViewStore.close_dialog()
+      assert %{dialog: nil, focus: :details, editing?: true} = ViewStore.sync()
+    end
+
+    test "discard_edit closes the question and the editor" do
+      ViewStore.open_details("todo-1")
+      ViewStore.set_editing(true)
+      ViewStore.ask_discard_edit()
+      ViewStore.discard_edit()
+
+      assert %{dialog: nil, focus: :details, editing?: false, selected_uuid: "todo-1"} =
+               ViewStore.sync()
+    end
+
+    test "nothing is asked outside the editor or over another dialog" do
+      ViewStore.open_details("todo-1")
+      ViewStore.ask_discard_edit()
+      assert %{dialog: nil, editing?: false} = ViewStore.sync()
+
+      ViewStore.set_editing(true)
+      ViewStore.open_dialog(:help)
+      ViewStore.ask_discard_edit()
+      assert %{dialog: :help} = ViewStore.sync()
+
+      # Discard answers only its own question.
+      ViewStore.discard_edit()
+      assert %{dialog: :help, editing?: true} = ViewStore.sync()
+    end
+  end
 end

@@ -71,7 +71,7 @@ defmodule TodoMe.RadixCache.ViewStore do
     status_message: nil
   }
 
-  @dialogs [:new_todo, :help, :confirm_delete, :confirm_quit]
+  @dialogs [:new_todo, :help, :confirm_delete, :confirm_quit, :confirm_discard_edit]
   @no_memex "No memex is open: open one to make a TODO"
   @focuses [:list, :search, :details, :dialog, :subtask, :parent_pick, :blocker_pick]
 
@@ -194,6 +194,17 @@ defmodule TodoMe.RadixCache.ViewStore do
   dialog and the focus it covered (QA B-434, old Q-075).
   """
   def ask_quit, do: GenServer.cast(__MODULE__, :ask_quit)
+
+  @doc """
+  Esc or Cancel found a changed draft in the details editor: asks "Discard
+  your edit?" over it (`ConfirmQuit`, Merlinex M-432). "Keep editing"
+  (`close_dialog/0`) hands the editor its keyboard back; "Discard" is
+  `discard_edit/0`.
+  """
+  def ask_discard_edit, do: GenServer.cast(__MODULE__, :ask_discard_edit)
+
+  @doc "Closes the \"Discard your edit?\" question and the editor, draft and all."
+  def discard_edit, do: GenServer.cast(__MODULE__, :discard_edit)
 
   @doc "Throws away the New TODO dialog's parked draft."
   def discard_new_todo_draft, do: GenServer.cast(__MODULE__, :discard_new_todo_draft)
@@ -379,6 +390,20 @@ defmodule TodoMe.RadixCache.ViewStore do
     view = %{state.view | new_todo_draft_epoch: state.view.new_todo_draft_epoch + 1}
     {:noreply, publish(state, view)}
   end
+
+  def handle_cast(:ask_discard_edit, %{view: %{editing?: true, dialog: nil} = view} = state),
+    do: {:noreply, publish(state, %{view | dialog: :confirm_discard_edit, focus: :dialog})}
+
+  def handle_cast(:ask_discard_edit, state), do: {:noreply, state}
+
+  # As Esc on an unchanged draft: the editor goes, the focus stays on the
+  # details pane.
+  def handle_cast(:discard_edit, %{view: %{dialog: :confirm_discard_edit} = view} = state) do
+    {:noreply,
+     publish(state, %{view | dialog: nil, dialog_target: nil, focus: :details, editing?: false})}
+  end
+
+  def handle_cast(:discard_edit, state), do: {:noreply, state}
 
   def handle_cast(:ask_quit, %{view: %{dialog: :confirm_quit}} = state), do: {:noreply, state}
 

@@ -9,6 +9,11 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
   **Quit anyway** quits and saves nothing. A second × while this is up
   quits too (`CloseGuard`), so the window can always be shut.
 
+  The same panel also asks **"Discard your edit?"** when Esc or Cancel
+  meets a changed draft in the details editor (`ViewStore.ask_discard_edit/0`,
+  Merlinex M-432): Keep editing (Enter, Esc) gives the editor its keyboard
+  back, **Discard** closes the editor and saves nothing.
+
   The same panel, scrim and button ring as `ConfirmDelete`. The ring starts
   on Keep editing, so a bare Enter never throws anything away.
   """
@@ -19,14 +24,20 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
   alias ScenicWidgets.ModalShell
   alias TodoMe.GUI.{CloseGuard, Theme}
   alias TodoMe.GUI.Widgets.{Button, Dropdown}
-  alias TodoMe.RadixCache.{Sources, ViewStore}
+  alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
 
   @panel {520, 180}
 
   # Far enough outside any viewport that neither pixels nor clicks reach it.
   @parked -20_000
 
-  @buttons [:confirm_quit_keep, :confirm_quit_quit]
+  # The two questions this panel asks, by the view's `dialog`.
+  @kinds [:confirm_quit, :confirm_discard_edit]
+
+  @buttons %{
+    confirm_quit: [:confirm_quit_keep, :confirm_quit_quit],
+    confirm_discard_edit: [:confirm_discard_keep, :confirm_discard_discard]
+  }
 
   @impl Scenic.Component
   def validate(%{frame: %Widgex.Frame{}} = data), do: {:ok, data}
@@ -35,8 +46,9 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
   @impl Scenic.Scene
   def init(scene, %{frame: frame}, _opts) do
     view = Scenic.PubSub.get(Sources.view()) || %{dialog: nil}
-    open? = view.dialog == :confirm_quit
-    state = %{frame: frame, open?: open?, line: line(open?, view), focused: :confirm_quit_keep}
+    kind = kind(view)
+    open? = kind != nil
+    state = %{frame: frame, open?: open?, kind: kind, line: line(kind, view), focused: keep(kind)}
 
     graph = render(state)
     scene = scene |> assign(state: state, graph: graph) |> push_graph(graph)
@@ -52,23 +64,22 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
   # question opens.
   @impl GenServer
   def handle_info({{Scenic.PubSub, :data}, {:radix_todo_view, view, _ts}}, scene) do
-    open? = view.dialog == :confirm_quit
+    kind = kind(view)
+    open? = kind != nil
     state = scene.assigns.state
 
     cond do
       open? and not state.open? ->
         request_input(scene, [:key])
+        rerender(scene, %{state | open?: true, kind: kind, line: line(kind, view), focused: keep(kind)})
 
-        rerender(scene, %{
-          state
-          | open?: true,
-            line: line(true, view),
-            focused: :confirm_quit_keep
-        })
+      # The window's × over "Discard your edit?", and Keep editing back.
+      open? and kind != state.kind ->
+        rerender(scene, %{state | kind: kind, line: line(kind, view), focused: keep(kind)})
 
       state.open? and not open? ->
         unrequest_input(scene, [:key])
-        rerender(scene, %{state | open?: false, line: nil})
+        rerender(scene, %{state | open?: false, kind: nil, line: nil})
 
       true ->
         {:noreply, scene}
@@ -99,9 +110,13 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
   def handle_input({:cursor_button, press}, _context, %{assigns: %{pick_hold: {_, _}}} = scene),
     do: {:noreply, Dropdown.held_press(scene, press)}
 
-  def handle_input({:cursor_button, {:btn_left, 1, _mods, coords}}, id, scene)
-      when id in @buttons,
-      do: held(press(scene, id), coords)
+  def handle_input(
+        {:cursor_button, {:btn_left, 1, _mods, coords}},
+        id,
+        %{assigns: %{state: %{open?: true, kind: kind}}} = scene
+      ) do
+    if id in @buttons[kind], do: held(press(scene, id), coords), else: {:noreply, scene}
+  end
 
   # Only the press: a held Enter must not answer twice.
   def handle_input(
@@ -117,7 +132,7 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
         _context,
         %{assigns: %{state: %{open?: true} = state}} = scene
       ) do
-    [other] = @buttons -- [state.focused]
+    [other] = @buttons[state.kind] -- [state.focused]
     rerender(scene, %{state | focused: other})
   end
 
@@ -130,6 +145,14 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
     {:noreply, scene}
   end
 
+  defp press(scene, :confirm_discard_discard) do
+    ViewStore.discard_edit()
+    # A refused Save's "Title can't be blank" was about the edit thrown away
+    # here, so it goes with it, as Esc on an unchanged draft (QA B-293).
+    TodoStore.dismiss_error()
+    {:noreply, scene}
+  end
+
   defp press(scene, _keep) do
     ViewStore.close_dialog()
     {:noreply, scene}
@@ -139,10 +162,17 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
   # double-click must not land on what it covered (as `ConfirmDelete`).
   defp held({:noreply, scene}, coords), do: {:noreply, Dropdown.hold_after_pick(scene, coords)}
 
-  defp line(false, _view), do: nil
+  defp kind(%{dialog: dialog}) when dialog in @kinds, do: dialog
+  defp kind(_view), do: nil
+
+  defp keep(:confirm_discard_edit), do: :confirm_discard_keep
+  defp keep(_quit), do: :confirm_quit_keep
+
+  defp line(nil, _view), do: nil
+  defp line(:confirm_discard_edit, view), do: [pane_line(view)]
 
   # One sentence per cause, the pane's first (design/confirms/quit.md §2).
-  defp line(true, view) do
+  defp line(:confirm_quit, view) do
     [
       if(Map.get(view, :pane_unsaved?, false), do: pane_line(view)),
       if(Map.get(view, :new_todo_unsaved?, false), do: "Your draft in New TODO isn't saved.")
@@ -216,7 +246,7 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
       stroke: {1, Theme.color(:border)},
       radius: Theme.radius() * 2
     )
-    |> Scenic.Primitives.text("Quit TodoMe?",
+    |> Scenic.Primitives.text(heading(state.kind),
       font: Theme.font_name(),
       font_size: Theme.font_size(:heading),
       fill: Theme.color(:text),
@@ -224,13 +254,27 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
     )
     |> body_lines(state.line || [], x, bounds)
     |> buttons(
-      [
-        {:confirm_quit_keep, "Keep editing", right - 310, 150, :default},
-        {:confirm_quit_quit, "Quit anyway", right - 150, 130, :danger}
-      ],
+      button_row(state.kind, right),
       state.focused,
       {bounds.y + bounds.height - 52, control_h}
     )
+  end
+
+  defp heading(:confirm_discard_edit), do: "Discard your edit?"
+  defp heading(_quit), do: "Quit TodoMe?"
+
+  defp button_row(:confirm_discard_edit, right) do
+    [
+      {:confirm_discard_keep, "Keep editing", right - 310, 150, :default},
+      {:confirm_discard_discard, "Discard", right - 150, 130, :danger}
+    ]
+  end
+
+  defp button_row(_quit, right) do
+    [
+      {:confirm_quit_keep, "Keep editing", right - 310, 150, :default},
+      {:confirm_quit_quit, "Quit anyway", right - 150, 130, :danger}
+    ]
   end
 
   # The ring has no `input:`, so it never takes a press from the button
