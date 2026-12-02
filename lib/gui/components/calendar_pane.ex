@@ -35,7 +35,7 @@ defmodule TodoMe.GUI.Components.CalendarPane do
   alias Calendex.GUI.MonthPane
   alias Scenic.Graph
   alias TodoMe.GUI.{LatestSnapshot, Theme}
-  alias TodoMe.GUI.Components.{TodoListPane, ToolsBar}
+  alias TodoMe.GUI.Components.TodoListPane
   alias TodoMe.GUI.Widgets.Button
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
 
@@ -316,9 +316,7 @@ defmodule TodoMe.GUI.Components.CalendarPane do
       at: {x, pad + @add_button_y},
       width: width,
       height: 28,
-      # Muted with no memex open, as the tools bar's + New TODO: its press
-      # only says "No memex is open" (Merlinex M-399 F-315).
-      variant: ToolsBar.new_todo_variant(state.todos)
+      variant: add_variant(state.todos)
     )
     |> entries_wheel(length(entries) > rows, x, width, pad + @entries_y, rows)
     |> entries_list(
@@ -330,6 +328,12 @@ defmodule TodoMe.GUI.Components.CalendarPane do
     )
     |> entries_pager(length(entries), offset, rows, {x, width}, pad + @entries_y)
   end
+
+  # Muted with no memex open, as the tools bar's + New TODO: its press only
+  # says "No memex is open" (Merlinex M-399 F-315).
+  @doc false
+  def add_variant(%{memex?: true}), do: :default
+  def add_variant(%{memex?: false}), do: :disabled
 
   # Behind the rows and the pager, when there is more than one window. Only
   # `:cursor_scroll`, so presses still reach the rows drawn over it.

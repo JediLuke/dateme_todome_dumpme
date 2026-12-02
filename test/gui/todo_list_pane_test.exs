@@ -52,6 +52,14 @@ defmodule TodoMe.GUI.TodoListPaneTest do
     end
   end
 
+  describe "the Calendar's + TODO on this day" do
+    # Merlinex M-399 (F-315): muted with no memex open, as + New TODO.
+    test "is default with a memex open and disabled with none" do
+      assert TodoMe.GUI.Components.CalendarPane.add_variant(%{memex?: true}) == :default
+      assert TodoMe.GUI.Components.CalendarPane.add_variant(%{memex?: false}) == :disabled
+    end
+  end
+
   describe "the tools bar's + New TODO" do
     # Merlinex M-398 (F-314): with no memex open the button is drawn muted.
     test "is primary with a memex open and disabled with none" do
