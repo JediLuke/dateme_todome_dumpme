@@ -1264,18 +1264,24 @@ defmodule TodoMe.GUI.Components.TodoListPane do
     )
   end
 
+  # With no memex open (a hosted TodoMe after Close Memex) there is nothing
+  # to press n for: New TODO says "No memex is open" (Merlinex M-398 F-314).
+  @doc false
+  def empty_text(%{memex?: false}, _width),
+    do: {"No memex is open", "File \u2192 Open Memex or New Memex"}
+
   # With no TODOs at all no query is at fault, so a search or preset doesn't
   # change the message (QA B-440).
-  defp empty_text(%{all: []}, _width), do: {"No TODOs yet", "press n to make the first one"}
+  def empty_text(%{all: []}, _width), do: {"No TODOs yet", "press n to make the first one"}
 
   # A long query is cut with "…" inside its quotes, so the centred headline
   # stays inside the list however much was typed (QA B-222).
-  defp empty_text(%{search: search}, width) when search != "" do
+  def empty_text(%{search: search}, width) when search != "" do
     {quoted("No TODOs match ", search, width, Theme.font_size(:heading)),
      "esc or the x button clears the search"}
   end
 
-  defp empty_text(_todos, _width),
+  def empty_text(_todos, _width),
     do: {"Nothing in this filter", "pick another filter, or press n"}
 
   defp quoted(prefix, text, width, size) do

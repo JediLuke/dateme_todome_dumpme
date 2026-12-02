@@ -28,6 +28,11 @@ defmodule TodoMe.RadixCache.TodoStore do
 
   @initial %{
     all: [],
+    # Whether a memex is open: false once `memex_changed/0` finds none (a
+    # hosted TodoMe after Merlinex's Close Memex), true again when one opens.
+    # An empty `all` can't tell "no TODOs" from "no memex" (Merlinex M-398).
+    # Standalone TodoMe always has one open, so it starts true.
+    memex?: true,
     visible: [],
     # The list as a tree (QA B-165): `Core.Tree.rows/4` of the query's
     # matches, with the uuids of the parents the user has opened. Collapsed
@@ -750,14 +755,14 @@ defmodule TodoMe.RadixCache.TodoStore do
 
   defp do_refresh(state), do: do_refresh(state, state.snap)
 
-  defp follow_memex(state, nil), do: %{forget_memex(state) | memex: nil}
+  defp follow_memex(state, nil), do: %{forget_memex(state, false) | memex: nil}
   defp follow_memex(%{memex: directory} = state, directory), do: do_refresh(state)
 
   # A switch: the subtask link migration runs on the new memex as boot runs
   # it on the first (it only adds), then the forgotten store reads it.
   defp follow_memex(state, directory) do
     migrate_subtask_links()
-    do_refresh(%{forget_memex(state) | memex: directory})
+    do_refresh(%{forget_memex(state, true) | memex: directory})
   end
 
   defp migrate_subtask_links do
@@ -767,9 +772,9 @@ defmodule TodoMe.RadixCache.TodoStore do
 
   # Everything the snapshot holds from one memex goes; the user's filter and
   # sort stay, and the revision keeps counting so the publish is never dropped.
-  defp forget_memex(state) do
+  defp forget_memex(state, memex?) do
     kept = Map.take(state.snap, [:filter, :sort, :revision])
-    snap = Map.merge(initial(), kept)
+    snap = %{Map.merge(initial(), kept) | memex?: memex?}
     recompute(%{state | pinned: nil, written_out: nil, error_at: nil}, snap)
   end
 

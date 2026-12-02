@@ -73,6 +73,19 @@ defmodule TodoMe.RadixCache.TodoStoreMemexSwitchTest do
     wait_until(fn -> titles(TodoStore.sync()) == ["kept on disk"] end, 10_000)
   end
 
+  # The list pane says "No memex is open" from this, not "No TODOs yet /
+  # press n" (Merlinex M-398 F-314): an empty list alone can't tell the two.
+  test "the snapshot says whether a memex is open, and says so again on reopening", ctx do
+    assert TodoStore.sync().memex? == true
+
+    :ok = Memelex.deactivate()
+    wait_until(fn -> TodoStore.sync().memex? == false end, 10_000)
+    assert TodoStore.sync().all == []
+
+    switch_to("TodoMeCase", ctx.first)
+    wait_until(fn -> TodoStore.sync().memex? == true end, 10_000)
+  end
+
   test "the filter the user chose survives a switch", ctx do
     TodoStore.set_filter(:all)
     switch_to("TodoMeSwitchB", ctx.second)

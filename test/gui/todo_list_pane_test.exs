@@ -13,6 +13,26 @@ defmodule TodoMe.GUI.TodoListPaneTest do
     Renderizer.frames(%{frame: frame, view: %{mode: :list, selected_uuid: selected_uuid}}).main
   end
 
+  describe "empty_text/2" do
+    # Merlinex M-398 (F-314): with no memex open there is nothing to press n
+    # for (New TODO says "No memex is open"), so the list says that instead.
+    test "with no memex open says so, whatever the search" do
+      assert {"No memex is open", hint} =
+               TodoListPane.empty_text(%{memex?: false, all: [], search: ""}, 600)
+
+      assert hint =~ "Open Memex"
+      refute hint =~ "press n"
+
+      assert {"No memex is open", _} =
+               TodoListPane.empty_text(%{memex?: false, all: [], search: "abc"}, 600)
+    end
+
+    test "with a memex open and no TODOs still invites n" do
+      assert {"No TODOs yet", "press n to make the first one"} =
+               TodoListPane.empty_text(%{memex?: true, all: [], search: ""}, 600)
+    end
+  end
+
   describe "page_rows/1" do
     test "is the rows drawn whole: seven at 800x500, fifteen at 1680x1005" do
       # Under the band and above the status bar (78 px of chrome since the
