@@ -418,8 +418,9 @@ defmodule TodoMe.GUI.Commands do
 
   # Last, on the list: an active search. Esc from the bar only returns to the
   # list, so j/k over the results still works; the next Esc clears it (QA
-  # B-058, Q-016). The board and calendar don't show the search, so there it
-  # would clear something unseen.
+  # B-058, Q-016). The board and the calendar follow the search too
+  # (Merlinex M-397), but Luke's answer cleared it with Esc "on the list" and
+  # T-143 kept Esc unchanged there: on them the second Esc keeps the search.
   def actions(:escape, %{mode: :list, search: search}) when is_binary(search) and search != "",
     do: [{TodoStore, :set_search, [""]}]
 
