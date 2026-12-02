@@ -1240,14 +1240,22 @@ defmodule TodoMe.GUI.Components.TodoListPane do
   # The empty state says which of the two empties this is, because "no TODOs"
   # when a search is running is a different message from "no TODOs at all".
   defp empty_state(%{frame: frame, todos: todos}) do
-    {headline, hint} = empty_text(todos, frame.size.width - Theme.space(:md) * 2)
-
     Graph.build()
     |> Scenic.Primitives.rect(frame.size.box,
       id: :list_background,
       fill: Theme.color(:surface),
       input: [:cursor_button]
     )
+    |> draw_empty_text(frame, todos)
+  end
+
+  # The headline and hint, centred a third of the way down the frame. The
+  # Board draws the same lines with no memex open (Merlinex M-399 F-315).
+  @doc false
+  def draw_empty_text(graph, frame, todos) do
+    {headline, hint} = empty_text(todos, frame.size.width - Theme.space(:md) * 2)
+
+    graph
     |> Scenic.Primitives.text(headline,
       font: Theme.font_name(),
       font_size: Theme.font_size(:heading),

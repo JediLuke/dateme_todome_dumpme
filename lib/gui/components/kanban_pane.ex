@@ -20,6 +20,7 @@ defmodule TodoMe.GUI.Components.KanbanPane do
   alias Scenic.Graph
   alias TodoMe.Core.Cursor
   alias TodoMe.GUI.{Commands, LatestSnapshot, Theme}
+  alias TodoMe.GUI.Components.TodoListPane
   alias TodoMe.GUI.Widgets.TodoCard
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
 
@@ -511,6 +512,16 @@ defmodule TodoMe.GUI.Components.KanbanPane do
   defp rerender(scene, state) do
     graph = render(state)
     scene |> assign(state: state, graph: graph) |> push_graph(graph)
+  end
+
+  # With no memex open (a hosted TodoMe after Merlinex's Close Memex) there
+  # is no board: five "empty" columns read as a memex with no TODOs, so the
+  # Board says what the List says (Merlinex M-399 F-315).
+  defp render(%{frame: frame, todos: %{memex?: false} = todos}) do
+    frame
+    |> base_graph()
+    |> Scenic.Primitives.rect(frame.size.box, fill: Theme.color(:surface))
+    |> TodoListPane.draw_empty_text(frame, todos)
   end
 
   defp render(%{frame: frame, todos: todos, view: view} = state) do

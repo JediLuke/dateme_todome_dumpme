@@ -35,6 +35,7 @@ defmodule TodoMe.GUI.Components.CalendarPane do
   alias Calendex.GUI.MonthPane
   alias Scenic.Graph
   alias TodoMe.GUI.{LatestSnapshot, Theme}
+  alias TodoMe.GUI.Components.{TodoListPane, ToolsBar}
   alias TodoMe.GUI.Widgets.Button
   alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
 
@@ -314,10 +315,19 @@ defmodule TodoMe.GUI.Components.CalendarPane do
       label: "+ TODO on this day",
       at: {x, pad + @add_button_y},
       width: width,
-      height: 28
+      height: 28,
+      # Muted with no memex open, as the tools bar's + New TODO: its press
+      # only says "No memex is open" (Merlinex M-399 F-315).
+      variant: ToolsBar.new_todo_variant(state.todos)
     )
     |> entries_wheel(length(entries) > rows, x, width, pad + @entries_y, rows)
-    |> entries_list(entries |> Enum.drop(offset) |> Enum.take(rows), x, width, pad + @entries_y)
+    |> entries_list(
+      state.todos,
+      entries |> Enum.drop(offset) |> Enum.take(rows),
+      x,
+      width,
+      pad + @entries_y
+    )
     |> entries_pager(length(entries), offset, rows, {x, width}, pad + @entries_y)
   end
 
@@ -366,7 +376,27 @@ defmodule TodoMe.GUI.Components.CalendarPane do
     )
   end
 
-  defp entries_list(graph, [], x, _width, top) do
+  # With no memex open the day is not empty, there is no memex to look in:
+  # the List's two lines, small (Merlinex M-399 F-315).
+  defp entries_list(graph, %{memex?: false} = todos, [], x, width, top) do
+    {headline, hint} = TodoListPane.empty_text(todos, width)
+
+    graph
+    |> Scenic.Primitives.text(headline,
+      font: Theme.font_name(),
+      font_size: Theme.font_size(:small),
+      fill: Theme.color(:text_muted),
+      translate: {x, top + 18}
+    )
+    |> Scenic.Primitives.text(hint,
+      font: Theme.font_name(),
+      font_size: Theme.font_size(:small),
+      fill: Theme.color(:text_muted),
+      translate: {x, top + 36}
+    )
+  end
+
+  defp entries_list(graph, _todos, [], x, _width, top) do
     Scenic.Primitives.text(graph, "nothing on this day",
       font: Theme.font_name(),
       font_size: Theme.font_size(:small),
@@ -375,7 +405,7 @@ defmodule TodoMe.GUI.Components.CalendarPane do
     )
   end
 
-  defp entries_list(graph, entries, x, width, top) do
+  defp entries_list(graph, _todos, entries, x, width, top) do
     entries
     |> Enum.with_index()
     |> Enum.reduce(graph, fn {entry, index}, acc ->

@@ -33,6 +33,25 @@ defmodule TodoMe.GUI.TodoListPaneTest do
     end
   end
 
+  describe "draw_empty_text/3" do
+    # Merlinex M-399 (F-315): the Board draws the List's lines with no memex.
+    test "draws the no-memex headline and hint" do
+      frame = Widgex.Frame.new(%{pin: {0, 0}, size: {600, 400}})
+      todos = %{memex?: false, all: [], search: ""}
+
+      texts =
+        Scenic.Graph.build()
+        |> TodoListPane.draw_empty_text(frame, todos)
+        |> Scenic.Graph.reduce([], fn
+          %{module: Scenic.Primitive.Text, data: text}, acc -> [text | acc]
+          _, acc -> acc
+        end)
+
+      assert "No memex is open" in texts
+      assert "File \u2192 Open Memex or New Memex" in texts
+    end
+  end
+
   describe "the tools bar's + New TODO" do
     # Merlinex M-398 (F-314): with no memex open the button is drawn muted.
     test "is primary with a memex open and disabled with none" do
