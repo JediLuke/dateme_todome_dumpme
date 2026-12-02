@@ -445,6 +445,12 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
           do: Scenic.Scene.put_child(scene, field, {:set_overlay_open, not host_keys?})
     end
 
+    # The press that opened the host's menu blurred the field typed in: when
+    # the menu (or the dialog it opened) goes, the keyboard goes back to it,
+    # as the details pane's does (Merlinex M-388, F-304).
+    if host_keys? and not state.host_keys?,
+      do: Process.send_after(self(), :keep_typing, @keep_typing_ms)
+
     {:noreply, assign(scene, state: %{state | host_keys?: host_keys?})}
   end
 
