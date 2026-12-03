@@ -93,10 +93,7 @@ defmodule TodoMe.GUI.Widgets.TodoCard do
         |> title(tidbit, frame, variant, pill_line == :title, left, Map.get(opts, :muted?, false))
         |> title_pill(pill_line, subtask_progress, tidbit, frame, variant)
         |> parent_badge(badge, tidbit, frame, variant, left, waiting)
-        |> PriorityBadge.draw(%{
-          priority: if(priority_line == :title, do: priority),
-          at: {frame.size.width - @badge_width - Theme.space(:sm), Theme.space(:sm)}
-        })
+        |> title_priority(if(priority_line == :title, do: priority), frame, variant)
         |> secondary_line(
           tidbit,
           frame,
@@ -211,8 +208,39 @@ defmodule TodoMe.GUI.Widgets.TodoCard do
   # the priority's slot even when it is empty, so pills line up down the list;
   # a board card gives an empty slot to the pill, or to the title.
   defp title_room(tidbit, frame, variant, pill?, left) do
-    slots = Enum.count([priority_slot?(tidbit, frame, variant, left), pill?], & &1)
-    frame.size.width - left - slots * (@badge_width + Theme.space(:sm)) - Theme.space(:md)
+    pill_slot = if pill?, do: @badge_width + Theme.space(:sm), else: 0
+    frame.size.width - left - priority_slot(tidbit, frame, variant, left) - pill_slot -
+      Theme.space(:md)
+  end
+
+  # The width the priority takes at the title line's right end. A row keeps a
+  # badge's slot, so its marks line up down the list; a board card's mark is
+  # plain text, and takes only its own width: "P1" in a whole slot cut "Buy
+  # flour" to "Buy…" with ≈40 px to spare (Merlinex F-093).
+  defp priority_slot(_tidbit, _frame, :row, _left), do: @badge_width + Theme.space(:sm)
+
+  defp priority_slot(tidbit, frame, :card, left) do
+    if priority_slot?(tidbit, frame, :card, left),
+      do: mark_slot(Query.int_priority(tidbit)),
+      else: 0
+  end
+
+  defp mark_slot(priority),
+    do: text_width(PriorityBadge.label(priority), Theme.font_size(:small)) + Theme.space(:sm)
+
+  # A row's mark is centred in its slot; a card's ends `:sm` from the edge.
+  defp title_priority(graph, priority, frame, :row) do
+    PriorityBadge.draw(graph, %{
+      priority: priority,
+      at: {frame.size.width - @badge_width - Theme.space(:sm), Theme.space(:sm)}
+    })
+  end
+
+  defp title_priority(graph, priority, frame, :card) do
+    PriorityBadge.draw(graph, %{
+      priority: priority,
+      right: {frame.size.width - Theme.space(:sm), Theme.space(:sm)}
+    })
   end
 
   defp priority_slot?(_tidbit, _frame, :row, _left), do: true
@@ -225,14 +253,14 @@ defmodule TodoMe.GUI.Widgets.TodoCard do
   defp priority_line(_priority, _frame, :row, _left), do: :title
   defp priority_line(nil, _frame, :card, _left), do: nil
 
-  defp priority_line(_priority, frame, :card, left) do
-    room = frame.size.width - left - @badge_width - Theme.space(:sm) - Theme.space(:md)
+  defp priority_line(priority, frame, :card, left) do
+    room = frame.size.width - left - mark_slot(priority) - Theme.space(:md)
     if room >= @min_title, do: :title, else: :second
   end
 
   defp pill_x(tidbit, frame, variant) do
-    slot = if priority_slot?(tidbit, frame, variant, @check_width), do: 2, else: 1
-    frame.size.width - (@badge_width + Theme.space(:sm)) * slot
+    frame.size.width - priority_slot(tidbit, frame, variant, @check_width) -
+      (@badge_width + Theme.space(:sm))
   end
 
   # "↳ parent title" on a child row, at the right end of the secondary line.

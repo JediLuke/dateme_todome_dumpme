@@ -21,6 +21,18 @@ defmodule TodoMe.GUI.Widgets.PriorityBadge do
 
   def draw(graph, %{priority: nil}), do: graph
 
+  # `right:` ends the mark at `x` (a board card's), where `at:` centres it in
+  # the badge's slot (a list row's, so marks line up).
+  def draw(graph, %{priority: priority, right: {x, y}}) do
+    text(graph, label(priority),
+      font: Theme.font_name(),
+      font_size: Theme.font_size(:small),
+      fill: mark_color(priority),
+      text_align: :right,
+      translate: {x, y + @height - 5}
+    )
+  end
+
   def draw(graph, %{priority: priority, at: {x, y}}) do
     text(graph, label(priority),
       font: Theme.font_name(),
@@ -37,5 +49,6 @@ defmodule TodoMe.GUI.Widgets.PriorityBadge do
   defp mark_color(1), do: Theme.color(:text)
   defp mark_color(_), do: Theme.color(:text_muted)
 
-  defp label(priority) when is_integer(priority), do: "P#{priority}"
+  @doc "The mark's text: `P1`, `P13`, …"
+  def label(priority) when is_integer(priority), do: "P#{priority}"
 end

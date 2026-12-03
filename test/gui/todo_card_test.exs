@@ -151,6 +151,17 @@ defmodule TodoMe.GUI.Widgets.TodoCardTest do
     assert_no_overlap(graph)
   end
 
+  # Merlinex F-093: "Buy flour" read "Buy…" beside "P1" with ≈40 px to
+  # spare: the card gave the two-letter mark a row's whole 46 px slot.
+  test "a narrow board card gives its priority mark only the room it takes" do
+    graph = draw_card(%{title: "Buy flour", meta: [%{"priority" => 1}]}, %{})
+
+    assert text_starting(graph, "Buy flour")
+    {_p, _l, p_right, _y} = Enum.find(placed_texts(graph), &(elem(&1, 0) == "P1"))
+    assert p_right <= @card_width - 8
+    assert_no_overlap(graph)
+  end
+
   # QA B-128: "Done" and "due 2026-10-20" read "Bone2026-10-20".
   test "a narrow board card's status and date are not drawn over each other" do
     due = Date.add(Date.utc_today(), 5) |> Date.to_iso8601()
