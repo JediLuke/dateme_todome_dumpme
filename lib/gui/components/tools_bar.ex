@@ -409,9 +409,13 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   # bar holding exactly a preset's query is that filter, named as the box
   # names it (`shown_filter/1`); only any other search is "the search" (QA
   # F-003).
-  # The Board draws every TODO whatever the filter or search (`KanbanPane`),
-  # so nothing created there is hidden (Merlinex M-473, F-379).
-  defp hidden_by(_uuid, _todos, %{mode: :kanban}), do: ""
+  # The Board ignores the filter and follows only the search
+  # (`TodoStore.board_todos/2`), so there a TODO it does not draw is hidden
+  # by the search, and never by the filter (Merlinex M-473, F-379).
+  defp hidden_by(uuid, %{board: board}, %{mode: :kanban}) do
+    drawn? = Enum.any?(board, fn {_key, _title, cards} -> Enum.any?(cards, &(&1.uuid == uuid)) end)
+    if drawn?, do: "", else: ": hidden by the search"
+  end
 
   defp hidden_by(uuid, todos, _view) do
     cond do
