@@ -220,7 +220,7 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       end
 
     state = scene.assigns.state
-    announce_created(old, todos)
+    announce_created(old, todos, state.view)
 
     # The dropdowns are primitives, so their selected label only changes
     # when the graph is rebuilt. That is cheap and safe: Scenic keys a child
@@ -384,12 +384,12 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   # one does (QA B-023). Only the dialog's own message is amended, so a
   # create through the API (a seeder, `TodoMe.create/1`) says nothing.
   # Hydration seeds `old`, so a remount says nothing either.
-  defp announce_created(%{last_created: uuid}, %{last_created: uuid}), do: :ok
-  defp announce_created(_old, %{last_created: nil}), do: :ok
+  defp announce_created(%{last_created: uuid}, %{last_created: uuid}, _view), do: :ok
+  defp announce_created(_old, %{last_created: nil}, _view), do: :ok
 
-  defp announce_created(_old, %{last_created: uuid} = todos) do
+  defp announce_created(_old, %{last_created: uuid} = todos, view) do
     with %{title: title} = todo <- Enum.find(todos.all, &(&1.uuid == uuid)),
-         reason when reason != "" <- hidden_by(uuid, todos) do
+         reason when reason != "" <- hidden_by(uuid, todos, view) do
       created = NewTodoDialog.created_message(title, parent_title(todo, todos.all))
       ViewStore.amend_status(created, created <> reason)
     end
@@ -409,7 +409,11 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   # bar holding exactly a preset's query is that filter, named as the box
   # names it (`shown_filter/1`); only any other search is "the search" (QA
   # F-003).
-  defp hidden_by(uuid, todos) do
+  # The Board draws every TODO whatever the filter or search (`KanbanPane`),
+  # so nothing created there is hidden (Merlinex M-473, F-379).
+  defp hidden_by(_uuid, _todos, %{mode: :kanban}), do: ""
+
+  defp hidden_by(uuid, todos, _view) do
     cond do
       Enum.any?(todos.visible, &(&1.uuid == uuid)) -> ""
       String.trim(todos.search) == "" -> ": hidden by the #{filter_name(todos.filter)} filter"

@@ -490,6 +490,11 @@ defmodule TodoMe.GUI.Components.StatusBar do
       all == [] ->
         nil
 
+      # The Board draws `all`, not the filtered list (`KanbanPane`), so it
+      # counts what it draws (Merlinex M-473, F-379).
+      match?(%{mode: :kanban}, view) ->
+        "#{length(all)} TODOs"
+
       true ->
         "#{count} of #{length(all)} TODOs"
     end

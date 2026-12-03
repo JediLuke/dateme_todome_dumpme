@@ -70,4 +70,26 @@ defmodule TodoMe.GUI.Components.StatusBarCountLabelTest do
     unless dropped == [],
       do: assert(label("ab", Enum.min(dropped) - 1) == ~s(0 matching "ab"))
   end
+
+  # The Board draws every TODO, not the filtered list, so it counts them
+  # all; the List counts what the filter lets through (Merlinex M-473).
+  test "with no query the Board counts every TODO and the List the filtered ones" do
+    todos = %{
+      all: [
+        TidBitFactory.build(%{uuid: "a", title: "Water the plants"}),
+        TidBitFactory.build(%{uuid: "b", title: "Ring the plumber"})
+      ],
+      match_count: 1,
+      search: "",
+      today: ~D[2026-11-23],
+      time_zone: :system,
+      last_error: nil
+    }
+
+    frame = %{size: %{width: 1200}}
+    view = %{status_message: nil}
+
+    assert StatusBar.count_label(todos, Map.put(view, :mode, :kanban), frame) == "2 TODOs"
+    assert StatusBar.count_label(todos, Map.put(view, :mode, :list), frame) == "1 of 2 TODOs"
+  end
 end
