@@ -91,5 +91,8 @@ defmodule TodoMe.GUI.Components.StatusBarCountLabelTest do
 
     assert StatusBar.count_label(todos, Map.put(view, :mode, :kanban), frame) == "2 TODOs"
     assert StatusBar.count_label(todos, Map.put(view, :mode, :list), frame) == "1 of 2 TODOs"
+
+    one = %{todos | all: Enum.take(todos.all, 1)}
+    assert StatusBar.count_label(one, Map.put(view, :mode, :kanban), frame) == "1 TODO"
   end
 end
