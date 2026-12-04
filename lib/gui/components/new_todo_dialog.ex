@@ -342,18 +342,6 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
     end
   end
 
-  # What was typed from just before the Due calendar closed until now: the
-  # letter that closed it (its character reaches this dialog a moment
-  # before the picker's event does) and any typed in the wait after. A
-  # character typed longer before that, while no field had the keyboard
-  # for another reason (a dropdown's press), goes nowhere, as before.
-  @typed_ahead_window_ms 250
-  defp closing_typed(%{picker_closed_at: nil}), do: ""
-
-  defp closing_typed(%{picker_closed_at: closed_at, typed_ahead: typed}) do
-    for {text, at} <- typed, at >= closed_at - @typed_ahead_window_ms, into: "", do: text
-  end
-
   # After a label is picked from the band by mouse (QA B-144): the Tags field
   # types again and the band offers the rest, unless another field or list
   # has taken the keyboard since.
@@ -526,6 +514,18 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
   defp carried_field(%{focused_field: field}) when field in @text_fields, do: field
   defp carried_field(%{blurred_field: field}) when field in @text_fields, do: field
   defp carried_field(_carry), do: :title_field
+
+  # What was typed from just before the Due calendar closed until now: the
+  # letter that closed it (its character reaches this dialog a moment
+  # before the picker's event does) and any typed in the wait after. A
+  # character typed longer before that, while no field had the keyboard
+  # for another reason (a dropdown's press), goes nowhere, as before.
+  @typed_ahead_window_ms 250
+  defp closing_typed(%{picker_closed_at: nil}), do: ""
+
+  defp closing_typed(%{picker_closed_at: closed_at, typed_ahead: typed}) do
+    for {text, at} <- typed, at >= closed_at - @typed_ahead_window_ms, into: "", do: text
+  end
 
   @impl GenServer
   def handle_cast({:focus, _id}, scene), do: {:noreply, scene}
