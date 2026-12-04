@@ -178,6 +178,11 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
       # The text field a press outside it last blurred: a press on the empty
       # panel gives it the keyboard back (QA B-125).
       blurred_field: nil,
+      # Characters typed while no field had the keyboard, with when, and
+      # when the Due calendar last closed: the letter that closed it goes to
+      # the field the calendar took the keyboard from (Merlinex M-595).
+      typed_ahead: [],
+      picker_closed_at: nil,
       similar: [],
       similar_hidden?: false,
       # What "Make subtask of…" holds: 3+ characters list the TODOs the
@@ -202,7 +207,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
     graph = render(state)
 
     scene = scene |> assign(state: state, graph: graph) |> push_graph(graph)
-    if state.open?, do: request_input(scene, [:key, :cursor_scroll])
+    if state.open?, do: request_input(scene, [:key, :codepoint, :cursor_scroll])
     Scenic.PubSub.subscribe(Sources.view())
     # The similar titles follow the store while open: another client's rename
     # or status change must not leave a stale row (QA B-130).
@@ -257,7 +262,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
 
         scene = assign(scene, opened_at: System.monotonic_time(:millisecond))
         {:noreply, updated} = rerender(scene, state)
-        request_input(updated, [:key, :cursor_scroll])
+        request_input(updated, [:key, :codepoint, :cursor_scroll])
 
         # The fields keep their own text across close/open — they are live
         # components now, not re-inited ones — so they are set to the draft
@@ -286,7 +291,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
         Scenic.Scene.put_child(scene, :description_field, :blur)
         Scenic.Scene.put_child(scene, :tag_field, :blur)
         Scenic.Scene.put_child(scene, :parent_field, :blur)
-        unrequest_input(scene, [:key, :cursor_scroll])
+        unrequest_input(scene, [:key, :codepoint, :cursor_scroll])
 
         rerender(scene, %{
           scene.assigns.state
@@ -323,11 +328,30 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
       %{open?: true, focused_field: nil, blurred_field: id} = state
       when id in [:title_field, :description_field, :tag_field, :parent_field] ->
         Scenic.Scene.put_child(scene, id, :focus)
-        {:noreply, elem(rerender(scene, %{state | focused_field: id, blurred_field: nil}), 1)}
 
-      _state ->
-        {:noreply, scene}
+        case closing_typed(state) do
+          "" -> :ok
+          text -> Scenic.Scene.put_child(scene, id, {:action, {:insert_text, text}})
+        end
+
+        state = %{state | focused_field: id, blurred_field: nil, typed_ahead: [], picker_closed_at: nil}
+        {:noreply, elem(rerender(scene, state), 1)}
+
+      state ->
+        {:noreply, assign(scene, state: %{state | typed_ahead: [], picker_closed_at: nil})}
     end
+  end
+
+  # What was typed from just before the Due calendar closed until now: the
+  # letter that closed it (its character reaches this dialog a moment
+  # before the picker's event does) and any typed in the wait after. A
+  # character typed longer before that, while no field had the keyboard
+  # for another reason (a dropdown's press), goes nowhere, as before.
+  @typed_ahead_window_ms 250
+  defp closing_typed(%{picker_closed_at: nil}), do: ""
+
+  defp closing_typed(%{picker_closed_at: closed_at, typed_ahead: typed}) do
+    for {text, at} <- typed, at >= closed_at - @typed_ahead_window_ms, into: "", do: text
   end
 
   # After a label is picked from the band by mouse (QA B-144): the Tags field
@@ -698,9 +722,14 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
   # field gets the keyboard back, as after any other press in the panel (QA
   # B-125). It said nothing on Esc or a press outside, so every letter after
   # it was dropped until a field was pressed (T-136, QA F-039).
+  # A key closes the calendar and is passed on as if it had not been there
+  # (the picker's doc), but the character it types comes separately and
+  # found no field with the keyboard: it waits in `typed_ahead` until the
+  # field has it back (Merlinex M-595, F-491).
   defp do_handle_event({:date_picker_closed, :dialog_due_date}, _from, scene) do
     Process.send_after(self(), :keep_typing, @keep_typing_ms)
-    {:halt, scene}
+    state = %{scene.assigns.state | picker_closed_at: System.monotonic_time(:millisecond)}
+    {:halt, assign(scene, state: state)}
   end
 
   defp do_handle_event({:date_selected, :dialog_due_date, date}, _from, scene) do
@@ -800,6 +829,25 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
   # A key already on its way when the host's dialog took the keyboard.
   def handle_input({:key, _key_input}, _context, %{assigns: %{state: %{host_keys?: false}}} = scene),
     do: {:noreply, scene}
+
+  # A character reaches the dialog only when no field holds the keyboard. If
+  # a press took it from a field that will get it back, the character is
+  # kept for `:keep_typing` (above), which gives it to that field when the
+  # Due calendar is what closed (Merlinex M-595, F-491).
+  def handle_input(
+        {:codepoint, {text, _mods}},
+        _context,
+        %{assigns: %{state: %{open?: true, host_keys?: true, focused_field: nil, blurred_field: id} = state}} =
+          scene
+      )
+      when id in @text_fields and is_binary(text) do
+    now = System.monotonic_time(:millisecond)
+    kept = for {_text, at} = typed <- state.typed_ahead, at >= now - 1000, do: typed
+    typed = kept ++ [{text, now}]
+    {:noreply, assign(scene, state: %{state | typed_ahead: typed})}
+  end
+
+  def handle_input({:codepoint, _input}, _context, scene), do: {:noreply, scene}
 
   # Esc closes the list and does nothing else; it used to reach the root as
   # Back and close the dialog, draft and all (B-012). Any other key closes
