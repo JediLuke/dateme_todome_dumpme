@@ -2749,7 +2749,10 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       placeholder: placeholder,
       # The calendar marks the Settings zone's today, not UTC's (QA B-096).
       today: &TodoMe.Core.Clock.today/0,
-      colors: Theme.date_picker_colors()
+      colors: Theme.date_picker_colors(),
+      # The mono family at the size of the dropdowns beside it (F-349).
+      font: Theme.font_name(),
+      font_size: Theme.font_size(:body)
     }
   end
 
