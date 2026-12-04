@@ -328,11 +328,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
       %{open?: true, focused_field: nil, blurred_field: id} = state
       when id in [:title_field, :description_field, :tag_field, :parent_field] ->
         Scenic.Scene.put_child(scene, id, :focus)
-
-        case closing_typed(state) do
-          "" -> :ok
-          text -> Scenic.Scene.put_child(scene, id, {:action, {:insert_text, text}})
-        end
+        replay_closing_input(scene, id, closing_input(state))
 
         state = %{state | focused_field: id, blurred_field: nil, typed_ahead: [], picker_closed_at: nil}
         {:noreply, elem(rerender(scene, state), 1)}
@@ -516,15 +512,38 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
   defp carried_field(_carry), do: :title_field
 
   # What was typed from just before the Due calendar closed until now: the
-  # letter that closed it (its character reaches this dialog a moment
-  # before the picker's event does) and any typed in the wait after. A
-  # character typed longer before that, while no field had the keyboard
-  # for another reason (a dropdown's press), goes nowhere, as before.
+  # key that closed it (a letter's character reaches this dialog a moment
+  # before the picker's event does; an editing key, re-sent by the picker,
+  # just after) and any typed in the wait after. Input from longer before
+  # that, while no field had the keyboard for another reason (a dropdown's
+  # press), goes nowhere, as before.
   @typed_ahead_window_ms 250
-  defp closing_typed(%{picker_closed_at: nil}), do: ""
+  defp closing_input(%{picker_closed_at: nil}), do: []
 
-  defp closing_typed(%{picker_closed_at: closed_at, typed_ahead: typed}) do
-    for {text, at} <- typed, at >= closed_at - @typed_ahead_window_ms, into: "", do: text
+  defp closing_input(%{picker_closed_at: closed_at, typed_ahead: typed}) do
+    for {input, at} <- typed, at >= closed_at - @typed_ahead_window_ms, do: input
+  end
+
+  # The kept input goes back through the viewport in the order it was typed,
+  # so a Backspace deletes and Home moves the caret in the field, and Enter
+  # reaches this dialog with a field focused, as if the calendar had not
+  # been there (Merlinex M-599, F-495). The field must hold the `:codepoint`
+  # capture first: it takes it while handling `:focus`, so wait until it has
+  # handled that before sending.
+  # Kept for a second: long enough for the calendar's close and the wait
+  # after it, never long enough to replay typing from before the press.
+  defp type_ahead(state, input) do
+    now = System.monotonic_time(:millisecond)
+    kept = for {_input, at} = typed <- state.typed_ahead, at >= now - 1000, do: typed
+    %{state | typed_ahead: kept ++ [{input, now}]}
+  end
+
+  defp replay_closing_input(_scene, _id, []), do: :ok
+
+  defp replay_closing_input(scene, id, inputs) do
+    {:ok, [field]} = Scenic.Scene.child(scene, id)
+    _ = :sys.get_state(field)
+    Enum.each(inputs, &Scenic.ViewPort.Input.send(scene.viewport, &1))
   end
 
   @impl GenServer
@@ -835,19 +854,31 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
   # kept for `:keep_typing` (above), which gives it to that field when the
   # Due calendar is what closed (Merlinex M-595, F-491).
   def handle_input(
-        {:codepoint, {text, _mods}},
+        {:codepoint, {text, mods}},
         _context,
         %{assigns: %{state: %{open?: true, host_keys?: true, focused_field: nil, blurred_field: id} = state}} =
           scene
       )
       when id in @text_fields and is_binary(text) do
-    now = System.monotonic_time(:millisecond)
-    kept = for {_text, at} = typed <- state.typed_ahead, at >= now - 1000, do: typed
-    typed = kept ++ [{text, now}]
-    {:noreply, assign(scene, state: %{state | typed_ahead: typed})}
+    {:noreply, assign(scene, state: type_ahead(state, {:codepoint, {text, mods}}))}
   end
 
   def handle_input({:codepoint, _input}, _context, scene), do: {:noreply, scene}
+
+  # An editing key in the same gap is kept the same way: the Due calendar
+  # re-sends the key that closed it, and no field has the keyboard yet
+  # (Merlinex M-599, F-495). Only these: a letter key's character is kept
+  # above, and Tab and Esc keep their own meaning here.
+  @carried_keys ~w(key_backspace key_delete key_home key_end key_left key_right key_up key_down key_enter key_kpenter)a
+  def handle_input(
+        {:key, {key, action, _mods}} = input,
+        _context,
+        %{assigns: %{state: %{open?: true, host_keys?: true, focused_field: nil, blurred_field: id} = state}} =
+          scene
+      )
+      when id in @text_fields and key in @carried_keys and action in [1, 2] do
+    {:noreply, assign(scene, state: type_ahead(state, input))}
+  end
 
   # Esc closes the list and does nothing else; it used to reach the root as
   # Back and close the dialog, draft and all (B-012). Any other key closes
