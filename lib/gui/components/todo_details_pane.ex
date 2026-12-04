@@ -1124,7 +1124,8 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # Tab and Shift+Tab walk the editor's fields (QA B-032). Only the
   # press: a held Tab would otherwise flicker between them at the repeat
   # rate. The focused field hears the same key and ignores it in `:direct`
-  # mode (a plain Tab only raises `tab_pressed`, which is halted below).
+  # mode (a plain Tab only raises `tab_pressed`, which is halted below; the
+  # Description's Shift+Tab is off by `shift_tab_unindents: false`).
   # A confirm over the editor owns the keyboard: a Tab walked the fields
   # behind it, and the Tags field then took the confirm's Esc as Cancel,
   # draft and all (QA B-106).
@@ -4690,6 +4691,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         id: :description_editor,
         input_mode: :direct,
         hit_test_press: true,
+        # Shift+Tab walks to Title (move_editor_focus/2); unindenting the
+        # text it left as well gave one key two meanings (Merlinex M-613).
+        shift_tab_unindents: false,
         initial_text: seed.description,
         font: Theme.font(Theme.font_size(:body)),
         colors: Theme.field_colors(:sunken)

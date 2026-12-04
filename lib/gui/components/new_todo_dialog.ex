@@ -1620,6 +1620,9 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
         input_mode: :direct,
         hit_test_press: true,
         undo_keys: true,
+        # Shift+Tab walks to Title (move_focus/2); unindenting the text it
+        # left as well gave one key two meanings (Merlinex M-613, F-509).
+        shift_tab_unindents: false,
         initial_text: state.field_seed.description,
         font: Theme.font(Theme.font_size(:body)),
         colors: Theme.field_colors(:sunken)
