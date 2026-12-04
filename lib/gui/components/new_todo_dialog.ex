@@ -92,6 +92,10 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
   @unpicked_parent ~s(Pick a parent from the list, or clear "Make subtask of…")
   # Long enough for a pressed field's `focus_gained` to land (QA B-125).
   @keep_typing_ms 120
+
+  # The letter keys: a Ctrl chord on one is carried over the Due calendar.
+  @letter_keys for c <- ?a..?z, do: String.to_atom("key_" <> <<c>>)
+
   # A press on the scrim this soon after opening is a double-click's second.
   @double_click_ms 500
   @selects [:dialog_priority_select, :dialog_status_select]
@@ -878,6 +882,26 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
       )
       when id in @text_fields and key in @carried_keys and action in [1, 2] do
     {:noreply, assign(scene, state: type_ahead(state, input))}
+  end
+
+  # A Ctrl chord on a letter (select all, cut, paste, undo) has no character,
+  # so its key is kept the same way (Merlinex M-620, F-516). A plain letter's
+  # key goes nowhere here, as before: its character is what is kept. With a
+  # list open, the key closes the list (below) instead.
+  def handle_input(
+        {:key, {key, action, mods}} = input,
+        _context,
+        %{
+          assigns: %{
+            state:
+              %{open?: true, host_keys?: true, open_dropdown: nil, focused_field: nil, blurred_field: id} = state
+          }
+        } = scene
+      )
+      when id in @text_fields and key in @letter_keys and action in [1, 2] do
+    if :ctrl in List.wrap(mods),
+      do: {:noreply, assign(scene, state: type_ahead(state, input))},
+      else: {:noreply, scene}
   end
 
   # Esc closes the list and does nothing else; it used to reach the root as
