@@ -506,13 +506,20 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   # kept, as the details pane and New TODO take theirs (Merlinex M-404,
   # F-320): left on `:list`, the next letters ran the list's commands, and
   # `x` + Enter deleted a TODO.
+  # The box reads the keyboard itself, so it is shielded too (the shared
+  # field's `overlay_open`, as the details pane and New TODO shield theirs):
+  # a host menu opened by a key (Merlinex's F10, M-538) blurs nothing, and
+  # the letters typed into the menu went into the query as well.
   def handle_put({:host_keys, false}, scene) do
     from_search? = scene.assigns.state.view.focus == :search or search_just_blurred?(scene)
+    Scenic.Scene.put_child(scene, :search_field, {:set_overlay_open, true})
     {:noreply, assign(scene, host_from_search?: from_search?)}
   end
 
   # The press that closed the menu reaches the field too: again once it has.
   def handle_put({:host_keys, true}, scene) do
+    Scenic.Scene.put_child(scene, :search_field, {:set_overlay_open, false})
+
     if scene.assigns[:host_from_search?] == true do
       send(self(), :refocus_search)
       Process.send_after(self(), :refocus_search, 80)
