@@ -93,6 +93,10 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   # the boxes give up more until they move out of the band (areas 5 and 3).
   @search_min 110
   @dropdown_min 106
+  # Below the width the squeezed band needs (about 840 px), + New TODO
+  # draws as a square "+" so the ⋯ button stays inside the window
+  # (Merlinex M-614, F-510). `n` still makes a TODO.
+  @compact_new_width 40
 
   def filters, do: @filters
   def sorts, do: @sorts
@@ -664,8 +668,14 @@ defmodule TodoMe.GUI.Components.ToolsBar do
 
     # The search field is built @search_width wide whatever the layout, and
     # `size_search/1` narrows it in place (QA B-340).
-    %{search_x: search_x, search_width: search_width, clear_x: clear_x, new_x: new_x} =
-      at = layout(frame)
+    %{
+      search_x: search_x,
+      search_width: search_width,
+      clear_x: clear_x,
+      new_x: new_x,
+      new_width: new_width,
+      new_label: new_label
+    } = at = layout(frame)
 
     Graph.build()
     |> Scenic.Primitives.rect(frame.size.box,
@@ -708,9 +718,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     # only says "No memex is open" (Merlinex M-398 F-314).
     |> Button.draw(
       id: :new_todo,
-      label: "+ New TODO",
+      label: new_label,
       at: {new_x, y},
-      width: @button_width + 20,
+      width: new_width,
       height: height,
       variant: new_todo_variant(state.todos),
       font_size: Theme.font_size(:body),
@@ -1900,7 +1910,8 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     end)
   end
 
-  defp layout(frame) do
+  @doc false
+  def layout(frame) do
     pad = Theme.space(:md)
     gap = Theme.space(:sm)
     clear_width = 32
@@ -1924,7 +1935,14 @@ defmodule TodoMe.GUI.Components.ToolsBar do
     # it as search is from the left, + New TODO `pad` left of the dots;
     # the gap after the switch takes what is left, and never less than
     # `gap` (shell spec §2, §7 item 8).
-    dots_room = @button_width + 20 + pad + MainMenu.button_size() + pad
+    squeezed = natural - (@search_width - @search_min) - 2 * (@dropdown_width - @dropdown_min)
+
+    {new_width, new_label} =
+      if squeezed > frame.size.width,
+        do: {@compact_new_width, "+"},
+        else: {@button_width + 20, "+ New TODO"}
+
+    dots_room = new_width + pad + MainMenu.button_size() + pad
     new_x = max(view_x + switch_width() + gap, frame.size.width - dots_room)
 
     %{
@@ -1937,7 +1955,9 @@ defmodule TodoMe.GUI.Components.ToolsBar do
       sort_width: dropdown_width,
       view_x: view_x,
       new_x: new_x,
-      dots_x: new_x + @button_width + 20 + pad
+      new_width: new_width,
+      new_label: new_label,
+      dots_x: new_x + new_width + pad
     }
   end
 
