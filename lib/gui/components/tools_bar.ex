@@ -800,9 +800,12 @@ defmodule TodoMe.GUI.Components.ToolsBar do
   defp main_model(state), do: MainMenu.model(state.todos, state.view)
 
   # The menu's top-right corner, in this bar's coordinates: on the button's
-  # right edge, 46 from the window's top (shell spec §2).
+  # right edge, 46 from the bar's top (shell spec §2), so under the button
+  # wherever the bar sits: a host that draws the bar lower down (Merlinex,
+  # under its menu bar) still leaves the button uncovered, and a second
+  # press on it closes the menu (Merlinex M-619).
   defp main_corner(state),
-    do: {layout(state.frame).dots_x + MainMenu.button_size(), 46 - state.frame.pin.y}
+    do: {layout(state.frame).dots_x + MainMenu.button_size(), 46}
 
   # A muted prompt in the empty bar — the first breadcrumb toward the query
   # language for anyone who has never opened the popup.
