@@ -132,12 +132,16 @@ defmodule TodoMe.GUI.RootScene do
   # The details pane asks for keys itself while editing, so it is told too:
   # a layer-set render would not reach it (Merlinex M-142, F-095). So does
   # the New TODO dialog while open (Merlinex M-384, F-301), and the tools
-  # bar, whose search box the host's menu press blurred (Merlinex M-404).
+  # bar, whose search box the host's menu press blurred (Merlinex M-404),
+  # and the confirm prompts, which ask for keys while open (Merlinex M-551).
   defp hand_keys(scene, _was, true) do
     :ok = request_input(scene, [:key])
     Scenic.Scene.put_child(scene, :details_pane, {:host_keys, true})
     Scenic.Scene.put_child(scene, :new_todo_dialog, {:host_keys, true})
     Scenic.Scene.put_child(scene, :tools_bar, {:host_keys, true})
+    Scenic.Scene.put_child(scene, :confirm_delete, {:host_keys, true})
+    Scenic.Scene.put_child(scene, :confirm_complete, {:host_keys, true})
+    Scenic.Scene.put_child(scene, :confirm_quit, {:host_keys, true})
     scene
   end
 
@@ -146,6 +150,9 @@ defmodule TodoMe.GUI.RootScene do
     Scenic.Scene.put_child(scene, :details_pane, {:host_keys, false})
     Scenic.Scene.put_child(scene, :new_todo_dialog, {:host_keys, false})
     Scenic.Scene.put_child(scene, :tools_bar, {:host_keys, false})
+    Scenic.Scene.put_child(scene, :confirm_delete, {:host_keys, false})
+    Scenic.Scene.put_child(scene, :confirm_complete, {:host_keys, false})
+    Scenic.Scene.put_child(scene, :confirm_quit, {:host_keys, false})
     scene
   end
 

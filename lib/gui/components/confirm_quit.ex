@@ -97,6 +97,13 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
     rerender(scene, %{scene.assigns.state | frame: frame})
   end
 
+  # While the host (Merlinex) holds the keys, for a menu it opened by F10,
+  # this prompt, which asks for keys itself, would still hear them: Enter
+  # under the open menu answered it (Merlinex M-551, F-454). The root says
+  # who has the keys, as it tells NewTodoDialog.
+  def handle_put({:host_keys, host_keys?}, scene),
+    do: {:noreply, assign(scene, host_keys?: host_keys?)}
+
   def handle_put(_other, scene), do: {:noreply, scene}
 
   @impl GenServer
@@ -106,6 +113,9 @@ defmodule TodoMe.GUI.Components.ConfirmQuit do
   def handle_event(_event, _from, scene), do: {:halt, scene}
 
   @impl Scenic.Scene
+  def handle_input({:key, _key}, _context, %{assigns: %{host_keys?: false}} = scene),
+    do: {:noreply, scene}
+
   # Just after a mouse answer every press arrives captured: see `held/2`.
   def handle_input({:cursor_button, press}, _context, %{assigns: %{pick_hold: {_, _}}} = scene),
     do: {:noreply, Dropdown.held_press(scene, press)}
