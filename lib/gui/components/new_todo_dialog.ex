@@ -1640,7 +1640,9 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
     |> NamedComponent.add(
       DatePicker,
       %{
-        frame: Widgex.Frame.new(%{pin: {0, 0}, size: {150, control_h}}),
+        # As wide as Priority and Status, so a picked day ("Dec 18, 2026")
+        # clears the arrow at the mono font's size (F-349).
+        frame: Widgex.Frame.new(%{pin: {0, 0}, size: {160, control_h}}),
         id: :dialog_due_date,
         selected: draft.due_date,
         placeholder: "Due date",
