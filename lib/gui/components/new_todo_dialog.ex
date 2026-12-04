@@ -454,6 +454,25 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
     {:noreply, assign(scene, state: %{state | host_keys?: host_keys?})}
   end
 
+  # The host's Edit menu (Merlinex M-474, F-380): the press on its header
+  # blurred the field typed in (`blurred_field`) until the menu goes, so the
+  # action goes to that field, or to the one still focused, as its chord
+  # would. A field's own events then update the draft as typing does.
+  def handle_put({:field_action, action}, %{assigns: %{state: %{open?: true} = state}} = scene) do
+    case state do
+      %{focused_field: field} when field in @text_fields ->
+        Scenic.Scene.put_child(scene, field, {:action, action})
+
+      %{focused_field: nil, blurred_field: field} when field in @text_fields ->
+        Scenic.Scene.put_child(scene, field, {:action, action})
+
+      _state ->
+        :ok
+    end
+
+    {:noreply, scene}
+  end
+
   def handle_put(_other, scene), do: {:noreply, scene}
 
   @impl GenServer

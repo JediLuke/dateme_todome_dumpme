@@ -224,6 +224,15 @@ defmodule TodoMe.GUI.RootScene do
   def handle_put({:carry_in, carried}, scene) when is_map(carried),
     do: {:noreply, carry_in(scene, carried)}
 
+  # A host's Edit menu (Merlinex's Undo, Redo, Cut, Copy, Paste) acts in the
+  # field that had the keyboard when the menu opened, as the chord would
+  # (Merlinex M-474, F-380). The New TODO dialog is the one with such fields
+  # so far; closed, it does nothing.
+  def handle_put({:field_action, action}, scene) when action in [:undo, :redo, :cut, :copy, :paste] do
+    Scenic.Scene.put_child(scene, :new_todo_dialog, {:field_action, action})
+    {:noreply, scene}
+  end
+
   # ── events ────────────────────────────────────────────────────────────────
 
   @impl Scenic.Scene
