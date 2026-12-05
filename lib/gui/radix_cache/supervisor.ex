@@ -20,7 +20,8 @@ defmodule TodoMe.RadixCache.Supervisor do
 
     children = [
       {TodoMe.RadixCache.ViewStore, []},
-      {TodoMe.RadixCache.TodoStore, []}
+      {TodoMe.RadixCache.TodoStore, []},
+      {TodoMe.RadixCache.EditDraftStore, []}
     ]
 
     Supervisor.init(children, strategy: :one_for_one)
