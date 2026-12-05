@@ -40,7 +40,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   alias TodoMe.Core.Validate
   alias TodoMe.GUI.{Commands, NamedComponent, Theme}
   alias TodoMe.GUI.Widgets.{Button, Dropdown, FieldText, RoundedTile, TagEditor, TagsRow}
-  alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
+  alias TodoMe.RadixCache.{EditDraftStore, Sources, TodoStore, ViewStore}
 
   # The Fibonacci ladder to 89, per DEVIATIONS T14. flamelex ran to 610; the
   # cap is a usability decision, and it belongs at the same rung here and in
@@ -355,6 +355,9 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       # The fields exist only once the queued `:render_now` has built them;
       # a message sent now is served after it (QA B-117).
       if entered_edit?, do: send(self(), :focus_title)
+      # An Edit of this TODO the app died holding comes back into the
+      # fields, after the title has taken the keyboard (Merlinex M-662).
+      if entered_edit?, do: send(self(), {:restore_edit_draft, EditDraftStore.get(view.selected_uuid)})
       {:noreply, scene}
     else
       if closed_list?,
@@ -575,6 +578,14 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
 
   def handle_info(:focus_title, scene), do: {:noreply, scene}
 
+  def handle_info(
+        {:restore_edit_draft, %{uuid: uuid, editing?: true} = carry},
+        %{assigns: %{state: %{view: %{editing?: true, selected_uuid: uuid}}}} = scene
+      ),
+      do: {:noreply, put_carry(scene, carry)}
+
+  def handle_info({:restore_edit_draft, _none_or_gone}, scene), do: {:noreply, scene}
+
   def handle_info(:focus_editor, %{assigns: %{state: %{view: %{editing?: true}}}} = scene),
     do: {:noreply, focus_editor(scene)}
 
@@ -740,27 +751,29 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   end
 
   @impl GenServer
-  def handle_call(:theme_carry, _from, scene) do
+  def handle_call(:theme_carry, _from, scene), do: {:reply, carry(scene), scene}
+
+  # Everything the pane holds for the open TODO that a new pane needs to
+  # carry on: a Day / Night switch puts it back, and so does an Edit opened
+  # again after the app died (`EditDraftStore`, Merlinex M-662).
+  defp carry(scene) do
     state = scene.assigns.state
 
-    carry =
-      if is_binary(state.view[:selected_uuid]) do
-        %{
-          uuid: state.view.selected_uuid,
-          editing?: state.view.editing?,
-          draft: state.draft,
-          base: state.edit_base,
-          tag_text: state.tag_text,
-          subtask_text: state.subtask_text,
-          parent_query: state.parent_query,
-          blocker_query: state.blocker_query,
-          focus: carried_focus(scene),
-          editor_field: state.editor_field,
-          description_caret: FieldText.caret(scene, :description_editor)
-        }
-      end
-
-    {:reply, carry, scene}
+    if is_binary(state.view[:selected_uuid]) do
+      %{
+        uuid: state.view.selected_uuid,
+        editing?: state.view.editing?,
+        draft: state.draft,
+        base: state.edit_base,
+        tag_text: state.tag_text,
+        subtask_text: state.subtask_text,
+        parent_query: state.parent_query,
+        blocker_query: state.blocker_query,
+        focus: carried_focus(scene),
+        editor_field: state.editor_field,
+        description_caret: FieldText.caret(scene, :description_editor)
+      }
+    end
   end
 
   @impl GenServer
@@ -2390,11 +2403,24 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
   # opening another TODO is refused instead of throwing it away (QA B-123).
   # Compared with the snapshot rather than remembered here: opening another
   # TODO or closing the pane resets the store's flag.
+  # The unsaved Edit is kept outside the pane too, so it outlives the app
+  # (Merlinex M-662). It is dropped only when the pane stops holding
+  # unsaved text (a Save, a Cancel), not whenever it holds none: an Edit
+  # opened again after a restart holds none until its kept draft is put
+  # back, and must not throw that draft away first.
   defp report_unsaved(%{assigns: %{state: %{view: view} = state}} = scene) do
     unsaved? = unsaved?(state)
+    was_unsaved? = Map.get(view, :pane_unsaved?, false)
 
-    if is_binary(view[:selected_uuid]) and unsaved? != Map.get(view, :pane_unsaved?, false),
+    if is_binary(view[:selected_uuid]) and unsaved? != was_unsaved?,
       do: ViewStore.set_pane_unsaved(view.selected_uuid, unsaved?)
+
+    cond do
+      not is_binary(view[:selected_uuid]) -> :ok
+      unsaved? and view.editing? -> EditDraftStore.put(view.selected_uuid, carry(scene))
+      was_unsaved? and not unsaved? -> EditDraftStore.drop(view.selected_uuid)
+      true -> :ok
+    end
 
     scene
   end
