@@ -74,4 +74,16 @@ defmodule TodoMe.RadixCache.EditDraftStoreTest do
     restart()
     assert EditDraftStore.get("t-1") == carry("After junk")
   end
+
+  # At an app's start the pane's module, where the carry's atoms live, is
+  # not loaded yet: the kept draft names atoms the VM has not seen.
+  test "a kept draft naming atoms not yet known is read back", %{drafts_file: file} do
+    known = :erlang.term_to_binary(%{"t-1" => %{uuid: "t-1", editor_field: :m662_placeholder_zz}})
+    File.write!(file, :binary.replace(known, "m662_placeholder_zz", "m662_neverseen_atom"))
+
+    restart()
+
+    assert %{uuid: "t-1", editor_field: field} = EditDraftStore.get("t-1")
+    assert Atom.to_string(field) == "m662_neverseen_atom"
+  end
 end

@@ -18,7 +18,7 @@ defmodule TodoMe.RadixCache.EditDraftStore do
   The file is TodoMe's own (`:todo_me, :edit_drafts_path`, else beside the
   saved defaults under the config directory). It is written aside and
   renamed, so a death mid-write leaves the last whole file. One that cannot
-  be read is external input: it is said, and written over by the next
+  be read is said: it is said, and written over by the next
   draft.
   """
 
@@ -99,8 +99,12 @@ defmodule TodoMe.RadixCache.EditDraftStore do
     end
   end
 
+  # Not `[:safe]`: the carry names the pane's fields by atom, and at boot
+  # the pane's module (where those atoms live) is not loaded yet, so a safe
+  # decode refused every kept draft. The file is TodoMe's own, written only
+  # by `write/1`.
   defp decode(binary) do
-    case :erlang.binary_to_term(binary, [:safe]) do
+    case :erlang.binary_to_term(binary) do
       %{} = drafts -> drafts
       other -> unreadable({:not_a_map, other})
     end
