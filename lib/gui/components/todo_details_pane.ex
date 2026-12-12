@@ -199,7 +199,10 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       # found in (`Core.Links.open_query/2`): the link picker (QA B-075).
       link_query: nil,
       # The picker row Down/Up lit, which Enter picks; the first at first.
-      link_highlight: 0
+      link_highlight: 0,
+      # The open TODO has an Edit kept from a death of the app (M-662):
+      # the viewer says so before Edit is pressed (Merlinex M-675, F-573).
+      kept_draft?: kept_draft?(view)
     }
 
     state = sync_draft(state)
@@ -329,7 +332,10 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
           tag_text: "",
           tag_query: nil,
           tag_scroll: 0,
-          tag_highlight: nil
+          tag_highlight: nil,
+          # A Save or Cancel that left the Edit drops its draft after this
+          # render (`report_unsaved/1`): no sign for it.
+          kept_draft?: if(left_edit? and not changed_todo?, do: false, else: kept_draft?(view))
       }
 
       state =
@@ -2425,6 +2431,13 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
     scene
   end
 
+  # Whether the viewer's TODO has an Edit kept outside the pane, put back by
+  # the next Edit (M-662). Asked only when a TODO opens in the viewer.
+  defp kept_draft?(%{editing?: false, selected_uuid: uuid}) when is_binary(uuid),
+    do: match?(%{editing?: true}, EditDraftStore.get(uuid))
+
+  defp kept_draft?(_view), do: false
+
   # The open TODO went (another client deleted it) under a half-typed
   # subtask or a picker query. Their fields are parked with the rest of the
   # pane, and kept, they held the keyboard and `pane_unsaved?` for text
@@ -3184,6 +3197,7 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
       fill: Theme.color(:text_muted),
       translate: {x, y}
     )
+    |> kept_draft_note(state, x, y, width)
     |> Scenic.Primitives.rect({width, box_height},
       fill: Theme.color(:chrome),
       translate: {x, y + 8}
@@ -3210,6 +3224,37 @@ defmodule TodoMe.GUI.Components.TodoDetailsPane do
         )
       end)
     end)
+  end
+
+  # A kept Edit (`kept_draft?`) is named on the Description's label line,
+  # right-aligned, in the warning colour, as the river's unsaved dot: the
+  # box below shows what is stored, which after a death of the app can read
+  # "(no description)" over a kept description (Merlinex M-675, F-573). The
+  # longest wording that fits beside the label.
+  defp kept_draft_note(graph, %{kept_draft?: false}, _x, _y, _width), do: graph
+
+  defp kept_draft_note(graph, %{kept_draft?: true}, x, y, width) do
+    size = Theme.font_size(:small)
+    %{metrics: metrics} = Theme.font(size)
+    room = width - FontMetrics.width("Description", size, metrics) - Theme.space(:sm)
+
+    case Enum.find(
+           ["Unsaved Edit kept: press Edit to continue", "Unsaved Edit kept", "Edit kept"],
+           &(FontMetrics.width(&1, size, metrics) <= room)
+         ) do
+      nil ->
+        graph
+
+      note ->
+        Scenic.Primitives.text(graph, note,
+          id: :kept_draft_note,
+          font: Theme.font_name(),
+          font_size: size,
+          fill: Theme.color(:warning),
+          text_align: :right,
+          translate: {x + width, y}
+        )
+    end
   end
 
   defp foot_lines(state, todo) do
