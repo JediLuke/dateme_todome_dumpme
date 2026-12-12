@@ -69,7 +69,7 @@ defmodule TodoMe.RadixCache.EditDraftStoreTest do
     assert typed, "nothing was written in 4 s of steady typing"
     assert System.monotonic_time(:millisecond) - started < 2_800
 
-    assert %{"t-1" => %{draft: %{title: "steady run " <> _}}} =
+    assert %{"t-1" => {:draft, _memex, %{draft: %{title: "steady run " <> _}}}} =
              file |> File.read!() |> :erlang.binary_to_term()
   end
 
@@ -106,5 +106,65 @@ defmodule TodoMe.RadixCache.EditDraftStoreTest do
 
     assert %{uuid: "t-1", editor_field: field} = EditDraftStore.get("t-1")
     assert Atom.to_string(field) == "m662_neverseen_atom"
+  end
+
+  # Merlinex M-675 (F-560): drafts of TODOs gone from their memex, or of a
+  # memex whose directory is gone, stayed in the file forever.
+  describe "pruning" do
+    setup do
+      memex_a = "/tmp/todome_test_draft_memex_a_#{System.unique_integer([:positive])}"
+      memex_b = "/tmp/todome_test_draft_memex_b_#{System.unique_integer([:positive])}"
+      File.mkdir_p!(memex_a)
+      File.mkdir_p!(memex_b)
+      on_exit(fn -> Enum.each([memex_a, memex_b], &File.rm_rf/1) end)
+      {:ok, a: memex_a, b: memex_b}
+    end
+
+    test "a refresh of one memex drops its drafts of gone TODOs, and keeps other memexes' and the New TODO dialog's",
+         %{a: a, b: b} do
+      EditDraftStore.put("t-1", carry("still here"), a)
+      EditDraftStore.put("t-gone", carry("deleted elsewhere"), a)
+      EditDraftStore.put("t-b", carry("other memex"), b)
+      EditDraftStore.put("new_todo_dialog", %{draft: %{title: "half typed"}}, a)
+
+      EditDraftStore.prune(a, ["t-1", "t-2"])
+      send(EditDraftStore, :save)
+      :sys.get_state(EditDraftStore)
+      restart()
+
+      assert EditDraftStore.get("t-1") == carry("still here")
+      assert EditDraftStore.get("t-gone") == nil
+      assert EditDraftStore.get("t-b") == carry("other memex")
+      assert EditDraftStore.get("new_todo_dialog") == %{draft: %{title: "half typed"}}
+    end
+
+    test "a start drops drafts of a memex whose directory is gone", %{a: a, b: b} do
+      EditDraftStore.put("t-1", carry("kept"), a)
+      EditDraftStore.put("t-b", carry("memex replaced"), b)
+      send(EditDraftStore, :save)
+      :sys.get_state(EditDraftStore)
+
+      File.rm_rf!(b)
+      restart()
+
+      assert EditDraftStore.get("t-1") == carry("kept")
+      assert EditDraftStore.get("t-b") == nil
+    end
+
+    test "a draft kept before drafts named a memex is taken by the memex that holds its TODO, else dropped",
+         %{drafts_file: file, a: a} do
+      File.write!(file, :erlang.term_to_binary(%{"t-1" => carry("old kept"), "t-old" => carry("old gone")}))
+      restart()
+      assert EditDraftStore.get("t-old") == carry("old gone")
+
+      EditDraftStore.prune(a, ["t-1"])
+      send(EditDraftStore, :save)
+      :sys.get_state(EditDraftStore)
+
+      assert %{"t-1" => {:draft, ^a, _}} = file |> File.read!() |> :erlang.binary_to_term()
+      restart()
+      assert EditDraftStore.get("t-1") == carry("old kept")
+      assert EditDraftStore.get("t-old") == nil
+    end
   end
 end

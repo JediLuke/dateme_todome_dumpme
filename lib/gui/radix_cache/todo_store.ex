@@ -787,6 +787,7 @@ defmodule TodoMe.RadixCache.TodoStore do
   defp do_refresh(state, snap) do
     case Memex.TODOs.fetch_all() do
       {:ok, all} ->
+        prune_edit_drafts(all)
         # `last_error` is deliberately left alone: it belongs to whoever set
         # it, and a refresh is not an acknowledgement.
         recompute(state, %{snap | all: Core.Sort.canonical(all), gone_links: gone_links(all)})
@@ -794,6 +795,15 @@ defmodule TodoMe.RadixCache.TodoStore do
       {:error, message} ->
         Logger.error("TodoStore refresh failed: #{message}")
         recompute(state, %{snap | last_error: message})
+    end
+  end
+
+  # Every TODO of the open memex was just read: kept Edit drafts of TODOs
+  # that are gone from it go (Merlinex M-675, F-560).
+  defp prune_edit_drafts(all) do
+    case Memex.Boot.open_directory() do
+      nil -> :ok
+      directory -> TodoMe.RadixCache.EditDraftStore.prune(directory, Enum.map(all, & &1.uuid))
     end
   end
 
