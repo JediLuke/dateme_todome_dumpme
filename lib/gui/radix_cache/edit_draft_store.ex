@@ -13,7 +13,7 @@ defmodule TodoMe.RadixCache.EditDraftStore do
   where the keyboard was. The New TODO dialog keeps its draft here too,
   under the key `"new_todo_dialog"` (it has no TODO yet): its draft, tag
   text and parent query (Merlinex M-676). While the user types it is written to the file
-  two seconds after the last change. A Save or a Cancel drops it, and the
+  at most two seconds after each change, pause or not. A Save or a Cancel drops it, and the
   file is written then, at once: a dropped draft that waited for the timer
   came back after a kill as though it had never been saved (Merlinex M-659).
 
@@ -76,13 +76,14 @@ defmodule TodoMe.RadixCache.EditDraftStore do
     {:noreply, %{state | save_timer: nil}}
   end
 
+  # The first unsaved change starts the timer and later ones ride on it, so
+  # a change reaches the file at most two seconds after it was made. A timer
+  # started again on each put wrote nothing while someone kept typing, and a
+  # death mid-run lost the whole run (Merlinex M-690, F-570).
   defp schedule_save(%{save_timer: nil} = state),
     do: %{state | save_timer: Process.send_after(self(), :save, @save_after_ms)}
 
-  defp schedule_save(%{save_timer: ref} = state) do
-    Process.cancel_timer(ref)
-    schedule_save(%{state | save_timer: nil})
-  end
+  defp schedule_save(state), do: state
 
   defp write(drafts) do
     file = path()

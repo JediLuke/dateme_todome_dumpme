@@ -52,6 +52,27 @@ defmodule TodoMe.RadixCache.EditDraftStoreTest do
     assert EditDraftStore.get("t-1") == carry("Kill probe todo A2")
   end
 
+  # Merlinex M-690 (F-570): every put restarted the timer, so steady typing
+  # (a key every quarter second) never reached the file until the typist
+  # stopped for two seconds, and a death mid-run lost all of it.
+  test "steady typing is written within the timer's two seconds, without a pause", %{drafts_file: file} do
+    started = System.monotonic_time(:millisecond)
+
+    typed =
+      Enum.reduce_while(1..20, "", fn n, _ ->
+        title = "steady run #{n}"
+        EditDraftStore.put("t-1", carry(title))
+        Process.sleep(200)
+        if File.exists?(file), do: {:halt, title}, else: {:cont, nil}
+      end)
+
+    assert typed, "nothing was written in 4 s of steady typing"
+    assert System.monotonic_time(:millisecond) - started < 2_800
+
+    assert %{"t-1" => %{draft: %{title: "steady run " <> _}}} =
+             file |> File.read!() |> :erlang.binary_to_term()
+  end
+
   test "a drop leaves the file at once, without waiting for the timer" do
     EditDraftStore.put("t-1", carry("Saved words"))
     send(EditDraftStore, :save)
