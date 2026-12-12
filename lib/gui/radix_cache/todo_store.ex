@@ -785,9 +785,11 @@ defmodule TodoMe.RadixCache.TodoStore do
   # memex makes some Memelex filters raise. Surface it and keep the previous
   # snapshot rather than crash-looping the store.
   defp do_refresh(state, snap) do
+    read_from = Memex.Boot.open_directory()
+
     case Memex.TODOs.fetch_all() do
       {:ok, all} ->
-        prune_edit_drafts(all)
+        prune_edit_drafts(read_from, all)
         # `last_error` is deliberately left alone: it belongs to whoever set
         # it, and a refresh is not an acknowledgement.
         recompute(state, %{snap | all: Core.Sort.canonical(all), gone_links: gone_links(all)})
@@ -799,12 +801,14 @@ defmodule TodoMe.RadixCache.TodoStore do
   end
 
   # Every TODO of the open memex was just read: kept Edit drafts of TODOs
-  # that are gone from it go (Merlinex M-675, F-560).
-  defp prune_edit_drafts(all) do
-    case Memex.Boot.open_directory() do
-      nil -> :ok
-      directory -> TodoMe.RadixCache.EditDraftStore.prune(directory, Enum.map(all, & &1.uuid))
-    end
+  # that are gone from it go (Merlinex M-675, F-560). Only when the same
+  # memex was open before and after the read: a read that raced a switch
+  # in the host must not prune one memex's drafts by another's TODOs.
+  defp prune_edit_drafts(nil, _all), do: :ok
+
+  defp prune_edit_drafts(directory, all) do
+    if Memex.Boot.open_directory() == directory,
+      do: TodoMe.RadixCache.EditDraftStore.prune(directory, Enum.map(all, & &1.uuid))
   end
 
   # Only links to uuids outside `all` are looked up, usually none or a few,
