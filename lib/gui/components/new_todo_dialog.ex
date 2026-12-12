@@ -64,7 +64,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
   alias TodoMe.GUI.NamedComponent
   alias TodoMe.GUI.Theme
   alias TodoMe.GUI.Widgets.{Button, Dropdown, FieldText, TagEditor}
-  alias TodoMe.RadixCache.{Sources, TodoStore, ViewStore}
+  alias TodoMe.RadixCache.{EditDraftStore, Sources, TodoStore, ViewStore}
 
   # Tall enough that the priority dropdown, which opens upward, fits inside
   # the panel: 11 rows at `Theme.height(:control)` is 352px, so its anchor
@@ -130,6 +130,9 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
 
   # `parent_uuid` is set by the details pane's "New subtask…" (QA Q-025
   # piece a): Create then makes a subtask of it.
+  # The `EditDraftStore` key of the dialog's draft (M-676): never a uuid.
+  @draft_key "new_todo_dialog"
+
   @empty_draft %{
     title: "",
     description: "",
@@ -150,6 +153,9 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
     :similar_todo_4
   ]
 
+  @doc "The `EditDraftStore` key the dialog keeps its draft under (Merlinex M-676)."
+  def draft_key, do: @draft_key
+
   @impl Scenic.Component
   def validate(%{frame: %Widgex.Frame{}} = data), do: {:ok, data}
   def validate(other), do: {:error, "NewTodoDialog needs a :frame, got #{inspect(other)}"}
@@ -157,10 +163,13 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
   @impl Scenic.Scene
   def init(scene, %{frame: frame}, _opts) do
     view = Scenic.PubSub.get(Sources.view()) || %{dialog: nil}
+    kept = EditDraftStore.get(@draft_key)
 
     state = %{
       frame: frame,
-      draft: @empty_draft,
+      # What the dialog held when the app last died, if anything (Merlinex
+      # M-676): it is the parked draft the next open shows.
+      draft: if(kept, do: kept.draft, else: @empty_draft),
       # What the text fields' params say. Never changed: a changed param
       # re-inits a TextField in place, dropping its focus mid-typing and
       # starting a second blink timer beside the first, so the caret flickers
@@ -172,7 +181,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
       open_dropdown: nil,
       hover: nil,
       tag_query: nil,
-      tag_text: "",
+      tag_text: if(kept, do: kept.tag_text, else: ""),
       tag_scroll: 0,
       tag_highlight: nil,
       focused_field: nil,
@@ -191,7 +200,7 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
       similar_hidden?: false,
       # What "Make subtask of…" holds: 3+ characters list the TODOs the
       # draft could hang off in the similar titles' place (QA Q-025 piece b).
-      parent_query: "",
+      parent_query: if(kept, do: kept.parent_query, else: ""),
       # The `[[query` before the description's caret, with the text it was
       # found in (`Core.Links.open_query/2`): the link picker (QA B-075).
       link_query: nil,
@@ -203,6 +212,8 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
       draft_epoch: Map.get(view, :new_todo_draft_epoch, 0),
       # What this dialog last told the store about `new_todo_unsaved?`.
       reported_unsaved?: false,
+      # What this dialog last kept in the `EditDraftStore` (M-676).
+      kept: kept,
       # False while a host's own dialog is up over the workspace (Merlinex's
       # Open Memex over this one): its keys are not this dialog's (M-384).
       host_keys?: true
@@ -210,7 +221,8 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
 
     graph = render(state)
 
-    scene = scene |> assign(state: state, graph: graph) |> push_graph(graph)
+    # A kept draft counts as unsaved at once, so the window's × asks.
+    scene = scene |> assign(state: state, graph: graph) |> push_graph(graph) |> report_unsaved()
     if state.open?, do: request_input(scene, [:key, :codepoint, :cursor_scroll])
     Scenic.PubSub.subscribe(Sources.view())
     # The similar titles follow the store while open: another client's rename
@@ -1444,12 +1456,38 @@ defmodule TodoMe.GUI.Components.NewTodoDialog do
   defp report_unsaved(%{assigns: %{state: state}} = scene, stored?) do
     unsaved? = draft_unsaved?(state)
 
-    if unsaved? != stored? or unsaved? != state.reported_unsaved? do
-      ViewStore.set_new_todo_unsaved(unsaved?)
-      assign(scene, state: %{state | reported_unsaved?: unsaved?})
-    else
+    scene =
+      if unsaved? != stored? or unsaved? != state.reported_unsaved? do
+        ViewStore.set_new_todo_unsaved(unsaved?)
+        assign(scene, state: %{state | reported_unsaved?: unsaved?})
+      else
+        scene
+      end
+
+    keep_draft(scene, unsaved?)
+  end
+
+  # The draft, shown or parked, is kept outside the dialog while it holds
+  # text, so an app that dies (a crash, an OOM, a power cut) gives it back
+  # at the next open, as an Edit's draft is (Merlinex M-676, F-561; M-662).
+  # It goes when it stops holding text: Create, Cancel, a reset, or the
+  # text deleted. Kept under one fixed key: the dialog has no TODO yet.
+  defp keep_draft(%{assigns: %{state: state}} = scene, true) do
+    carry = %{draft: state.draft, tag_text: state.tag_text, parent_query: state.parent_query}
+
+    if carry == state.kept do
       scene
+    else
+      EditDraftStore.put(@draft_key, carry)
+      assign(scene, state: %{state | kept: carry})
     end
+  end
+
+  defp keep_draft(%{assigns: %{state: %{kept: nil}}} = scene, false), do: scene
+
+  defp keep_draft(%{assigns: %{state: state}} = scene, false) do
+    EditDraftStore.drop(@draft_key)
+    assign(scene, state: %{state | kept: nil})
   end
 
   defp draft_unsaved?(%{draft: draft} = state) do

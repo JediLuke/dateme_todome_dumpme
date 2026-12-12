@@ -10,7 +10,9 @@ defmodule TodoMe.RadixCache.EditDraftStore do
   Each entry is the pane's carry for one TODO (`:theme_carry`, the snapshot
   a Day / Night switch already puts back): the draft, the version it was
   typed on (`base`), the text in the tag, subtask and picker fields and
-  where the keyboard was. While the user types it is written to the file
+  where the keyboard was. The New TODO dialog keeps its draft here too,
+  under the key `"new_todo_dialog"` (it has no TODO yet): its draft, tag
+  text and parent query (Merlinex M-676). While the user types it is written to the file
   two seconds after the last change. A Save or a Cancel drops it, and the
   file is written then, at once: a dropped draft that waited for the timer
   came back after a kill as though it had never been saved (Merlinex M-659).
