@@ -1,6 +1,6 @@
 %{
   "boundary": {:hex, :boundary, "0.10.4", "5fec5d2736c12f9bfe1720c3a2bd8c48c3547c24d6002ebf8e087570afd5bd2f", [:mix], [], "hexpm", "8baf6f23987afdb1483033ed0bde75c9c703613c22ed58d5f23bf948f203247c"},
-  "calendex": {:git, "/home/jedi/workbench/flx/calendex", "4ea4945d0c291da4959c774dcd452989216e9cb0", [ref: "4ea4945d0c291da4959c774dcd452989216e9cb0"]},
+  "calendex": {:git, "/home/jedi/workbench/flx/calendex", "7f4fa5e4b005d881dc8d3618cba64cc47e315d21", [ref: "7f4fa5e4b005d881dc8d3618cba64cc47e315d21"]},
   "cc_precompiler": {:hex, :cc_precompiler, "0.1.11", "8c844d0b9fb98a3edea067f94f616b3f6b29b959b6b3bf25fee94ffe34364768", [:mix], [{:elixir_make, "~> 0.7", [hex: :elixir_make, repo: "hexpm", optional: false]}], "hexpm", "3427232caf0835f94680e5bcf082408a70b48ad68a5f5c0b02a3bea9f3a075b9"},
   "certifi": {:hex, :certifi, "2.15.0", "0e6e882fcdaaa0a5a9f2b3db55b1394dba07e8d6d9bcad08318fb604c6839712", [:rebar3], [], "hexpm", "b147ed22ce71d72eafdad94f055165c1c182f61a2ff49df28bcc71d1d5b94a60"},
   "combine": {:hex, :combine, "0.10.0", "eff8224eeb56498a2af13011d142c5e7997a80c8f5b97c499f84c841032e429f", [:mix], [], "hexpm", "1b1dbc1790073076580d0d1d64e42eae2366583e7aecd455d1215b0d16f2451b"},
@@ -32,8 +32,8 @@
   "scenic": {:git, "https://github.com/Jediluke/scenic.git", "731293499f98ae4364db796468fb8a4ecbd714a2", [ref: "731293499f98ae4364db796468fb8a4ecbd714a2"]},
   "scenic_driver_local": {:git, "https://github.com/JediLuke/scenic_driver_local.git", "97d241c464ef7aee7a749a839b3e2df63cdf6a82", [ref: "97d241c464ef7aee7a749a839b3e2df63cdf6a82"]},
   "scenic_mcp": {:git, "https://github.com/scenic-contrib/scenic_mcp_experimental.git", "8ebf0c6a3709fba0beae9a05d4454c60c5acee09", [ref: "8ebf0c6a3709fba0beae9a05d4454c60c5acee09"]},
-  "scenic_widget_contrib": {:git, "https://github.com/JediLuke/scenic-widget-contrib.git", "45685aaf01899e3252d6449266c00694f14a7cf3", [ref: "45685aaf01899e3252d6449266c00694f14a7cf3"]},
-  "sexy_spex": {:git, "https://github.com/JediLuke/spex.git", "fc1c21f74913c9d6899821b8265b1607c505b48b", [ref: "fc1c21f74913c9d6899821b8265b1607c505b48b"]},
+  "scenic_widget_contrib": {:git, "https://github.com/JediLuke/scenic-widget-contrib.git", "0b3ff9b8b9fb1a087a7446f770d7f4c6a031edc6", [ref: "0b3ff9b8b9fb1a087a7446f770d7f4c6a031edc6"]},
+  "sexy_spex": {:git, "https://github.com/JediLuke/spex.git", "bd9c228fabd4dd9b2a8a33c5e4cbc0b2f05c0895", [ref: "bd9c228fabd4dd9b2a8a33c5e4cbc0b2f05c0895"]},
   "ssl_verify_fun": {:hex, :ssl_verify_fun, "1.1.7", "354c321cf377240c7b8716899e182ce4890c5938111a1296add3ec74cf1715df", [:make, :mix, :rebar3], [], "hexpm", "fe4c190e8f37401d30167c8c405eda19469f34577987c76dde613e838bbc67f8"},
   "struct_access": {:hex, :struct_access, "1.1.2", "a42e6ceedd9b9ea090ee94a6da089d56e16f374dbbc010c3eebdf8be17df286f", [:mix], [], "hexpm", "e4c411dcc0226081b95709909551fc92b8feb1a3476108348ea7e3f6c12e586a"},
   "telemetry": {:hex, :telemetry, "1.4.2", "a0cb522801dffb1c49fe6e30561badffc7b6d0e180db1300df759faa22062855", [:rebar3], [], "hexpm", "928f6495066506077862c0d1646609eed891a4326bee3126ba54b60af61febb1"},

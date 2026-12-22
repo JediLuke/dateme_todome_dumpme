@@ -62,7 +62,7 @@ defmodule TodoMe.MixProject do
         :scenic_widget_contrib,
         "scenic-widget-contrib",
         "https://github.com/JediLuke/scenic-widget-contrib.git",
-        "45685aaf01899e3252d6449266c00694f14a7cf3",
+        "0b3ff9b8b9fb1a087a7446f770d7f4c6a031edc6",
         override: true
       ),
 
@@ -70,7 +70,7 @@ defmodule TodoMe.MixProject do
       # It is booted explicitly by TodoMe after embedding configuration is set.
       {:memelex, path: memelex_path(), runtime: false, override: true},
       # The embeddable calendar, developed alongside TodoMe — its first host.
-      calendex_dep("4ea4945d0c291da4959c774dcd452989216e9cb0"),
+      calendex_dep("7f4fa5e4b005d881dc8d3618cba64cc47e315d21"),
       {:event_bus, "~> 1.7.0"},
       {:elixir_uuid, "~> 1.2"},
       {:font_metrics, "~> 0.5"},
@@ -84,7 +84,7 @@ defmodule TodoMe.MixProject do
         :sexy_spex,
         "spex",
         "https://github.com/JediLuke/spex.git",
-        "fc1c21f74913c9d6899821b8265b1607c505b48b",
+        "bd9c228fabd4dd9b2a8a33c5e4cbc0b2f05c0895",
         only: [:test, :dev],
         override: true
       ),
