@@ -108,18 +108,19 @@ defmodule TodoMe.MixProject do
 
   defp memelex_path, do: Path.join(@deps_base, "memelex")
 
-  # calendex lives in its own repository, not in the constellation backup, and
-  # has no GitHub remote, so its pinned revision is fetched from that local
-  # repository. CALENDEX_PATH (or TODOME_LOCAL_DEPS=1) builds against a working
-  # copy instead. calendex pins its own scenic-widget-contrib; TodoMe's
+  # calendex lives in its own repository (github.com/JediLuke/calendex since
+  # 2026-12-22); its pinned revision is fetched from there. CALENDEX_PATH (or
+  # TODOME_LOCAL_DEPS=1, the local checkout) builds against a working copy
+  # instead. calendex pins its own scenic-widget-contrib; TodoMe's
   # `override: true` above decides.
-  @calendex_repo "/home/jedi/workbench/flx/calendex"
+  @calendex_repo "https://github.com/JediLuke/calendex.git"
+  @calendex_local "/home/jedi/workbench/flx/calendex"
 
   defp calendex_dep(ref) do
     path =
       case System.get_env("CALENDEX_PATH") do
         path when path in [nil, ""] ->
-          if System.get_env("TODOME_LOCAL_DEPS") in ["1", "true"], do: @calendex_repo
+          if System.get_env("TODOME_LOCAL_DEPS") in ["1", "true"], do: @calendex_local
 
         path ->
           path
